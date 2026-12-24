@@ -22,6 +22,8 @@ import os
 from pxr import Sdf, Usd, UsdGeom
 
 RIG = "/Biped/Rig"
+# Joints are evaluated in float32: two ulps at the biped's extent.
+_JOINT_STILL = 2.0 ** -22 * 384.8
 
 
 def _Check(condition, message):
@@ -336,7 +338,7 @@ def testUsdviewInputFunction(appController):
                    for j in limb.joints]
     moved = max((a.ExtractTranslation() - b.ExtractTranslation())
                 .GetLength() for a, b in zip(jointsBefore, jointsAfter))
-    _Check(moved < 1e-5,
+    _Check(moved < _JOINT_STILL,
            "switching L_Arm to IK moved its joints by %.3g" % moved)
     channelsAfter = Read(ikChannels)
     _Check(channelsAfter != channelsBefore,
@@ -392,7 +394,7 @@ def testUsdviewInputFunction(appController):
         (a.ExtractTranslation() - ikfkMatch.JointFrame(
             evaluate({}, frame), j).ExtractTranslation()).GetLength()
         for a, j in zip(rightJoints, right.joints))
-    _Check(movedRight < 1e-5,
+    _Check(movedRight < _JOINT_STILL,
            "the right-click switch moved R_Arm's joints by %.3g"
            % movedRight)
     if switchUndo is not None and switchUndo.CanUndo():
@@ -435,8 +437,8 @@ def testUsdviewInputFunction(appController):
     moved = max((a.ExtractTranslation() - ikfkMatch.JointFrame(
         evaluate({}, frame), j).ExtractTranslation()).GetLength()
         for a, j in zip(jointsBefore, limb.joints))
-    _Check(moved < 1e-5, "the select switch moved L_Arm's joints by %.3g"
-           % moved)
+    _Check(moved < _JOINT_STILL,
+           "the select switch moved L_Arm's joints by %.3g" % moved)
     armDial = str(limb.switchPath)
     _Check(view._modes.get(armDial) == "ik" and arm.value == "IK",
            "the picker followed the select switch: mode %r, label %r"
@@ -660,7 +662,7 @@ def testUsdviewInputFunction(appController):
               for i in range(4) for j in range(4))
     _Check(stage.GetAttributeAtPath(swing + ".avars:space").Get(now) == 1.0,
            "the button set the swing to world (%s)" % panel._status.text())
-    _Check(off < 1e-5, "and the swing did not move (%.3g)" % off)
+    _Check(off < _JOINT_STILL, "and the swing did not move (%.3g)" % off)
     _Check(abs(stage.GetAttributeAtPath(swing + ".avars:ry").Get(now) - 15.0)
            > 1e-3, "its rotation channels took up the difference")
     undo = getattr(panel, "_undo", None)

@@ -2615,7 +2615,7 @@ def "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 25.42159
+                    float inputs:value = -25.42159
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm/R_LoArm.default:tx>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2642,7 +2642,7 @@ def "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2.0831563
+                    float inputs:value = -2.0831563
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm/R_LoArm.default:ty>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2768,7 +2768,7 @@ def "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 44.028824
+                    float inputs:value = -44.028824
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg/R_LoLeg.default:tx>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2795,7 +2795,7 @@ def "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2.5739996
+                    float inputs:value = -2.5739996
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg/R_LoLeg.default:ty>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -3008,8 +3008,8 @@ def "Biped"
             )
             {
                 rel rigExec:controls = [
-                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm>,
-                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm/R_LoArm>,
+                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm/R_UpArm_offset>,
+                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm/R_LoArm/R_LoArm_offset>,
                     </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/R_Shldr/R_UpArmSwing/R_UpArm/R_LoArm/R_Hand>,
                 ]
                 uniform token rigExec:controlSpace = "parentRelative"
@@ -3138,8 +3138,8 @@ def "Biped"
             )
             {
                 rel rigExec:controls = [
-                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg>,
-                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg/R_LoLeg>,
+                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg/R_UpLeg_offset>,
+                    </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg/R_LoLeg/R_LoLeg_offset>,
                     </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_HipSwivel/M_BodyGimbal/R_Hip/R_UpLegSwing/R_UpLeg/R_LoLeg/R_Foot>,
                 ]
                 uniform token rigExec:controlSpace = "parentRelative"
@@ -4178,7 +4178,14 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
+                            matrix4d avars:defaultSpace = ( (1, 0, 0, 0), (-2.465190328815662e-32, 1, 3.8316754883881717e-47, 0), (0, 0, 1, 0), (7.752599999999984, 9.39999999999997, -4.174399999999816, 1) )
+                            double avars:rx = 0
+                            double avars:ry = 0
+                            double avars:rz = 0
                             custom double avars:space = 0
+                            double avars:tx = 0
+                            double avars:ty = 0.08577762354268259
+                            double avars:tz = -2.9098547937083215
                             color3f guide:displayColor = (0, 0, 1)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Leg.avars:ikfk>
                             double3 guide:offset = (1.1967000000000003, -9.7019, 10.391650000000002)
@@ -4474,8 +4481,15 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
-                            double3 avars:rotationSign = (1, -1, -1)
+                            matrix4d avars:defaultSpace = ( (1, 0, 0, 0), (0, 1, -4.3790577010150533e-47, 0), (0, 0, 1, 0), (-7.752599999999945, 9.399999999999963, -4.174399999999808, 1) )
+                            double3 avars:rotationSign = (1, 1, 1)
+                            double avars:rx = 0
+                            double avars:ry = 0
+                            double avars:rz = 0
                             custom double avars:space = 0
+                            double avars:tx = 0
+                            double avars:ty = 0.0857776235426897
+                            double avars:tz = -2.9098547937083223
                             color3f guide:displayColor = (1, 0, 0)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Leg.avars:ikfk>
                             double3 guide:offset = (-1.1967000000000003, -9.7019, 10.391650000000002)
@@ -4771,16 +4785,24 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
-                            double3 avars:rotationSign = (1, -1, -1)
+                            matrix4d avars:defaultSpace = ( (0.9999999999999999, 5.2041704279304225e-17, -1.3877787807814448e-17, 0), (7.45931094670027e-17, 1, 1.3877787807814358e-17, 0), (0, 9.860761315262648e-32, 1, 0), (-69.60660000000001, 136.97127523124908, -8.40834931243205, 1) )
+                            double3 avars:rotationSign = (1, 1, 1)
+                            double avars:rx = 3.2508750021385486
+                            double avars:ry = 5.453426498216023
+                            double avars:rz = 55.577065217826366
                             custom double avars:space = 0
+                            double avars:tx = 15.125823405982992
+                            double avars:ty = -35.767086942877086
+                            double avars:tz = 3.2279201802473
                             color3f guide:displayColor = (1, 0, 0)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Arm.avars:ikfk>
-                            double3 guide:offset = (-0, 0.004850000000000243, 0.014249999999999652)
+                            double3 guide:offset = (0.002628323672144036, 0.0035632727485031363, 0.014386799574408991)
+                            quatf guide:orient = (0.88394624, -0.0028960826, -0.055278197, -0.46430057)
                             double guide:scaleX = 3.645536841734009
                             double guide:scaleY = 0.5468305262601013
                             double guide:scaleZ = 5.31960218979755
                             uniform token guide:shape = "cube"
-                            matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-54.48077659401703, 101.204188288372, -5.180429132184751, 1) )
+                            matrix4d rest:space = ( (0.5627385803739776, 0.8211536606460621, -0.095036602244884, 0), (-0.8205132997612047, 0.5688331641999868, 0.056451361553198576, 0), (0.10041521335763637, 0.0462114370454178, 0.9938718669992311, 0), (-54.48077659401703, 101.204188288372, -5.180429132184751, 1) )
                             uniform float2 ui:nodegraph:node:pos = (0.18, 3.74)
 
                             def RigExecJoint "wrist_r_ikOrient" (
@@ -4789,7 +4811,7 @@ def "Biped"
                             {
                                 double guide:radius = 0
                                 uniform token purpose = "default"
-                                matrix4d rest:space = ( (0.5627385803739778, 0.8211536606460624, -0.09503660224488404, 0), (0.1004152133576366, 0.04621143704541769, 0.9938718669992316, 0), (0.8205132997612052, -0.5688331641999871, -0.05645136155319884, 0), (0, 0, 0, 1) )
+                                matrix4d rest:space = ( (0.9999999999999999, 7.28583859910259e-17, 0, 0), (0, -2.1510571102112408e-16, 1, 0), (1.1449174941446927e-16, -1, -2.1510571102112408e-16, 0), (0, -1.4210854715202004e-14, 8.881784197001252e-16, 1) )
                             }
                         }
 
@@ -4797,8 +4819,12 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
-                            double3 avars:rotationSign = (1, -1, -1)
+                            matrix4d avars:defaultSpace = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-7.752601604397581, 54.65279738713217, 34.00870591334855, 1) )
+                            double3 avars:rotationSign = (1, 1, 1)
                             custom double avars:space = 2
+                            double avars:tx = 0
+                            double avars:ty = -2.412492335758202
+                            double avars:tz = -0.13181285969240975
                             color3f guide:displayColor = (1, 0, 0)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Leg.avars:ikfk>
                             double3 guide:offset = (0, 0.0038000000000000256, 0)
@@ -4814,7 +4840,11 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
+                            matrix4d avars:defaultSpace = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (7.752601605411651, 54.652797386537124, 34.00870591270901, 1) )
                             custom double avars:space = 2
+                            double avars:tx = 0
+                            double avars:ty = -2.412492335716685
+                            double avars:tz = -0.13181285972866164
                             color3f guide:displayColor = (0, 0, 1)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Leg.avars:ikfk>
                             double3 guide:offset = (0, 0.0038000000000000256, 0)
@@ -4830,15 +4860,23 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
+                            matrix4d avars:defaultSpace = ( (1.0000000000000002, -5.724587470723465e-17, 1.2711137632955757e-32, 0), (1.9081958235744878e-17, 1.0000000000000002, 1.3877787807814506e-17, 0), (0, 1.3877787807814407e-17, 1.0000000000000002, 0), (69.60660000000007, 136.97127523124917, -8.408349312432025, 1.0000000000000004) )
+                            double avars:rx = 3.2508750021386006
+                            double avars:ry = -5.4534264982160305
+                            double avars:rz = -55.577065217826366
                             custom double avars:space = 0
+                            double avars:tx = -15.125823405983041
+                            double avars:ty = -35.767086942877114
+                            double avars:tz = 3.2279201802472883
                             color3f guide:displayColor = (0, 0, 1)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Arm.avars:ikfk>
-                            double3 guide:offset = (0, 0.004850000000000243, 0.014249999999999652)
+                            double3 guide:offset = (-0.002628323672144035, 0.003563272748503148, 0.014386799574408986)
+                            quatf guide:orient = (0.88394624, -0.0028960826, 0.055278197, 0.46430057)
                             double guide:scaleX = 3.645536841733985
                             double guide:scaleY = 0.5468305262600978
                             double guide:scaleZ = 5.319602197295011
                             uniform token guide:shape = "cube"
-                            matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (54.480776594017, 101.204188288372, -5.180429132184732, 1) )
+                            matrix4d rest:space = ( (0.5627385803739776, -0.8211536606460621, 0.09503660224488414, 0), (0.8205132997612047, 0.5688331641999868, 0.056451361553199464, 0), (-0.10041521335763717, 0.04621143704541743, 0.9938718669992311, 0), (54.480776594017, 101.204188288372, -5.180429132184732, 1) )
                             uniform float2 ui:nodegraph:node:pos = (0.18, 3.52)
 
                             def RigExecJoint "wrist_l_ikOrient" (
@@ -4847,7 +4885,7 @@ def "Biped"
                             {
                                 double guide:radius = 0
                                 uniform token purpose = "default"
-                                matrix4d rest:space = ( (0.5627385803739778, -0.8211536606460624, 0.09503660224488418, 0), (0.10041521335763705, -0.04621143704541757, -0.9938718669992316, 0), (0.8205132997612052, 0.5688331641999871, 0.056451361553199284, 0), (0, 0, 0, 1) )
+                                matrix4d rest:space = ( (1, -3.8163916471489756e-17, 1.3877787807814457e-17, 0), (1.3877787807814457e-17, -2.1510571102112408e-16, -1, 0), (-5.724587470723463e-17, 1, -2.1510571102112408e-16, 0), (-7.105427357601002e-15, -1.4210854715202004e-14, 0, 1) )
                             }
                         }
 
@@ -4855,8 +4893,12 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
-                            double3 avars:rotationSign = (1, -1, -1)
+                            matrix4d avars:defaultSpace = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (-42.178229407413255, 136.97127778448998, -40.13585897813135, 1) )
+                            double3 avars:rotationSign = (1, 1, 1)
                             custom double avars:space = 0
+                            double avars:tx = 3.5691240353416305
+                            double avars:ty = -17.81056015862798
+                            double avars:tz = 0.5373606129745383
                             color3f guide:displayColor = (1, 0, 0)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Arm.avars:ikfk>
                             double3 guide:offset = (0, 0.0039000000000000146, 0)
@@ -4872,7 +4914,11 @@ def "Biped"
                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                         )
                         {
+                            matrix4d avars:defaultSpace = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (42.178229407413305, 136.97127778449, -40.13585897813136, 1) )
                             custom double avars:space = 0
+                            double avars:tx = -3.56912403534168
+                            double avars:ty = -17.810560158628007
+                            double avars:tz = 0.5373606129745312
                             color3f guide:displayColor = (0, 0, 1)
                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Arm.avars:ikfk>
                             double3 guide:offset = (0, 0.0039000000000000146, 0)
@@ -5507,6 +5553,10 @@ def "Biped"
                                                 prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                             )
                                             {
+                                                matrix4d avars:defaultSpace = ( (1, 0, 1.6431459571560563e-33, 0), (2.5896761278179773e-37, -2.220446049250313e-16, -1.0000000000000002, 0), (0, 1.0000000000000002, -2.220446049250313e-16, 0), (19.27129999999998, 136.97127523124908, -8.408349312432428, 1) )
+                                                double avars:rx = 0.853100000000211
+                                                double avars:ry = 45.342999999999996
+                                                double avars:rz = -1.9507000000000074
                                                 color3f guide:displayColor = (0, 0, 1)
                                                 double3 guide:offset = (-2.71855, 0.1202, 16.48535)
                                                 uniform token guide:planeNormal = "Y"
@@ -5521,7 +5571,13 @@ def "Biped"
                                                     prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                 )
                                                 {
+                                                    double avars:rx = 0
+                                                    double avars:ry = 0
+                                                    double avars:rz = 0
                                                     custom double avars:space = 0
+                                                    double default:rx = 0
+                                                    double default:ry = 0
+                                                    double default:rz = 0
                                                     color3f guide:displayColor = (0, 0, 1)
                                                     float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Arm.avars:ikfk>
                                                     uniform bool guide:displayOpacityInvert = 1
@@ -5538,6 +5594,12 @@ def "Biped"
                                                         prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                     )
                                                     {
+                                                        double avars:rx = 0
+                                                        double avars:ry = 0
+                                                        double avars:rz = -4.684599999999997
+                                                        double default:rx = 0
+                                                        double default:ry = 0
+                                                        double default:rz = 4.684599999999996
                                                         color3f guide:displayColor = (0, 0, 1)
                                                         float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Arm.avars:ikfk>
                                                         uniform bool guide:displayOpacityInvert = 1
@@ -5554,6 +5616,12 @@ def "Biped"
                                                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                         )
                                                         {
+                                                            double avars:rx = 0
+                                                            double avars:ry = 10.000000000000005
+                                                            double avars:rz = 0.11729999999996261
+                                                            double default:rx = 0.02068313949061012
+                                                            double default:ry = -9.99997882799435
+                                                            double default:rz = -0.11910953640035628
                                                             color3f guide:displayColor = (0, 0, 1)
                                                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Arm.avars:ikfk>
                                                             uniform bool guide:displayOpacityInvert = 1
@@ -5575,6 +5643,8 @@ def "Biped"
                                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                         )
                                         {
+                                            double3 avars:rotationSign = (1, 1, 1)
+                                            double avars:unitScaleFactor = -1
                                             color3f guide:displayColor = (1, 0, 0)
                                             double3 guide:offset = (-6.9581999999999855, -1.5648499999999972, -3.8112999999999886)
                                             uniform token guide:planeNormal = "X"
@@ -5589,27 +5659,41 @@ def "Biped"
                                                 prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                             )
                                             {
-                                                double3 avars:rotationSign = (-1, -1, 1)
+                                                matrix4d avars:defaultSpace = ( (1, 0, 3.1748107363539545e-33, 0), (-2.584871574029403e-36, -2.220446049250313e-16, 1.0000000000000002, 0), (0, -1.0000000000000002, -2.2204460492503136e-16, 0), (-19.27130000000001, 136.97127523124908, -8.408349312432437, 1) )
+                                                double3 avars:rotationSign = (1, 1, 1)
+                                                double avars:rx = 0.8531000000001749
+                                                double avars:ry = 45.342999999999996
+                                                double avars:rz = -1.9507000000000332
+                                                double avars:unitScaleFactor = -1
                                                 color3f guide:displayColor = (1, 0, 0)
-                                                double3 guide:offset = (-2.7185500000000364, 0.1202000000000272, -16.48535)
+                                                double3 guide:offset = (2.718550000000036, -0.12020000000002681, -16.48535)
+                                                quatf guide:orient = (-1.0495077e-16, 3.7133924e-18, 1.7347235e-18, 1)
                                                 uniform token guide:planeNormal = "Y"
                                                 double guide:scaleX = 2.0031927491059776
                                                 double guide:scaleY = 0.08014505534194331
                                                 double guide:scaleZ = 2.003626383548583
                                                 uniform token guide:shape = "box"
-                                                matrix4d rest:space = ( (-0.7024537380953806, 0.023925081591595645, 0.7113271654496691, 0), (-0.044620496171957534, -0.9989491975960967, -0.010464795434335627, 0), (0.7103293300696472, -0.03909080573420894, 0.702783147030331, 0), (-17.2275, -3.8213, 3.842299999999966, 1) )
+                                                matrix4d rest:space = ( (0.702453738095381, -0.02392508159159589, -0.7113271654496696, 0), (0.04462049617195768, 0.9989491975960969, 0.010464795434335485, 0), (0.7103293300696475, -0.03909080573420898, 0.7027831470303313, 0), (-17.227500000000003, -3.8213, 3.842299999999966, 1) )
                                                 uniform float2 ui:nodegraph:node:pos = (1.08, 1.54)
 
                                                 def RigExecControl "R_UpArm" (
                                                     prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                 )
                                                 {
-                                                    double3 avars:rotationSign = (-1, -1, 1)
+                                                    double3 avars:rotationSign = (1, 1, 1)
+                                                    double avars:rx = 0
+                                                    double avars:ry = 0
+                                                    double avars:rz = 0
                                                     custom double avars:space = 0
+                                                    double avars:unitScaleFactor = -1
+                                                    double default:rx = 0
+                                                    double default:ry = 0
+                                                    double default:rz = 0
                                                     color3f guide:displayColor = (1, 0, 0)
                                                     float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Arm.avars:ikfk>
                                                     uniform bool guide:displayOpacityInvert = 1
-                                                    double3 guide:offset = (-2.6858000000000435, -0.6944499999999839, -5.503400000000071)
+                                                    double3 guide:offset = (2.6858000000000435, 0.6944499999999845, -5.503400000000072)
+                                                    quatf guide:orient = (-1.0581813e-16, 3.550762e-18, 1.7347235e-18, 1)
                                                     uniform token guide:planeNormal = "X"
                                                     double guide:scaleX = 0.4462660234550528
                                                     double guide:scaleY = 11.156650586376319
@@ -5622,23 +5706,39 @@ def "Biped"
                                                         prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                     )
                                                     {
-                                                        double3 avars:rotationSign = (-1, -1, 1)
+                                                        double3 avars:rotationSign = (1, 1, 1)
+                                                        double avars:rx = 0
+                                                        double avars:ry = 0
+                                                        double avars:rz = -4.684599999999997
+                                                        double avars:unitScaleFactor = -1
+                                                        double default:rx = 0
+                                                        double default:ry = 0
+                                                        double default:rz = 4.684599999999998
                                                         color3f guide:displayColor = (1, 0, 0)
                                                         float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Arm.avars:ikfk>
                                                         uniform bool guide:displayOpacityInvert = 1
-                                                        double3 guide:offset = (-0.08100000000005281, -0.04079999999999728, 0.818199999999905)
+                                                        double3 guide:offset = (0.08100000000005278, 0.04079999999999731, 0.818199999999905)
+                                                        quatf guide:orient = (-1.2490009e-16, -2.1033522e-17, -3.469447e-18, 1)
                                                         uniform token guide:planeNormal = "X"
                                                         double guide:scaleX = 0.38956799999999236
                                                         double guide:scaleY = 9.739199998265715
                                                         double guide:scaleZ = 9.739199999999808
                                                         uniform token guide:shape = "circle"
-                                                        matrix4d rest:space = ( (0.9966593743078013, -0.08167062877425559, -3.7730235602495554e-16, 0), (0.08167062877425563, 0.996659374307801, -2.0816681711721685e-17, 0), (3.4206578541917665e-16, -2.7755575615628914e-17, 1, 0), (25.5068, -1.7763568394002505e-15, -1.4210854715202004e-14, 1) )
+                                                        matrix4d rest:space = ( (0.9966593743078012, -0.08167062877425559, 5.368969158148218e-16, 0), (0.08167062877425565, 0.9966593743078012, 2.0816681711721685e-17, 0), (-2.743031496388326e-16, 3.469446951953614e-17, 0.9999999999999998, 0), (-25.506800000000013, -3.552713678800501e-15, -1.4210854715202004e-14, 0.9999999999999998) )
                                                         uniform float2 ui:nodegraph:node:pos = (1.44, 1.76)
 
                                                         def RigExecControl "R_Hand" (
                                                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                         )
                                                         {
+                                                            double3 avars:rotationSign = (1, 1, 1)
+                                                            double avars:rx = 0
+                                                            double avars:ry = 9.999999999999995
+                                                            double avars:rz = 0.11729999999996177
+                                                            double avars:unitScaleFactor = -1
+                                                            double default:rx = 0.020683139490610753
+                                                            double default:ry = -9.99997882799434
+                                                            double default:rz = -0.11910953640035575
                                                             color3f guide:displayColor = (1, 0, 0)
                                                             float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Arm.avars:ikfk>
                                                             uniform bool guide:displayOpacityInvert = 1
@@ -5648,10 +5748,28 @@ def "Biped"
                                                             double guide:scaleY = 8.2169
                                                             double guide:scaleZ = 8.216899999999999
                                                             uniform token guide:shape = "circle"
-                                                            matrix4d rest:space = ( (-0.9848056891910002, -0.0020161671542751752, -0.1736481776669306, 0), (0.0020472697824616415, -0.9999979043410232, -4.170275236248244e-15, 0), (-0.1736478137595683, -0.0003555046669211845, 0.9848077530122084, 0), (24.828500000000005, -8.881784197001252e-16, 0, 0.9999999999999998) )
+                                                            matrix4d rest:space = ( (0.9848056891909999, 0.0020161671542752585, -0.17364817766693033, 0), (-0.002047269782461683, 0.9999979043410231, -3.7816971776294395e-15, 0), (0.17364781375956811, 0.00035550466692080285, 0.984807753012208, 0), (-24.828500000000012, -6.217248937900877e-15, 1.4210854715202004e-14, 1) )
                                                             uniform float2 ui:nodegraph:node:pos = (1.62, 1.87)
                                                         }
+
+                                                        def RigExecJoint "R_LoArm_offset"
+                                                        {
+                                                            uniform token purpose = "guide"
+                                                            matrix4d rest:space = ( (-0.9999999999999999, -2.498001805406602e-16, -8.066464163292153e-17, 0), (2.498001805406602e-16, -0.9999999999999999, -3.469446951953614e-17, 0), (-3.469446951953614e-18, 2.0816681711721685e-17, 1, 0), (-1.4210854715202004e-14, 0, 1.4210854715202004e-14, 1) )
+                                                        }
                                                     }
+
+                                                    def RigExecJoint "R_UpArm_offset"
+                                                    {
+                                                        uniform token purpose = "guide"
+                                                        matrix4d rest:space = ( (-1.0000000000000002, -2.3592239273284576e-16, -4.4777549723651333e-17, 0), (1.8735013540549517e-16, -1, -1.3877787807814457e-17, 0), (5.898059818321144e-17, 2.0816681711721685e-17, 1.0000000000000002, 0), (1.4210854715202004e-14, -1.7763568394002505e-15, -1.4210854715202004e-14, 1) )
+                                                    }
+                                                }
+
+                                                def RigExecJoint "R_UpArmSwing_offset"
+                                                {
+                                                    uniform token purpose = "guide"
+                                                    matrix4d rest:space = ( (-1.0000000000000002, -2.255140518769849e-16, -4.466912950640278e-17, 0), (1.942890293094024e-16, -1, -6.938893903907228e-18, 0), (5.952269926945419e-17, 1.3877787807814457e-17, 1, 0), (2.842170943040401e-14, 0, -1.4210854715202004e-14, 1) )
                                                 }
                                             }
                                         }
@@ -5793,6 +5911,8 @@ def "Biped"
                                         prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                     )
                                     {
+                                        double3 avars:rotationSign = (1, 1, 1)
+                                        double avars:unitScaleFactor = -1
                                         color3f guide:displayColor = (1, 0, 0)
                                         double3 guide:offset = (-1.8245000000000005, 0.2911999999999999, 21.3756)
                                         uniform token guide:planeNormal = "Y"
@@ -5807,26 +5927,40 @@ def "Biped"
                                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                         )
                                         {
-                                            double3 avars:rotationSign = (-1, -1, 1)
+                                            matrix4d avars:defaultSpace = ( (-2.220446049250313e-16, 1.0000000000000002, -9.115715848427494e-37, 0), (2.2204460492503136e-16, -2.122254497381105e-34, -1.0000000000000002, 0), (-1.0000000000000004, -2.2204460492503136e-16, -2.220446049250313e-16, 0), (-7.7526, 96.34369999999997, -4.174400000000024, 1) )
+                                            double3 avars:rotationSign = (1, 1, 1)
+                                            double avars:rx = 0
+                                            double avars:ry = 0
+                                            double avars:rz = -0.27020000000012784
+                                            double avars:unitScaleFactor = -1
                                             color3f guide:displayColor = (1, 0, 0)
-                                            double3 guide:offset = (8.029049999999998, 0.08319999999999972, 11.11325)
+                                            double3 guide:offset = (-8.029050000000003, -0.08320000000000045, 11.113249999999997)
+                                            quatf guide:orient = (-6.028164e-17, -2.215212e-16, 1.0392983e-17, 1)
                                             uniform token guide:planeNormal = "Y"
                                             double guide:scaleX = 0.9892389997974282
                                             double guide:scaleY = 0.05
                                             double guide:scaleZ = 1.1266500000000015
                                             uniform token guide:shape = "box"
-                                            matrix4d rest:space = ( (-0.9999888802602237, 0.004715862159090918, 1.5682577858693228e-18, 0), (-0.00471586215909092, -0.9999888802602237, -2.1107991548323978e-16, 0), (5.728165612793247e-19, -2.1108496401705573e-16, 0.9999999999999996, 0), (-1.4210854715202004e-14, -1.7763568394002505e-15, 7.7426, 1) )
+                                            matrix4d rest:space = ( (0.9999888802602239, -0.0047158621590910384, -4.446110814310467e-16, 0), (0.004715862159091042, 0.9999888802602239, 2.328216670876431e-16, 0), (4.4351639328878396e-16, -2.330042458330073e-16, 1, 0), (-1.4210854715202004e-14, -1.7763568394002505e-15, 7.7426, 1) )
                                             uniform float2 ui:nodegraph:node:pos = (0.9, 2.86)
 
                                             def RigExecControl "R_UpLeg" (
                                                 prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                             )
                                             {
-                                                double3 avars:rotationSign = (-1, -1, 1)
+                                                double3 avars:rotationSign = (1, 1, 1)
+                                                double avars:rx = 0
+                                                double avars:ry = 0
+                                                double avars:rz = 0
+                                                double avars:unitScaleFactor = -1
+                                                double default:rx = 0
+                                                double default:ry = 0
+                                                double default:rz = 0
                                                 color3f guide:displayColor = (1, 0, 0)
                                                 float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Leg.avars:ikfk>
                                                 uniform bool guide:displayOpacityInvert = 1
-                                                double3 guide:offset = (5.902550000000005, 0.055800000000000516, 0.4422499999999996)
+                                                double3 guide:offset = (-5.902550000000005, -0.05580000000000119, 0.442249999999997)
+                                                quatf guide:orient = (-5.833008e-17, -2.215212e-16, 1.0392983e-17, 1)
                                                 uniform token guide:planeNormal = "X"
                                                 double guide:scaleX = 0.5159487580144795
                                                 double guide:scaleY = 12.898718950361989
@@ -5839,22 +5973,39 @@ def "Biped"
                                                     prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                 )
                                                 {
-                                                    double3 avars:rotationSign = (-1, -1, 1)
+                                                    double3 avars:rotationSign = (1, 1, 1)
+                                                    double avars:rx = 0
+                                                    double avars:ry = 0
+                                                    double avars:rz = -3.3458000000000014
+                                                    double avars:unitScaleFactor = -1
+                                                    double default:rx = 0
+                                                    double default:ry = 0
+                                                    double default:rz = 3.345800000000001
                                                     color3f guide:displayColor = (1, 0, 0)
                                                     float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Leg.avars:ikfk>
                                                     uniform bool guide:displayOpacityInvert = 1
+                                                    double3 guide:offset = (0, -0, 0)
+                                                    quatf guide:orient = (-5.89806e-17, -2.280867e-16, -2.7409209e-18, 1)
                                                     uniform token guide:planeNormal = "X"
                                                     double guide:scaleX = 0.33978356137166205
                                                     double guide:scaleY = 8.494588948504262
                                                     double guide:scaleZ = 8.49458903429155
                                                     uniform token guide:shape = "circle"
-                                                    matrix4d rest:space = ( (0.9982954832333818, -0.058362043794135905, -6.336525874257112e-18, 0), (0.058362043794135905, 0.9982954832333819, -1.877574774634209e-19, 0), (6.336683069784716e-18, -1.8237515888104345e-19, 1, 0), (44.10400000000001, 0, 0, 1) )
+                                                    matrix4d rest:space = ( (0.998295483233382, -0.05836204379413592, -6.336525874257118e-18, 0), (0.05836204379413591, 0.9982954832333819, -1.87757477463444e-19, 0), (6.3366830697846966e-18, -1.8237515888106965e-19, 1, 0), (-44.10399999999998, -4.440892098500626e-15, -1.9539925233402755e-14, 1) )
                                                     uniform float2 ui:nodegraph:node:pos = (1.26, 3.08)
 
                                                     def RigExecControl "R_Foot" (
                                                         prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                     )
                                                     {
+                                                        double3 avars:rotationSign = (1, 1, 1)
+                                                        double avars:rx = 0
+                                                        double avars:ry = 0
+                                                        double avars:rz = 3.615999999999999
+                                                        double avars:unitScaleFactor = -1
+                                                        double default:rx = 0
+                                                        double default:ry = 0
+                                                        double default:rz = -3.615999999999999
                                                         color3f guide:displayColor = (1, 0, 0)
                                                         float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/R_Leg.avars:ikfk>
                                                         uniform bool guide:displayOpacityInvert = 1
@@ -5864,10 +6015,28 @@ def "Biped"
                                                         double guide:scaleY = 8.981499644049347
                                                         double guide:scaleZ = 8.981499999903752
                                                         uniform token guide:shape = "circle"
-                                                        matrix4d rest:space = ( (-0.9980091550935328, -0.06306921871636778, -5.762935990128074e-18, 0), (0.06306921871636778, -0.9980091550935327, -2.1087270796223625e-16, 0), (7.548114061417191e-18, -2.1081635697608637e-16, 1.0000000000000004, 0), (42.8397, -8.881784197001252e-16, 0, 1) )
+                                                        matrix4d rest:space = ( (0.9980091550935329, 0.06306921871636778, 5.762935990128027e-18, 0), (-0.06306921871636778, 0.9980091550935326, 2.1087270796223625e-16, 0), (7.548114061417213e-18, -2.108163569760863e-16, 1, 0), (-42.83970000000002, -3.552713678800501e-15, -1.9539925233402755e-14, 1) )
                                                         uniform float2 ui:nodegraph:node:pos = (1.44, 3.19)
                                                     }
+
+                                                    def RigExecJoint "R_LoLeg_offset"
+                                                    {
+                                                        uniform token purpose = "guide"
+                                                        matrix4d rest:space = ( (-1, -1.1102230246251565e-16, -4.56229594531756e-16, 0), (1.249000902703301e-16, -1, -4.527707206926431e-18, 0), (-4.561172284913942e-16, -6.43597634916937e-18, 1, 0), (7.105427357601002e-15, 0, 0, 1) )
+                                                    }
                                                 }
+
+                                                def RigExecJoint "R_UpLeg_offset"
+                                                {
+                                                    uniform token purpose = "guide"
+                                                    matrix4d rest:space = ( (-1, -1.1535911115245767e-16, -4.430428236451774e-16, 0), (1.1796119636642288e-16, -1, 2.1741751604403227e-17, 0), (-4.4304201962186616e-16, 1.9830177227139914e-17, 1, 0), (0, 0, 0, 1) )
+                                                }
+                                            }
+
+                                            def RigExecJoint "R_UpLegSwing_offset"
+                                            {
+                                                uniform token purpose = "guide"
+                                                matrix4d rest:space = ( (-1, -1.196959198423997e-16, -4.430428236451773e-16, 0), (1.214306433183765e-16, -1, 2.1741751604403298e-17, 0), (-4.4304201962186626e-16, 1.983017722713992e-17, 1, 0), (0, -8.881784197001252e-16, 0, 1) )
                                             }
                                         }
                                     }
@@ -5890,6 +6059,10 @@ def "Biped"
                                             prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                         )
                                         {
+                                            matrix4d avars:defaultSpace = ( (-2.220446049250313e-16, -1.0000000000000002, -9.860670158104197e-32, 0), (-2.2204460492503136e-16, 2.122254497381105e-34, 1.0000000000000002, 0), (-1.0000000000000004, 2.220446049250313e-16, -2.220446049250313e-16, 0), (7.7526, 96.34369999999997, -4.174400000000021, 1) )
+                                            double avars:rx = 0
+                                            double avars:ry = 0
+                                            double avars:rz = -0.27020000000012784
                                             color3f guide:displayColor = (0, 0, 1)
                                             double3 guide:offset = (8.02905, 0.0832, -11.11325)
                                             uniform token guide:planeNormal = "Y"
@@ -5904,6 +6077,12 @@ def "Biped"
                                                 prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                             )
                                             {
+                                                double avars:rx = 0
+                                                double avars:ry = 0
+                                                double avars:rz = 0
+                                                double default:rx = 0
+                                                double default:ry = 0
+                                                double default:rz = 0
                                                 color3f guide:displayColor = (0, 0, 1)
                                                 float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Leg.avars:ikfk>
                                                 uniform bool guide:displayOpacityInvert = 1
@@ -5920,6 +6099,12 @@ def "Biped"
                                                     prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                 )
                                                 {
+                                                    double avars:rx = 0
+                                                    double avars:ry = 0
+                                                    double avars:rz = -3.3458000000000014
+                                                    double default:rx = 0
+                                                    double default:ry = 0
+                                                    double default:rz = 3.345800000000002
                                                     color3f guide:displayColor = (0, 0, 1)
                                                     float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Leg.avars:ikfk>
                                                     uniform bool guide:displayOpacityInvert = 1
@@ -5935,6 +6120,12 @@ def "Biped"
                                                         prepend apiSchemas = ["RigExecControlAPI", "NodeGraphNodeAPI"]
                                                     )
                                                     {
+                                                        double avars:rx = 0
+                                                        double avars:ry = 0
+                                                        double avars:rz = 3.616
+                                                        double default:rx = 0
+                                                        double default:ry = 0
+                                                        double default:rz = -3.6160000000000005
                                                         color3f guide:displayColor = (0, 0, 1)
                                                         float guide:displayOpacity.connect = </Biped/Rig/Main/Shot/Aux/Controls/L_Leg.avars:ikfk>
                                                         uniform bool guide:displayOpacityInvert = 1

@@ -411,6 +411,7 @@ target_link_libraries(rigExecBuiltins PUBLIC rigExecOpCore PRIVATE rigExecEvalCo
 if (RIGEXEC_WITH_USD)
 add_library(rigExecAuthoring SHARED
     libs/rigExecAuthoring/generateSkinWeights.cpp
+    libs/rigExecAuthoring/limbZeroPose.cpp
     libs/rigExecAuthoring/rigBuilder.cpp
     libs/rigExecAuthoring/schemaAuthoring.cpp)
 target_include_directories(rigExecAuthoring PUBLIC
@@ -3363,6 +3364,14 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_auto_clavicle.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testLimbZeroPose
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_limb_zero_pose.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testBipedLimbZero
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_biped_limb_zero.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testGizmoPreview
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_preview.py")
@@ -3473,7 +3482,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testLayerOpinionsModel testCompositionArcsModel
                          testPathSpelling
                          testMoverChainOrder testIkFkMatch testSpaceMatch
-                         testAutoClavicle
+                         testAutoClavicle testLimbZeroPose testBipedLimbZero
                          testAvarEditorModel
                          testGizmoPreview testGizmoDeferredRelease testGizmoOwnCommit
                          testGizmoDocumentEdit testGizmoSettings testGizmoDrag testGizmoSnap
