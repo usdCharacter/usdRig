@@ -1,0 +1,767 @@
+// Carries a sculpt on the posed mesh into a blend sample. See
+// rigExec/api/posedShape.h for the contract.
+#include "rigExec/api/posedShape.h"
+
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/valueAddress.h"
+#include "rigExecSchema/schemaNames.h"
+
+#include "pxr/base/gf/range3d.h"
+#include "pxr/base/tf/stringUtils.h"
+#include "pxr/base/vt/array.h"
+#include "pxr/usd/sdf/changeBlock.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/prim.h"
+#include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usd/relationship.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace rigExec {
+
+namespace {
+
+const TfToken _tBlendInputs(SchemaAttrText::rigExecBlendInputs);
+const TfToken _tSamples(SchemaAttrText::rigExecSamples);
+const TfToken _tBlendShape(SchemaAttrText::rigExecBlendShape);
+const TfToken _tTargetPoints(SchemaAttrText::rigExecTargetPoints);
+const TfToken _tActivation(SchemaAttrText::rigExecActivation);
+const TfToken _tWeight(SchemaAttrText::inputsWeight);
+const TfToken _tMoves(SchemaAttrText::rigExecMoves);
+const TfToken _tOffsets(BlendShapeText::offsets);
+const TfToken _tPointIndices(BlendShapeText::pointIndices);
+const TfToken _tPoints("points");
+
+SdfPathVector
+_Targets(const UsdPrim &prim, const TfToken &name)
+{
+    SdfPathVector targets;
+    if (const UsdRelationship rel = prim.GetRelationship(name)) {
+        rel.GetTargets(&targets);
+    }
+    return targets;
+}
+
+/// The first prim under \p rig whose relationship \p name holds \p target.
+UsdPrim
+_Holder(const UsdPrim &rig, const TfToken &name, const SdfPath &target)
+{
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        const SdfPathVector targets = _Targets(prim, name);
+        if (std::find(targets.begin(), targets.end(), target) !=
+            targets.end()) {
+            return prim;
+        }
+    }
+    return UsdPrim();
+}
+
+SdfPath
+_PointsPath(const SdfPath &path)
+{
+    return path.IsPropertyPath() ? path : path.AppendProperty(_tPoints);
+}
+
+/// How one point answers its offset: row k is the move of a unit offset on
+/// axis k. False when it cannot be inverted within \p ratio.
+bool
+_Invert(const double m[9], double ratio, float inverse[9])
+{
+    const double c[9] = {m[4] * m[8] - m[5] * m[7], m[2] * m[7] - m[1] * m[8],
+                         m[1] * m[5] - m[2] * m[4], m[5] * m[6] - m[3] * m[8],
+                         m[0] * m[8] - m[2] * m[6], m[2] * m[3] - m[0] * m[5],
+                         m[3] * m[7] - m[4] * m[6], m[1] * m[6] - m[0] * m[7],
+                         m[0] * m[4] - m[1] * m[3]};
+    const double det = m[0] * c[0] + m[1] * c[3] + m[2] * c[6];
+    double norm = 0.0, cofactors = 0.0;
+    for (int k = 0; k < 9; ++k) {
+        norm += m[k] * m[k];
+        cofactors += c[k] * c[k];
+    }
+    // The strongest direction over the weakest is |m| |m^-1|.
+    if (!(std::abs(det) > ratio * std::sqrt(norm * cofactors))) {
+        return false;
+    }
+    for (int k = 0; k < 9; ++k) {
+        inverse[k] = float(c[k] / det);
+    }
+    return true;
+}
+
+/// Steps toward offsets whose correction is zero. Adding the correction alone
+/// creeps when a later mover averages neighbors; this takes the mix of the
+/// last steps whose corrections cancel best (Anderson acceleration).
+class _Accelerator {
+public:
+    void Advance(const std::vector<GfVec3f> &correction,
+                 std::vector<GfVec3f> *offsets)
+    {
+        const std::vector<GfVec3f> held = *offsets;
+        if (!_correction.empty()) {
+            if (_steps.size() == kDepth) {
+                _steps.erase(_steps.begin());
+            }
+            _Step step;
+            step.offsets.resize(held.size());
+            step.corrections.resize(held.size());
+            for (size_t i = 0; i < held.size(); ++i) {
+                step.offsets[i] = held[i] - _offsets[i];
+                step.corrections[i] = correction[i] - _correction[i];
+            }
+            _steps.push_back(std::move(step));
+        }
+        // Least squares for how much of each step to take back.
+        const size_t n = _steps.size();
+        double m[kDepth][kDepth + 1] = {};
+        for (size_t r = 0; r < n; ++r) {
+            for (size_t c = 0; c < n; ++c) {
+                m[r][c] = _Dot(_steps[r].corrections, _steps[c].corrections);
+            }
+            m[r][n] = _Dot(_steps[r].corrections, correction);
+            m[r][r] *= 1.0 + 1e-8;
+        }
+        double take[kDepth] = {};
+        for (size_t p = 0; p < n; ++p) {
+            if (!(m[p][p] > 0.0)) {
+                break;
+            }
+            for (size_t r = p + 1; r < n; ++r) {
+                const double f = m[r][p] / m[p][p];
+                for (size_t c = p; c <= n; ++c) {
+                    m[r][c] -= f * m[p][c];
+                }
+            }
+        }
+        for (size_t p = n; p-- > 0;) {
+            double value = m[p][n];
+            for (size_t c = p + 1; c < n; ++c) {
+                value -= m[p][c] * take[c];
+            }
+            take[p] = m[p][p] > 0.0 ? value / m[p][p] : 0.0;
+        }
+        for (size_t i = 0; i < held.size(); ++i) {
+            GfVec3f next = held[i] + correction[i];
+            for (size_t s = 0; s < n; ++s) {
+                next -= (_steps[s].offsets[i] + _steps[s].corrections[i]) *
+                        float(take[s]);
+            }
+            (*offsets)[i] = next;
+        }
+        _offsets = held;
+        _correction = correction;
+    }
+
+private:
+    static constexpr size_t kDepth = 4;
+    struct _Step {
+        std::vector<GfVec3f> offsets, corrections;
+    };
+    static double _Dot(const std::vector<GfVec3f> &a,
+                       const std::vector<GfVec3f> &b)
+    {
+        double sum = 0.0;
+        for (size_t i = 0; i < a.size(); ++i) {
+            sum += double(a[i] * b[i]);
+        }
+        return sum;
+    }
+    std::vector<_Step> _steps;
+    std::vector<GfVec3f> _offsets, _correction;
+};
+
+} // namespace
+
+struct RigExecPosedShape::_Impl {
+    UsdStageRefPtr source;
+    /// Trial offsets go here, over the source's own session layer.
+    SdfLayerRefPtr session;
+    UsdStageRefPtr stage;
+    std::unique_ptr<RigExecRigEvaluator> evaluator;
+    SdfPath meshPoints, shape;
+    float activation = 1.0f;
+    /// Exactly one stands: the UsdSkelBlendShape, or the target points.
+    SdfPath blendShape, targetPoints;
+
+    /// The last measurement.
+    RigExecSculptPose pose;
+    std::vector<GfVec3f> posed;
+    /// Mesh point to slot; empty when every point was measured.
+    std::vector<int> slots;
+    /// Nine floats a slot; the first is NaN for a singular point.
+    std::vector<float> inverses;
+    int evaluations = 0;
+
+    /// The sample as the source stage holds it, one value a mesh point: its
+    /// offset, or its target point. \p listed marks the points it names.
+    bool ReadSample(size_t count, std::vector<GfVec3f> *values,
+                    std::vector<char> *listed, std::string *reason) const;
+    /// Gives the private stage's sample \p values at the \p listed points.
+    bool WriteSample(const std::vector<GfVec3f> &values,
+                     const std::vector<char> &listed) const;
+    /// Gives it the source's own sample back.
+    bool Restore() const;
+    bool Evaluate(std::vector<GfVec3f> *points, std::string *reason);
+    void SetOverrides(const float *weight = nullptr);
+    /// The deformed move of an offset of \p step on every point, as a share.
+    bool Reach(const std::vector<GfVec3f> &values,
+               const std::vector<char> &listed, float step, float *reach);
+    int Slot(int point) const
+    {
+        if (point < 0 || size_t(point) >= posed.size()) {
+            return -1;
+        }
+        return slots.empty() ? point : slots[size_t(point)];
+    }
+};
+
+bool
+RigExecPosedShape::_Impl::ReadSample(size_t count, std::vector<GfVec3f> *values,
+                                     std::vector<char> *listed,
+                                     std::string *reason) const
+{
+    if (!targetPoints.IsEmpty()) {
+        VtVec3fArray points;
+        const UsdAttribute attribute = source->GetAttributeAtPath(targetPoints);
+        if (!attribute || !attribute.Get(&points) || points.size() != count) {
+            *reason = targetPoints.GetString() + " does not fit the mesh";
+            return false;
+        }
+        values->assign(points.cbegin(), points.cend());
+        listed->assign(count, 1);
+        return true;
+    }
+    VtVec3fArray offsets;
+    VtIntArray indices;
+    if (const UsdPrim prim = source->GetPrimAtPath(blendShape)) {
+        prim.GetAttribute(_tOffsets).Get(&offsets);
+        prim.GetAttribute(_tPointIndices).Get(&indices);
+    }
+    bool fits = indices.empty() ? offsets.empty() || offsets.size() == count
+                                : offsets.size() == indices.size();
+    for (int index : indices) {
+        fits = fits && index >= 0 && size_t(index) < count;
+    }
+    if (!fits) {
+        *reason = blendShape.GetString() + " does not fit the mesh";
+        return false;
+    }
+    values->assign(count, GfVec3f(0.0f));
+    listed->assign(count, indices.empty() && !offsets.empty() ? 1 : 0);
+    const GfVec3f *from = offsets.cdata();
+    for (size_t k = 0; k < offsets.size(); ++k) {
+        const size_t i = indices.empty() ? k : size_t(indices.AsConst()[k]);
+        (*values)[i] += from[k];
+        (*listed)[i] = 1;
+    }
+    return true;
+}
+
+bool
+RigExecPosedShape::_Impl::WriteSample(const std::vector<GfVec3f> &values,
+                                      const std::vector<char> &listed) const
+{
+    if (!targetPoints.IsEmpty()) {
+        return stage->GetAttributeAtPath(targetPoints)
+            .Set(VtVec3fArray(values.begin(), values.end()));
+    }
+    const size_t count =
+        size_t(std::count(listed.begin(), listed.end(), char(1)));
+    VtVec3fArray offsets(count);
+    // No indices means one offset a mesh point.
+    VtIntArray indices(count == values.size() ? 0 : count);
+    GfVec3f *offset = offsets.data();
+    int *index = indices.data();
+    for (size_t i = 0, k = 0; i < values.size(); ++i) {
+        if (listed[i]) {
+            offset[k] = values[i];
+            if (!indices.empty()) {
+                index[k] = int(i);
+            }
+            ++k;
+        }
+    }
+    const UsdPrim prim = stage->GetPrimAtPath(blendShape);
+    SdfChangeBlock block;
+    return prim && prim.GetAttribute(_tOffsets).Set(offsets) &&
+           prim.GetAttribute(_tPointIndices).Set(indices);
+}
+
+bool
+RigExecPosedShape::_Impl::Restore() const
+{
+    std::vector<GfVec3f> values;
+    std::vector<char> listed;
+    std::string reason;
+    return ReadSample(posed.size(), &values, &listed, &reason) &&
+           WriteSample(values, listed);
+}
+
+bool
+RigExecPosedShape::_Impl::Evaluate(std::vector<GfVec3f> *points,
+                                   std::string *reason)
+{
+    ++evaluations;
+    const RigExecRigPose result = evaluator->Evaluate(pose.time);
+    const auto it = result.movedProperties.find(meshPoints);
+    if (!result.valid || it == result.movedProperties.end() ||
+        !it->second.IsHolding<VtVec3fArray>()) {
+        *reason = "the rig does not evaluate " + meshPoints.GetString();
+        for (const std::string &line : result.diagnostics) {
+            *reason += "; " + line;
+            break;
+        }
+        return false;
+    }
+    const VtVec3fArray &array = it->second.UncheckedGet<VtVec3fArray>();
+    points->assign(array.cbegin(), array.cend());
+    return true;
+}
+
+void
+RigExecPosedShape::_Impl::SetOverrides(const float *weight)
+{
+    std::vector<RigExecValueOverride> overrides;
+    for (const auto &entry : pose.overrides) {
+        RigExecValueOverride value;
+        value.prim = entry.first.GetPrimPath();
+        value.attribute = entry.first.GetNameToken();
+        value.value = entry.second;
+        overrides.push_back(std::move(value));
+    }
+    if (weight) {
+        RigExecValueOverride value;
+        value.prim = shape;
+        value.attribute = _tWeight;
+        value.value = VtValue(*weight);
+        overrides.push_back(std::move(value));
+    }
+    evaluator->SetInteractiveOverrides(std::move(overrides));
+}
+
+bool
+RigExecPosedShape::_Impl::Reach(const std::vector<GfVec3f> &values,
+                                const std::vector<char> &listed, float step,
+                                float *reach)
+{
+    std::vector<GfVec3f> before, after, moved = values;
+    for (GfVec3f &value : moved) {
+        value += GfVec3f(step);
+    }
+    std::string reason;
+    if (!WriteSample(values, listed) || !Evaluate(&before, &reason) ||
+        !WriteSample(moved, std::vector<char>(values.size(), 1)) ||
+        !Evaluate(&after, &reason) || before.size() != values.size() ||
+        after.size() != values.size()) {
+        return false;
+    }
+    std::vector<float> shares(values.size());
+    for (size_t i = 0; i < values.size(); ++i) {
+        shares[i] =
+            (after[i] - before[i]).GetLength() / (step * std::sqrt(3.0f));
+    }
+    std::nth_element(shares.begin(), shares.begin() + shares.size() / 2,
+                     shares.end());
+    *reach = shares[shares.size() / 2];
+    return true;
+}
+
+RigExecPosedShape::RigExecPosedShape(_Key, std::unique_ptr<_Impl> impl)
+    : _impl(std::move(impl))
+{
+}
+
+RigExecPosedShape::~RigExecPosedShape() = default;
+
+std::unique_ptr<RigExecPosedShape>
+RigExecPosedShape::Open(const UsdStagePtr &stage, const SdfPath &rig,
+                        const SdfPath &sample, std::string *reason)
+{
+    std::string unused;
+    std::string &why = reason ? *reason : unused;
+    why.clear();
+    const auto refuse = [&](const std::string &text) {
+        why = text;
+        return nullptr;
+    };
+    const UsdPrim root = stage ? stage->GetPrimAtPath(rig) : UsdPrim();
+    const UsdPrim prim = stage ? stage->GetPrimAtPath(sample) : UsdPrim();
+    if (!root || root.GetTypeName() != SchemaTypeName::RigExecRoot) {
+        return refuse(rig.GetString() + " is not a RigExecRoot");
+    }
+    if (!prim || prim.GetTypeName() != SchemaTypeName::RigExecBlendSample) {
+        return refuse(sample.GetString() + " is not a RigExecBlendSample");
+    }
+    auto impl = std::make_unique<_Impl>();
+    const UsdPrim shape = _Holder(root, _tSamples, sample);
+    const UsdPrim mover =
+        shape ? _Holder(root, _tBlendInputs, shape.GetPath()) : UsdPrim();
+    const SdfPathVector moves =
+        mover ? _Targets(mover, _tMoves) : SdfPathVector();
+    if (moves.empty()) {
+        return refuse(sample.GetString() + " is on no blend shape mover that "
+                                           "moves a mesh");
+    }
+    impl->shape = shape.GetPath();
+    impl->meshPoints = _PointsPath(moves[0]);
+    if (const UsdAttribute activation = prim.GetAttribute(_tActivation)) {
+        activation.Get(&impl->activation);
+    }
+    const SdfPathVector sparse = _Targets(prim, _tBlendShape);
+    const SdfPathVector dense = _Targets(prim, _tTargetPoints);
+    if (sparse.size() + dense.size() != 1) {
+        return refuse(sample.GetString() + " must name exactly one blend shape "
+                                           "or target points property");
+    }
+    if (!sparse.empty()) {
+        impl->blendShape = sparse[0].GetPrimPath();
+    } else {
+        impl->targetPoints = _PointsPath(dense[0]);
+        const UsdAttribute points =
+            stage->GetAttributeAtPath(impl->targetPoints);
+        if (!points || points.ValueMightBeTimeVarying() ||
+            points.HasAuthoredConnections() ||
+            _Holder(root, _tMoves, impl->targetPoints)) {
+            return refuse(impl->targetPoints.GetString() +
+                          " is animated or made by the rig, so it has no "
+                          "points of its own to edit");
+        }
+    }
+
+    impl->source = TfCreateRefPtrFromProtectedWeakPtr(stage);
+    impl->session = SdfLayer::CreateAnonymous("posedShape");
+    if (const SdfLayerHandle session = stage->GetSessionLayer()) {
+        impl->session->SetSubLayerPaths({session->GetIdentifier()});
+    }
+    impl->stage = UsdStage::OpenMasked(
+        stage->GetRootLayer(), impl->session, stage->GetPathResolverContext(),
+        stage->GetPopulationMask(), UsdStage::LoadNone);
+    if (!impl->stage) {
+        return refuse("could not open a private stage over " +
+                      stage->GetRootLayer()->GetIdentifier());
+    }
+    impl->stage->MuteAndUnmuteLayers(stage->GetMutedLayers(), {});
+    impl->stage->SetLoadRules(stage->GetLoadRules());
+    impl->stage->SetInterpolationType(stage->GetInterpolationType());
+    impl->stage->SetEditTarget(impl->session);
+    impl->evaluator = std::make_unique<RigExecRigEvaluator>(impl->stage, rig);
+    std::vector<std::string> errors;
+    if (!impl->evaluator->Compile(&errors)) {
+        return refuse("the rig does not compile" +
+                      (errors.empty() ? std::string() : ": " + errors[0]));
+    }
+    return std::make_unique<RigExecPosedShape>(_Key(0), std::move(impl));
+}
+
+RigExecPosedMeasure
+RigExecPosedShape::Measure(const RigExecSculptPose &pose,
+                           const RigExecPosedMeasureOptions &options)
+{
+    _Impl &I = *_impl;
+    RigExecPosedMeasure out;
+    I.pose = pose;
+    I.posed.clear();
+    I.slots.clear();
+    I.inverses.clear();
+    I.SetOverrides();
+
+    // The mesh's size says how many offsets the sample may hold.
+    VtVec3fArray rest;
+    const UsdAttribute mesh = I.source->GetAttributeAtPath(I.meshPoints);
+    if (!mesh || !mesh.Get(&rest, pose.time) || rest.empty()) {
+        out.reason = I.meshPoints.GetString() + " has no points";
+        return out;
+    }
+    const size_t count = rest.size();
+    GfRange3d box;
+    for (const GfVec3f &p : rest) {
+        box.UnionWith(GfVec3d(p));
+    }
+    const float step = float(0.01 * box.GetSize().GetLength());
+    std::vector<GfVec3f> values, posed;
+    std::vector<char> listed;
+    if (!(step > 0.0f)) {
+        out.reason = I.meshPoints.GetString() + " has no size";
+        return out;
+    }
+    if (!I.ReadSample(count, &values, &listed, &out.reason) ||
+        !I.WriteSample(values, listed) || !I.Evaluate(&posed, &out.reason)) {
+        return out;
+    }
+    if (posed.size() != count) {
+        out.reason = "the rig changes how many points the mesh has";
+        return out;
+    }
+
+    std::vector<int> points = options.points;
+    std::sort(points.begin(), points.end());
+    points.erase(std::unique(points.begin(), points.end()), points.end());
+    if (!points.empty() &&
+        (points.front() < 0 || size_t(points.back()) >= count)) {
+        out.reason = "a point to measure is not on the mesh";
+        return out;
+    }
+    const bool all = points.empty() || points.size() == count;
+    const size_t measured = all ? count : points.size();
+    const auto pointOf = [&](size_t s) { return all ? s : size_t(points[s]); };
+
+    // Every point moves together, so a mover that averages neighbors answers
+    // as it does inside a brush stroke and not as it does at a lone point.
+    std::vector<char> trialListed = listed;
+    for (size_t s = 0; s < measured; ++s) {
+        trialListed[pointOf(s)] = 1;
+    }
+    std::vector<GfVec3f> rows[3];
+    for (int axis = 0; axis < 3; ++axis) {
+        std::vector<GfVec3f> trial = values;
+        for (size_t s = 0; s < measured; ++s) {
+            trial[pointOf(s)][axis] += step;
+        }
+        if (!I.WriteSample(trial, trialListed) ||
+            !I.Evaluate(&rows[axis], &out.reason) ||
+            rows[axis].size() != count) {
+            I.WriteSample(values, listed);
+            return out;
+        }
+        for (size_t s = 0; s < measured; ++s) {
+            const size_t i = pointOf(s);
+            // The step the offset really took after rounding.
+            const double taken =
+                double(trial[i][axis]) - double(values[i][axis]);
+            rows[axis][s] =
+                GfVec3f((GfVec3d(rows[axis][i]) - GfVec3d(posed[i])) / taken);
+        }
+    }
+
+    std::vector<float> shares(measured);
+    I.inverses.resize(measured * 9);
+    for (size_t s = 0; s < measured; ++s) {
+        double m[9], norm = 0.0;
+        for (int k = 0; k < 9; ++k) {
+            m[k] = rows[k / 3][s][k % 3];
+            norm += m[k] * m[k];
+        }
+        shares[s] = float(std::sqrt(norm / 3.0));
+        if (!_Invert(m, options.singularRatio, &I.inverses[s * 9])) {
+            I.inverses[s * 9] = std::numeric_limits<float>::quiet_NaN();
+            out.singular.push_back(int(pointOf(s)));
+        }
+    }
+    std::nth_element(shares.begin(), shares.begin() + measured / 2,
+                     shares.end());
+    out.effect = shares[measured / 2];
+
+    if (out.effect < options.minimumEffect) {
+        // Weak because the shape is off, or because the rig is small?
+        float full = 0.0f;
+        I.SetOverrides(&I.activation);
+        const bool reached = I.Reach(values, listed, step, &full);
+        I.SetOverrides();
+        const float share = full > 0.0f ? out.effect / full : 0.0f;
+        if (!reached || share < options.minimumEffect) {
+            I.inverses.clear();
+            I.WriteSample(values, listed);
+            out.effect = share;
+            // A rig that hides the shape at any weight answers nothing either
+            // way.
+            out.reason =
+                full > 1e-6f
+                    ? TfStringPrintf("only %.3g of an offset of %s reaches "
+                                     "the mesh in this pose; raise the "
+                                     "shape's weight",
+                                     share, I.shape.GetText())
+                    : "no offset of " + I.shape.GetString() +
+                          " reaches the mesh, even at full weight";
+            return out;
+        }
+        out.effect = share;
+    }
+    I.WriteSample(values, listed);
+    if (!all) {
+        I.slots.assign(count, -1);
+        for (size_t s = 0; s < measured; ++s) {
+            I.slots[size_t(points[s])] = int(s);
+        }
+    }
+    I.posed = std::move(posed);
+    out.ok = true;
+    out.pointCount = measured;
+    out.bytes = I.inverses.capacity() * sizeof(float) +
+                I.slots.capacity() * sizeof(int) +
+                I.posed.capacity() * sizeof(GfVec3f);
+    return out;
+}
+
+bool
+RigExecPosedShape::Update()
+{
+    _Impl &I = *_impl;
+    if (I.inverses.empty()) {
+        return false;
+    }
+    std::vector<GfVec3f> posed;
+    std::string reason;
+    if (!I.Restore() || !I.Evaluate(&posed, &reason) ||
+        posed.size() != I.posed.size()) {
+        return false;
+    }
+    I.posed = std::move(posed);
+    return true;
+}
+
+const std::vector<GfVec3f> &
+RigExecPosedShape::GetPosedPoints() const
+{
+    return _impl->posed;
+}
+
+bool
+RigExecPosedShape::Solve(int point, const GfVec3f &delta, GfVec3f *offset) const
+{
+    const int slot = _impl->Slot(point);
+    if (slot < 0) {
+        return false;
+    }
+    const float *m = &_impl->inverses[size_t(slot) * 9];
+    if (std::isnan(m[0])) {
+        return false;
+    }
+    *offset = GfVec3f(delta[0] * m[0] + delta[1] * m[3] + delta[2] * m[6],
+                      delta[0] * m[1] + delta[1] * m[4] + delta[2] * m[7],
+                      delta[0] * m[2] + delta[1] * m[5] + delta[2] * m[8]);
+    return true;
+}
+
+RigExecPointOffsets
+RigExecPosedShape::Solve(const RigExecPointOffsets &posedDeltas) const
+{
+    RigExecPointOffsets out;
+    const size_t count =
+        std::min(posedDeltas.indices.size(), posedDeltas.offsets.size());
+    out.indices.reserve(count);
+    out.offsets.reserve(count);
+    for (size_t k = 0; k < count; ++k) {
+        GfVec3f offset;
+        if (Solve(posedDeltas.indices[k], posedDeltas.offsets[k], &offset)) {
+            out.indices.push_back(posedDeltas.indices[k]);
+            out.offsets.push_back(offset);
+        }
+    }
+    return out;
+}
+
+RigExecPosedResidual
+RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
+                          const RigExecPosedRefineOptions &options)
+{
+    _Impl &I = *_impl;
+    RigExecPosedResidual out;
+    if (I.inverses.empty()) {
+        out.reason = "no pose is measured";
+        return out;
+    }
+    if (posedDeltas.indices.size() != posedDeltas.offsets.size()) {
+        out.reason = "the points and their moves differ in number";
+        return out;
+    }
+    const size_t count = I.posed.size();
+    std::vector<GfVec3f> values;
+    std::vector<char> listed;
+    if (!I.ReadSample(count, &values, &listed, &out.reason)) {
+        return out;
+    }
+
+    // What Solve can move, and where the sculpt wants it.
+    RigExecPointOffsets offsets;
+    std::vector<GfVec3f> goals;
+    std::vector<char> edited(count, 0);
+    for (size_t k = 0; k < posedDeltas.indices.size(); ++k) {
+        const int point = posedDeltas.indices[k];
+        const GfVec3f &delta = posedDeltas.offsets[k];
+        if (point < 0 || size_t(point) >= count || edited[size_t(point)] ||
+            !std::isfinite(delta[0]) || !std::isfinite(delta[1]) ||
+            !std::isfinite(delta[2])) {
+            out.reason = TfStringPrintf(
+                "point %d is not on the mesh, repeats or moves nowhere finite",
+                point);
+            return out;
+        }
+        edited[size_t(point)] = 1;
+        GfVec3f offset;
+        if (!Solve(point, delta, &offset)) {
+            ++out.skipped;
+            continue;
+        }
+        offsets.indices.push_back(point);
+        offsets.offsets.push_back(offset);
+        goals.push_back(I.posed[size_t(point)] + delta);
+    }
+    if (offsets.indices.empty()) {
+        out.reason = "no edited point can be sculpted in this pose";
+        return out;
+    }
+    for (int point : offsets.indices) {
+        listed[size_t(point)] = 1;
+    }
+
+    const int before = I.evaluations;
+    std::vector<GfVec3f> posed;
+    _Accelerator accelerator;
+    for (int pass = 0; pass <= std::max(options.maxIterations, 0); ++pass) {
+        std::vector<GfVec3f> trial = values;
+        for (size_t k = 0; k < offsets.indices.size(); ++k) {
+            trial[size_t(offsets.indices[k])] += offsets.offsets[k];
+        }
+        if (!I.WriteSample(trial, listed) || !I.Evaluate(&posed, &out.reason) ||
+            posed.size() != count) {
+            I.Restore();
+            return out;
+        }
+        double worst = 0.0, sum = 0.0;
+        std::vector<GfVec3f> corrections(goals.size(), GfVec3f(0.0f));
+        for (size_t k = 0; k < goals.size(); ++k) {
+            const int point = offsets.indices[k];
+            const GfVec3f error = goals[k] - posed[size_t(point)];
+            const double length = error.GetLength();
+            worst = std::max(worst, length);
+            sum += length * length;
+            Solve(point, error, &corrections[k]);
+        }
+        if (pass == 0) {
+            out.firstMaxError = float(worst);
+        }
+        if (!std::isfinite(sum)) {
+            break;
+        }
+        if (pass == 0 || worst < double(out.maxError)) {
+            out.maxError = float(worst);
+            out.rmsError = float(std::sqrt(sum / double(goals.size())));
+            out.offsets = offsets;
+            out.spill = 0.0f;
+            for (size_t i = 0; i < count; ++i) {
+                if (!edited[i]) {
+                    out.spill = std::max(out.spill,
+                                         (posed[i] - I.posed[i]).GetLength());
+                }
+            }
+        }
+        if (worst <= options.tolerance) {
+            break;
+        }
+        accelerator.Advance(corrections, &offsets.offsets);
+    }
+    out.evaluations = I.evaluations - before;
+    if (!I.Restore()) {
+        out.reason = "the sample changed while it was being refined";
+        return out;
+    }
+    out.ok = !out.offsets.indices.empty();
+    if (!out.ok) {
+        out.reason = "the rig's points are not finite with the sculpt applied";
+    }
+    return out;
+}
+
+} // namespace rigExec

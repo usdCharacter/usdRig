@@ -13,6 +13,7 @@
 //   Solve    per dab: a 3x3 product per point, no evaluation.
 //   Refine   at stroke end: evaluates the edited shape, corrects it and
 //            reports how far the deformed mesh is from the sculpt.
+//   Update   once the edit is authored: one evaluation, for the next stroke.
 //
 // The source stage is never authored: trial offsets live on the private
 // stage's session layer. Use one object from one thread, and not while another
@@ -100,6 +101,14 @@ struct RigExecPosedResidual {
 };
 
 class RigExecPosedShape {
+    struct _Impl;
+    /// Only Open makes one.
+    struct _Key {
+        explicit _Key(int)
+        {
+        }
+    };
+
 public:
     /// Opens \p sample, a RigExecBlendSample of a shape on a mover under
     /// \p rig. Null, with \p reason, when it cannot be edited or the rig does
@@ -108,11 +117,18 @@ public:
                                                    const SdfPath &rig,
                                                    const SdfPath &sample,
                                                    std::string *reason);
+    RigExecPosedShape(_Key, std::unique_ptr<_Impl> impl);
     ~RigExecPosedShape();
 
     /// Measures the sample's effect at \p pose, in place of the last pose.
     RigExecPosedMeasure Measure(const RigExecSculptPose &pose,
                                 const RigExecPosedMeasureOptions &options = {});
+
+    /// Evaluates the measured pose again once an edit to the shape is authored
+    /// on the source stage. Keeps the measurement, so the next stroke in the
+    /// same pose needs no Measure. False when nothing is measured or the rig
+    /// no longer evaluates to the same points.
+    bool Update();
 
     /// The deformed mesh at the measured pose, as the rig publishes it.
     const std::vector<GfVec3f> &GetPosedPoints() const;
@@ -130,8 +146,6 @@ public:
                                 const RigExecPosedRefineOptions &options = {});
 
 private:
-    struct _Impl;
-    explicit RigExecPosedShape(std::unique_ptr<_Impl> impl);
     std::unique_ptr<_Impl> _impl;
 };
 

@@ -293,6 +293,7 @@ add_library(rigExec SHARED
     $<TARGET_OBJECTS:rigExecVerify>
     libs/rigExec/internal/rigEvaluator.cpp
     libs/rigExec/internal/rigEvaluatorNotices.cpp
+    libs/rigExec/internal/posedShape.cpp
 )
 target_include_directories(rigExec PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
@@ -413,7 +414,8 @@ add_library(rigExecAuthoring SHARED
     libs/rigExecAuthoring/generateSkinWeights.cpp
     libs/rigExecAuthoring/limbZeroPose.cpp
     libs/rigExecAuthoring/rigBuilder.cpp
-    libs/rigExecAuthoring/schemaAuthoring.cpp)
+    libs/rigExecAuthoring/schemaAuthoring.cpp
+    libs/rigExecAuthoring/shapeAuthoring.cpp)
 target_include_directories(rigExecAuthoring PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
@@ -2798,6 +2800,11 @@ target_link_libraries(benchEditLatency PRIVATE rigExec)
 target_compile_definitions(benchEditLatency PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchShapeEdits tests/benchShapeEdits.cpp)
+target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchShapeEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecDeterminism tests/testRigExecDeterminism.cpp)
 target_link_libraries(testRigExecDeterminism PRIVATE
     rigExec rigExecBake rigExecRuntime rigExecSampler)
@@ -2925,6 +2932,18 @@ target_link_libraries(testRigExecRigBuilder PRIVATE rigExecAuthoring)
 target_compile_definitions(testRigExecRigBuilder PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecRigBuilder COMMAND testRigExecRigBuilder)
+
+add_executable(testRigExecShapeAuthoring tests/testRigExecShapeAuthoring.cpp)
+target_link_libraries(testRigExecShapeAuthoring PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecShapeAuthoring PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecShapeAuthoring COMMAND testRigExecShapeAuthoring)
+
+add_executable(testRigExecPosedShape tests/testRigExecPosedShape.cpp)
+target_link_libraries(testRigExecPosedShape PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecPosedShape PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
 
 # The engine authors nothing: asserted by whole-scene equality rather than by
 add_executable(testRigExecNoAuthoring tests/testRigExecNoAuthoring.cpp)
@@ -3748,7 +3767,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchRigSpeed
+    benchEditLatency benchFrameCache benchFrameCacheWarm benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
@@ -3765,9 +3784,9 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecOpSteps
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
-    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseInterpolator
+    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
-    testRigExecScenePoseOps testRigExecScopedClears testRigExecSkinTopology
+    testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
     testRigExecSolverBake
     testRigExecSolverStacking testRigExecSurfaceBinding testRigExecSurfaceProjector
     testRigExecSurfaceSnap testRigExecValueEdits testRigExecVolumeWeights

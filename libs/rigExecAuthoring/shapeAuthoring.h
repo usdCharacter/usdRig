@@ -68,9 +68,10 @@ SdfPath RigExecFindBlendShapeMover(const UsdStagePtr &stage, const SdfPath &rig,
 
 /// The blend-shape mover of \p mesh, made when it has none. A new mover runs
 /// before the mesh's other movers, skinning included, so its offsets are on
-/// the undeformed mesh and later movers carry them: it becomes the last
-/// sibling of the mover that ran first (siblings run last to first), or the
-/// only mover of a new chain. \p name is made unique.
+/// the undeformed mesh and later movers carry them. It becomes the last
+/// sibling of the mover that ran first (siblings run last to first), a child
+/// of that mover where a stronger layer orders the siblings, or the only
+/// mover of a new chain. \p name is made unique.
 SdfPath RigExecEnsureBlendShapeMover(const UsdStagePtr &stage,
                                      const SdfPath &rig, const SdfPath &mesh,
                                      const std::string &name = "Shapes");
