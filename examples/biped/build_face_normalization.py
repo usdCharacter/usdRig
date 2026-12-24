@@ -64,7 +64,7 @@ _LIP_TWEAKERS = (["UpLip%d" % i for i in range(1, 4)]
                  + ["LoLip%d" % i for i in range(1, 4)] + ["OutLip"])
 
 # Rig units per control unit on X, Y and Z, by control name without its
-# side; every entry applies to the L_ and R_ control.
+# side; every entry applies to the L_ and R_ control, by _sided_offset.
 SIDED = {
     "Mouth": (0.3, 0.3, 2.0),
     "Brow": (0.2, 0.25, 2.0),
@@ -81,6 +81,11 @@ SIDED = {
 }
 SIDED.update({name: _TWEAKER for name in _LID_TWEAKERS + _LIP_TWEAKERS})
 
+# Controls that keep the rig's units on both sides. Only the right one's Z is
+# converted.
+RIG_UNITS = ("EyeSocket", "LowSocketLine", "CheekInner", "Ear", "MaskFlare",
+             "Nostril")
+
 # The center controls. M_Jaw, M_Chin and M_Mouth already stand in their
 # posing frames, so only their scale is left to apply.
 CENTER = {
@@ -96,13 +101,36 @@ CENTER = {
 
 SIDES = (("L_", "l"), ("R_", "r"))
 
+# The rig's frames mirror X and Y between the sides and not Z. These controls'
+# Z is turned over, so that equal values pose both sides as mirror images.
+# The lower lids share a frame turned the other way.
+DEPTH_TURNED = {"R_" + name for name in SIDED if name != "Eye"}
+DEPTH_TURNED.update("R_" + name for name in RIG_UNITS)
+DEPTH_TURNED.update(("R_UpLid", "L_LoLid"))
+
+
+def _sided_offset(name, scale, rotate):
+    """The (scale, rotate) of a sided control's offset."""
+    if isinstance(scale, float):
+        scale = (scale,) * 3
+    x, y, z = scale
+    if name in DEPTH_TURNED:
+        z = -z
+    if name == "R_Eye":
+        # Equal values turn both eyes the same way. Only the rotations turn
+        # over: the scale's signs undo the half turn on the translations.
+        y, z, rotate = -y, -z, HALF_TURN_X
+    return (x, y, z), rotate
+
 
 def _table():
     """Control name to (scale, rotate), without the measured lids."""
     table = {name: (scale, NO_TURN) for name, scale in CENTER.items()}
     for name, scale in SIDED.items():
         for prefix, _ in SIDES:
-            table[prefix + name] = (scale, NO_TURN)
+            table[prefix + name] = _sided_offset(prefix + name, scale, NO_TURN)
+    for name in RIG_UNITS:
+        table["R_" + name] = _sided_offset("R_" + name, 1.0, NO_TURN)
     return table
 
 
@@ -177,8 +205,8 @@ def _calibrate_lids(stage):
             if not found.converged or (found.factor < 0.0) != mirrored:
                 raise RuntimeError("%s did not calibrate: %r"
                                    % (prefix + name, found))
-            lids[prefix + name] = (round(abs(found.factor), 6),
-                                   LID_TURNS[name])
+            lids[prefix + name] = _sided_offset(
+                prefix + name, round(abs(found.factor), 6), LID_TURNS[name])
             print("calibrated %s: %.9g (%d evaluations)" % (
                 prefix + name, found.factor, found.evaluations))
     return lids

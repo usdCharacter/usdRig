@@ -199,12 +199,13 @@ write avars directly, if you would rather drag than type.
 The face controls are [normalized](../../docs/concepts/control-normalization.md):
 their translation avars are in control units, and
 `Biped_face_normalization.usda` converts them to the rig's centimeters
-before anything reads them. One control unit is this many centimeters:
+before anything reads them. One control unit is this many centimeters on the
+left and center controls:
 
 | controls | X | Y | Z |
 |---|---|---|---|
 | `?_UpLid` | 0.2 | 0.2 | 0.2 |
-| `?_LoLid` | 0.2 | -0.2 | -0.2 |
+| `?_LoLid` | 0.2 | -0.2 | 0.2 |
 | `?_Mouth` | 0.3 | 0.3 | 2 |
 | `?_Brow`, `?_InBrow` | 0.2 | 0.25 | 2 |
 | `?_MidBrow` | 0.25 | 0.25 | 2 |
@@ -222,11 +223,17 @@ before anything reads them. One control unit is this many centimeters:
 The lids are measured rather than listed: ten units of `ty` turn a lid
 forty degrees, so `?_UpLid` at `ty = -10` and `?_LoLid` at `ty = 10` each
 close their lid that far, and their limits are -10 to 10. The lower lid is
-mirrored, which also turns its `ry` and `rz` the other way. Rotations of
-the other controls, scale avars and the dials (`cornerPinch`,
-`face:jawCompression`, ...) keep their units. The nose, nostrils, ears,
+turned over, which also turns its `ry` and `rz` the other way.
+
+The right controls take the same numbers with Z negated, so equal values
+pose both sides as mirror images. `R_Eye` keeps its Z and turns its `ry` and
+`rz` over instead, so equal values turn both eyes the same way.
+
+Rotations of the other controls, scale avars and the dials (`cornerPinch`,
+`face:jawCompression`, ...) keep their units. So do the nose, nostrils, ears,
 tongue, teeth, `M_UpFace`, `M_LoFace`, `M_HeadTip`, `?_EyeSocket`,
-`?_LowSocketLine`, `?_CheekInner` and `?_MaskFlare` are not converted.
+`?_LowSocketLine`, `?_CheekInner` and `?_MaskFlare`, but for the right
+nostril, ear, socket, inner cheek and mask controls' Z, which is negated.
 
 Moving `L_Mouth` 10 units out is 3 cm, the authored wide pose. To change a
 factor, edit the table in `build_face_normalization.py` and run it; it

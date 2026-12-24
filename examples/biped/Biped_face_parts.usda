@@ -2479,7 +2479,6 @@ def "Biped"
 
                                                                             def RigExecControl "R_LoTeeth_molar"
                                                                             {
-                                                                                double3 avars:rotationSign = (-1, -1, -1)
                                                                                 double3 guide:offset = (-0.39900000000000013, -1.00135, 1.3101)
                                                                                 uniform token guide:planeNormal = "Y"
                                                                                 double guide:scaleX = 1.7869000000000002
@@ -2592,7 +2591,6 @@ def "Biped"
 
                                                                             def RigExecControl "R_UpTeeth_molar"
                                                                             {
-                                                                                double3 avars:rotationSign = (-1, -1, -1)
                                                                                 double3 guide:offset = (-0.14749999999999996, 0.9688500000000001, 1.0371)
                                                                                 uniform token guide:planeNormal = "Y"
                                                                                 double guide:scaleX = 1.3148
