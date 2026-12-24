@@ -3138,6 +3138,12 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_schema_authoring.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    # rigexec.shapes over examples/posed_shapes, and the script that sculpts
+    # its two poses, an in-between and a combination.
+    rigexec_add_test(NAME testRigExecShapesPython
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_shapes.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     # rigexec.binding.generate_skin_weights against hand-computed rows, and
     # the volumeSkin fixtures' rows against the generator.
     rigexec_add_test(NAME testRigExecGenerateSkinWeights
@@ -3499,6 +3505,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_profiler_model.py")
 
     foreach(_python_test testRigExecPython testRigExecPythonSchemaAuthoring
+                         testRigExecShapesPython
                          testRigExecGenerateSkinWeights
                          testRigExecSplineIkPython testRigExecSpringIkPython
                          testRigExecPatchMouthPython

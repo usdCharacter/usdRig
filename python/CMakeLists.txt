@@ -27,7 +27,7 @@ if (NOT pybind11_FOUND AND NOT pybind11_DIR)
 endif()
 find_package(pybind11 CONFIG REQUIRED)
 
-pybind11_add_module(_rigexec _rigexec.cpp)
+pybind11_add_module(_rigexec _rigexec.cpp _rigexecShapes.cpp)
 target_link_libraries(_rigexec PRIVATE
     rigExecAuthoring
     rigExec
