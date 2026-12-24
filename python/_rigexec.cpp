@@ -3234,6 +3234,9 @@ PYBIND11_MODULE(_rigexec, m)
         .def("set_tether_slack",
              &rigExec::RigExecClothMoverHandle::SetTetherSlack,
              py::arg("slack"))
+        .def("set_internal_damping",
+             &rigExec::RigExecClothMoverHandle::SetInternalDamping,
+             py::arg("rate"))
         .def("set_frame_rate", &rigExec::RigExecClothMoverHandle::SetFrameRate,
              py::arg("frames_per_second"))
         .def("set_stretch_compliance",

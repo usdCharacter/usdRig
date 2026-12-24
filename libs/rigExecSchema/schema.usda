@@ -3850,6 +3850,18 @@ class RigExecClothMover "RigExecClothMover" (
     uniform float rigExec:tetherSlack = 0.05 (
         doc = "Fraction of the rest distance a tether allows beyond it."
     )
+    uniform float rigExec:internalDamping = 0 (
+        doc = """Friction inside the fabric: how fast neighbouring points lose
+        the velocity they have against each other, by a factor of
+        e^-internalDamping every second along each edge. It takes the flutter
+        out of a hem and the ringing out of folds. A cloth that falls or
+        moves as a whole keeps its speed, which inputs:damping would slow,
+        but a swing from the pins fades too: a sheet hanging by its top row
+        loses about 1.3 * internalDamping / rows^2 of it a second, so a cloth
+        of few rows hardly swings. It acts between points, so a finer mesh
+        needs more: at points 3 cm apart, 300 to 500 leaves the hem of a
+        heavy garment about as lively as the limb inside it. 0 is off."""
+    )
     uniform double rigExec:frameRate = 0 (
         doc = """Frames per second the window is simulated at. Zero uses the
         stage's timeCodesPerSecond."""

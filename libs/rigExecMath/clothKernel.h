@@ -1327,6 +1327,46 @@ RigExecClothVelocity(const RigExecClothMesh &mesh, const RigExecClothStep &s,
     }
 }
 
+/// Friction inside the fabric, after the velocity pass: edge by edge, in
+/// constraint order, the two ends lose part of the velocity they have against
+/// each other, in every direction, so bending and stretching both spend it.
+/// The impulse is equal and opposite, so a cloth that falls or moves as a
+/// whole keeps its speed, where inputs:damping slows it against the space it
+/// moves in. It is not along the edge, so a turn of the whole does spend some:
+/// a sheet that swings from its pins comes to rest sooner, the fewer rows it
+/// has the more. A kinematic end counts with the velocity of its own path and
+/// keeps it.
+inline void
+RigExecClothInternalDamping(const RigExecClothMesh &mesh,
+                            const RigExecClothStep &s, const float *x,
+                            const float *previous, float *velocity)
+{
+    const float take = 1.0f - std::exp(-mesh.model.internalDamping * s.h);
+    if (!(take > 0.0f))
+        return;
+    for (size_t i = 0; i < mesh.pointCount; ++i) {
+        if (mesh.inverseMass[i] != 0.0f)
+            continue;
+        for (size_t a = 3 * i; a < 3 * i + 3; ++a)
+            velocity[a] = (x[a] - previous[a]) / s.h;
+    }
+    for (size_t c = 0; c < mesh.constraintRest.size(); ++c) {
+        if (mesh.constraintKind[c] != uint8_t(RigExecClothConstraint::Stretch))
+            continue;
+        const size_t a = size_t(mesh.constraintEnds[2 * c]);
+        const size_t b = size_t(mesh.constraintEnds[2 * c + 1]);
+        const float wa = mesh.inverseMass[a], wb = mesh.inverseMass[b];
+        if (!(wa + wb > 0.0f))
+            continue;
+        for (size_t q = 0; q < 3; ++q) {
+            float &va = velocity[3 * a + q], &vb = velocity[3 * b + q];
+            const float impulse = (va - vb) * take / (wa + wb);
+            va -= wa * impulse;
+            vb += wb * impulse;
+        }
+    }
+}
+
 /// The substep constants of tick \p to, substep \p substep (1-based).
 inline RigExecClothStep
 RigExecClothStepFor(const RigExecClothParameters &P, int substeps, int substep,
@@ -2053,6 +2093,7 @@ RigExecSolveClothFrom(const RigExecClothMesh &mesh,
             }
             for (size_t i = 0; i < n; ++i)
                 RigExecClothVelocity(mesh, s, i, x, xp, v);
+            RigExecClothInternalDamping(mesh, s, x, xp, v);
         }
         keep(k, ws->x, ws->velocity);
     }

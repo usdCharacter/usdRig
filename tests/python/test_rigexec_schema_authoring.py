@@ -1047,6 +1047,7 @@ class BuilderDependencyTests(_ContractTestCase):
             "rigExec:substeps": 10,
             "rigExec:iterations": 1, "rigExec:tethers": True,
             "rigExec:tetherSlack": 0.05, "rigExec:frameRate": 0.0,
+            "rigExec:internalDamping": 0.0,
             "inputs:stretchCompliance": 0.0, "inputs:bendCompliance": 0.001,
             "inputs:damping": 2.0, "inputs:attract": 0.0,
             "inputs:thickness": 0.5, "inputs:collisionDepth": 2.0,
@@ -1071,6 +1072,7 @@ class BuilderDependencyTests(_ContractTestCase):
         mover.set_iterations(2)
         mover.set_tethers(True)
         mover.set_tether_slack(0.1)
+        mover.set_internal_damping(20.0)
         mover.set_frame_rate(24.0)
         mover.set_stretch_compliance(0.0)
         mover.set_bend_compliance(0.01)
@@ -1093,6 +1095,7 @@ class BuilderDependencyTests(_ContractTestCase):
             (mover.set_substeps, 0),
             (mover.set_iterations, 65),
             (mover.set_tether_slack, -0.1),
+            (mover.set_internal_damping, -1.0),
             (mover.set_frame_rate, float("inf")),
             (mover.set_stretch_compliance, -1.0),
             (mover.set_damping, -1.0),

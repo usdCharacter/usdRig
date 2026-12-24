@@ -361,6 +361,16 @@ CompareRig(bool onDevice, void (*registerRunner)(), size_t (*solves)(),
     const auto expected = reference.Evaluate(UsdTimeCode(13));
     CHECK(actual.valid && expected.valid);
     CHECK(SameBits(PointsOf(actual, kCurtain), PointsOf(expected, kCurtain)));
+    // Internal damping is the CPU kernel's too, with or without a profile.
+    stage->GetPrimAtPath(kCloth)
+        .GetRelationship(TfToken("rigExec:constraints"))
+        .SetTargets({});
+    stage->GetPrimAtPath(kCloth)
+        .CreateAttribute(TfToken("rigExec:internalDamping"),
+                         SdfValueTypeNames->Float)
+        .Set(100.0f);
+    CHECK(SameBits(PointsOf(profiled.Evaluate(UsdTimeCode(13)), kCurtain),
+                   PointsOf(reference.Evaluate(UsdTimeCode(13)), kCurtain)));
     if (onDevice)
         CHECK(solves() == count);
 }
