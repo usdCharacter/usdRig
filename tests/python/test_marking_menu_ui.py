@@ -12,6 +12,8 @@ here.
      long labels win over the sector they reach into, the overflow
      column hangs below the ring, and a submenu's labels keep clear of
      the circles that go back to its parents.
+  4. Key and Reset to rest on a channel animation layers revise read what
+     the layers blend to, and Zero pose leaves such a channel alone.
 
 Usage: test_marking_menu_ui.py
 """
@@ -27,6 +29,9 @@ rigexec_test_env.SetupPluginTest()
 from pxr import Sdf, Usd  # noqa: E402
 from pxr.Usdviewq.qt import QtCore, QtWidgets  # noqa: E402
 
+import animLayerModel  # noqa: E402
+import avarEditorModel  # noqa: E402
+import gizmoTargets  # noqa: E402
 import markingMenuDefs as defs  # noqa: E402
 import markingMenuModel as mm  # noqa: E402
 import markingMenuUI as ui  # noqa: E402
@@ -278,12 +283,97 @@ def TestNothingDrawnOnACircle():
     _Check(checked > 128, "opened %d menus" % checked)
 
 
+class _CommandMenu(ui.ControlMarkingMenu):
+    """The menu's commands over a stage, with no viewport."""
+
+    def __init__(self, stage, controls, frame):
+        QtCore.QObject.__init__(self)
+        self._stage = stage
+        self._controls = controls
+        self._undo = None
+        self.frame = frame
+        self.status = None
+
+    def Stage(self):
+        return self._stage
+
+    def Time(self):
+        return Usd.TimeCode(self.frame)
+
+    def _WriteMode(self):
+        return gizmoTargets.WRITE_ANIMATION
+
+    def _Status(self, text):
+        self.status = text
+
+
+_LAYERED = """#usda 1.0
+def RigExecRoot "Rig" {
+    def RigExecControl "Ctrl" {
+        double avars:tx = 0
+        double avars:tx.timeSamples = { 1: 2, 21: 2 }
+        double avars:ty = 3
+        double avars:driven = 5
+    }
+    def RigExecFloatMathMover "Drive" {
+        rel rigExec:moves = </Rig/Ctrl.avars:driven>
+    }
+}
+"""
+
+
+def TestLayeredChannels():
+    layer = Sdf.Layer.CreateAnonymous("layered.usda")
+    layer.ImportFromString(_LAYERED)
+    stage = Usd.Stage.Open(layer)
+    stage.SetEditTarget(Usd.EditTarget(stage.GetSessionLayer()))
+    control = stage.GetPrimAtPath("/Rig/Ctrl")
+    tx, ty = (control.GetAttribute("avars:" + n) for n in ("tx", "ty"))
+    stack = animLayerModel.Create(stage, "/Rig")
+    stack.AddLayer("Fix")
+    for frame, value in ((1, 10.0), (21, 30.0)):
+        gizmoTargets.SetAnimated(tx, value, Usd.TimeCode(frame))
+    avarEditorModel.ForgetDrivenProperties()
+
+    def shown(frame):
+        return animLayerModel.LayeredValue(tx, Usd.TimeCode(frame))
+
+    _Check(abs(shown(11) - 20.0) < 1e-6 and tx.Get(11) == 2.0,
+           "the layer shows 20 over the stage's own 2: %s" % shown(11))
+    channels, hidden = avarEditorModel.DiscoverChannels(control, stage)
+    _Check("avars:tx" in [c.name for c in channels],
+           "the editor lists a layered channel: hidden %s" % hidden)
+    _Check("avars:driven" in hidden, "and hides one the rig writes")
+
+    menu = _CommandMenu(stage, ["/Rig/Ctrl"], 11)
+    menu._DoKeySelection(None)
+    avarEditorModel.ForgetDrivenProperties()
+    mover = stack.Layer(stack.ActiveKey()).Movers()[tx.GetPath()]
+    keys = animLayerModel._Times(mover.GetAttribute(animLayerModel.VALUE))
+    _Check(keys == [1.0, 11.0, 21.0], "Key keyed the layer: %s" % keys)
+    _Check(abs(shown(11) - 20.0) < 1e-6,
+           "and kept the pose shown: %s" % shown(11))
+    _Check(abs(animLayerModel.LayeredValue(ty, Usd.TimeCode(11)) - 3.0)
+           < 1e-6, "a channel no layer held yet is keyed at its own value")
+    driven = control.GetAttribute("avars:driven")
+    _Check(animLayerModel.LayeredValue(driven, Usd.TimeCode(11)) is None,
+           "a channel the rig writes is not keyed")
+
+    menu._DoZeroPose(None)
+    _Check(tx.Get(11) == 2.0 and abs(shown(11) - 20.0) < 1e-6,
+           "Zero pose leaves what is under a layer: %s" % menu.status)
+    menu._DoResetToRest(None)
+    _Check(abs(shown(11)) < 1e-6,
+           "Reset to rest brings the layered pose to rest: %s" % shown(11))
+
+
 def main():
     groups = [
         ("counterparts", TestCounterparts),
         ("context", TestContext),
         ("painter", TestPainter),
         ("nothing drawn on a circle", TestNothingDrawnOnACircle),
+        ("layered channels", TestLayeredChannels),
     ]
     for name, fn in groups:
         fn()
