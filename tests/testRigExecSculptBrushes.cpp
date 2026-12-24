@@ -758,6 +758,53 @@ TestEventRate()
     });
 }
 
+/// The dabs of one call share a refit of the index: that shows neither in the
+/// points nor in what the surface answers afterwards.
+static void
+TestBatches()
+{
+    const Scene scene;
+    const auto samples =
+        StrokeOnSphere(RrVec3f(-0.4f, 0, 1), RrVec3f(0.6f, 0.4f, 1), 24);
+    const auto sameAnswers = [&](const RigExecSculptSurface &surface) {
+        const RigExecSculptSurface fresh(scene.topology, surface.Points());
+        // At every point, where a box that is out of date matters most.
+        for (size_t p = 0; p < surface.PointCount(); ++p) {
+            const RrVec3f at = surface.Points()[p];
+            const auto a = surface.ClosestPoint(at, 1e-3f);
+            const auto b = fresh.ClosestPoint(at, 1e-3f);
+            CHECK(a.face == b.face && a.position == b.position);
+            std::vector<int> near;
+            surface.PointsInRadius(at, 1e-4f, &near);
+            CHECK(std::find(near.begin(), near.end(), int(p)) != near.end());
+        }
+    };
+    EachBrush([&](RigExecPointBrushKind kind) {
+        for (auto distance :
+             {RigExecSculptDistance::Surface, RigExecSculptDistance::Volume}) {
+            RigExecPointBrush brush = RigExecMakePointBrush(kind, 0.5f);
+            brush.tip.distance = distance;
+            brush.tip.strength = 1.0f;
+            std::vector<RrVec3f> want;
+            for (size_t call : {size_t(1), size_t(4), samples.size()}) {
+                RigExecSculptSurface surface(scene.topology,
+                                             scene.mesh.points.data());
+                RigExecPointStroke stroke;
+                CHECK(stroke.Begin(&surface, brush, scene.Inputs(true)));
+                for (size_t i = 0; i < samples.size(); i += call)
+                    stroke.Dab(samples.data() + i,
+                               std::min(call, samples.size() - i));
+                sameAnswers(surface);
+                stroke.End();
+                sameAnswers(surface);
+                if (call == 1)
+                    want = PointsOf(surface);
+                CHECK(SameBits(want, PointsOf(surface)));
+            }
+        }
+    });
+}
+
 static void
 TestThreadsAndReplay()
 {
@@ -1092,6 +1139,7 @@ main()
     TestPromises();
     TestSymmetry();
     TestEventRate();
+    TestBatches();
     TestThreadsAndReplay();
     TestReach();
     TestBrokenInput();

@@ -103,6 +103,9 @@ to stay on the calling thread; `RigExecMakeRangeRunner`
 are the same to the bit either way. A stroke allocates nothing once it has
 run at its size. `Bytes()` on each piece says what it holds.
 
+Give `Dab` all the samples of a frame at once: the dabs they lay then share
+the work of bringing the surface's index up to date.
+
 `benchSculptBrushes` times all of this on meshes of 10 thousand to a million
 points.
 

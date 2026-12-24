@@ -117,6 +117,16 @@ main(int argc, char **argv)
                                RrVec3f(0.3f + std::min(3.0f * radius, 1.0f),
                                        std::min(3.0f * radius, 1.0f), 1),
                                120);
+            // Back and forth over it so fast that a call of four samples lays
+            // about four dabs.
+            std::vector<RigExecSculptSample> fast;
+            for (int sweep = 0; sweep < 4; ++sweep) {
+                for (size_t i = 0; i < 10; ++i) {
+                    const size_t at = i * (path.size() - 1) / 9;
+                    fast.push_back(path[sweep % 2 ? path.size() - 1 - at : at]);
+                    fast.back().time = double(fast.size()) / 480.0;
+                }
+            }
             const auto row = [&](const char *name, double begin, Times *dabs,
                                  double end, const RigExecStrokeReport &report,
                                  size_t first, size_t bytes) {
@@ -132,17 +142,17 @@ main(int argc, char **argv)
                                   const std::vector<RigExecSculptSample> &s,
                                   const std::function<bool()> &start) {
                 double bestBegin = 1e9, bestEnd = 1e9;
-                Times best;
+                Times best, bestCalls;
                 RigExecStrokeReport did;
                 size_t first = 0;
-                for (int pass = 0; pass < 7; ++pass) {
+                for (int pass = 0; pass < 15; ++pass) {
                     bool ok = false;
                     const double begin = Ms([&] { ok = start(); });
                     if (!ok) {
                         std::printf("  %s cannot begin\n", name);
                         return;
                     }
-                    Times dabs;
+                    Times dabs, calls;
                     for (size_t i = 0; i < s.size(); i += 4) {
                         const size_t before = stroke.Report().dabs;
                         const double ms = Ms([&] {
@@ -152,6 +162,7 @@ main(int argc, char **argv)
                         const size_t laid = stroke.Report().dabs - before;
                         if (i == 0)
                             first = stroke.Report().reached;
+                        calls.ms.push_back(ms);
                         for (size_t k = 0; k < laid; ++k)
                             dabs.ms.push_back(ms / double(laid));
                     }
@@ -160,8 +171,16 @@ main(int argc, char **argv)
                     bestBegin = std::min(bestBegin, begin);
                     if (best.ms.empty() || dabs.At(0.5) < best.At(0.5)) {
                         best = dabs;
+                        bestCalls = calls;
                         did = report;
                     }
+                }
+                if (s.size() == fast.size()) {
+                    std::printf("  %-12s fast: a call median %.2f p95 %.2f ms; "
+                                "%.1f dabs a call\n",
+                                name, bestCalls.At(0.5), bestCalls.At(0.95),
+                                double(did.dabs) / double(bestCalls.ms.size()));
+                    return;
                 }
                 row(name, bestBegin, &best, bestEnd, did, first,
                     stroke.Bytes());
@@ -225,6 +244,19 @@ main(int argc, char **argv)
             playWeights(paint, "skin add", 3, path);
             paint.kind = RigExecWeightBrushKind::Smooth;
             playWeights(paint, "skin smooth", 3, path);
+            for (auto kind :
+                 {RigExecPointBrushKind::Grab, RigExecPointBrushKind::Draw,
+                  RigExecPointBrushKind::Clay, RigExecPointBrushKind::Smooth,
+                  RigExecPointBrushKind::Relax})
+                playPoints(RigExecMakePointBrush(kind, radius),
+                           RigExecGetPointBrushInfo(kind).name, false, fast);
+            draw.tip.distance = RigExecSculptDistance::Connected;
+            playPoints(draw, "draw linked", false, fast);
+            draw.tip.distance = RigExecSculptDistance::Volume;
+            playPoints(draw, "draw volume", false, fast);
+            playWeights(paint, "skin smooth", 3, fast);
+            paint.kind = RigExecWeightBrushKind::Add;
+            playWeights(paint, "skin add", 3, fast);
         }
     }
     return 0;
