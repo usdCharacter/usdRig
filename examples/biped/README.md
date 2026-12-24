@@ -23,7 +23,6 @@ body's touch layer, and the eyes' in the face parts:
 
     Biped_stack.usda
         Biped_face_normalization.usda       the face controls' own units, over everything they convert
-        Biped_limb_zero.usda                the limb controls' shared zero: T pose at zero, bind pose as defaults
         Biped_spaces.usda                   the space switches, which span both branches
         Biped_autoclav.usda                 the auto clavicles
         Biped_ikfk_match.usda               each limb's IK/FK match
@@ -42,6 +41,7 @@ body's touch layer, and the eyes' in the face parts:
             Biped_jaw.usda                  the jaw's automatic compression
             Biped_face.usda                 the face's skeleton controls
         Biped_body.usda                     the body branch
+            Biped_limb_zero.usda            the limb controls' shared zero: T pose at zero, bind pose as defaults
             Biped_body_psd_fixes.usda       the right shoulder's pose rotations, rebased
             Biped_body_picker.usda          the Body panel of the picker
             Biped_body_touch_regions.usda   TouchPose regions on body and face controls
@@ -128,7 +128,10 @@ Select a control and open **RigExec → General Editors → Avar Editor**.
   ([how](../../docs/concepts/limb-zero-pose.md)). The right side's
   controls, with `R_Shldr` and `R_Hip`, mirror the left's: the same value
   on both is the mirror-image pose. Animation keyed before this zero
-  plays offset by the old rest pose
+  plays offset by the old rest pose, with `R_Shldr`'s translation
+  reversed; the shipped animations are keyed for it.
+  `build_limb_zero.py` writes `Biped_limb_zero.usda` and the same
+  opinions into `Biped.usda`
 - `?_ArmIK` / `?_LegIK` -- the IK hand and foot. Their axes are world
   axes, so the gizmo moves and turns them in world space; the wrist and
   ankle keep their own bone orientation underneath. They are not
