@@ -1,0 +1,95 @@
+---
+title: Sculpting shapes on the posed character
+summary: Shapes are stored before the skinning and sculpted after it; rigexec.shapes measures how each point answers an offset at a pose and finds the offsets that put it where it was dragged.
+order: 40
+---
+
+A corrective shape runs before the skinning: a
+[blend shape mover](../nodes/blendshape_mover.md) adds its offsets to the
+points at rest, and the joints then carry them. A sculptor looks at the
+result, bent. `rigexec.shapes` (C++: the headers named below) takes strokes on
+the posed mesh and authors the offsets at rest that make them.
+
+[make_posed_shapes.py](../../examples/python/make_posed_shapes.py) builds an
+arm to try it on and
+[sculpt_posed_shapes.py](../../examples/python/sculpt_posed_shapes.py)
+sculpts it; the snippets here are cut from the second.
+
+## A stroke
+
+```python
+from rigexec import shapes
+
+shapes.go_to_pose(stage, pose)
+posed = shapes.PosedShape(stage, rig, sample)
+posed.measure()                          # the start of a stroke
+offsets = posed.solve(indices, moves)    # each dab: a preview
+result = posed.refine(indices, moves)    # the end of it
+shapes.add_deltas(stage, sample, result["indices"], result["offsets"])
+posed.update()
+```
+
+`measure` evaluates the rig with the sample moved a little along each axis
+and keeps, for each point, the 3 x 3 matrix that carries an offset to the
+posed mesh. Whatever stands between the shape and the final mesh is in it:
+skinning of either kind, the shape's weight, a mask, a surface frame.
+`solve` multiplies by the inverse, with no evaluation. `refine` authors
+nothing either: it holds the offsets as a preview, evaluates, and corrects
+what is left, which is where a mover that mixes neighbouring points, such as
+a [delta mush](../nodes/delta_mush_mover.md), needs it. It reports the largest
+and the root mean square error, and how far points outside the stroke moved.
+
+Measuring refuses a pose where the shape is off or nearly so: no offset could
+answer there. A point whose matrix is close to singular, such as one skinned
+flat, is listed in `singular` and left alone.
+
+## Poses
+
+| Call | Use |
+| --- | --- |
+| `go_to_pose(stage, pose, amount)` | Authors the values of `rigExec:poseControls` that reach a [pose](../nodes/pose_interpolator.md), or part of the way there. Refuses, with the reason, a pose with no values and a control that is animated, connected or missing. `read_pose_goal` returns the values and the reasons and authors nothing. |
+| `RigWatcher.add_pose_here(controls, mover)` | Adds a pose where the controls have put the rig, to the interpolator of the joint they turn, and a shape it drives. `propose=True` says what it would add. |
+| `RigWatcher.firing(mesh, points)` | The shapes that are on at a pose, heaviest first, with the pose and the samples behind each. |
+| `RigWatcher.weight_along_pose(pose)` | The pose's weight from the rest to the pose. |
+
+## Muting
+
+`mute_shapes` returns overrides that hold shapes at 0, to look at the
+character without them; nothing is authored. Do not disable the shape's
+`RigExecPose` for this: an interpolator shares its weights between the poses
+that are left, so the other shapes would change too. A combination that reads
+a muted shape is muted with it.
+
+## Combinations
+
+`combine_shapes` drives a shape by the product, or the smallest, of the
+weights of other shapes, through `RigExecFloatMathMover`s on its
+`inputs:weight`. The movers read the weights with
+`rigExecReadPhase = "final"`: without it they read the authored value, 0, and
+the combination never fires. The shapes may be driven by different
+interpolators.
+
+## Values and structure
+
+An edit of a shape's `rigExec:pointOffsets` and `rigExec:pointIndices`, of a
+[static weight](../nodes/static_weight.md)'s values, or of a
+[skin mover](../nodes/skin_mover.md)'s indices, weights and element size is
+taken by a compiled rig as a value: nothing is compiled again, whether or not
+the number of points or slots changed. Arrays that have to agree, such as
+`rigExec:jointIndices` and `rigExec:jointWeights`, must change in one
+`SdfChangeBlock`; the functions here do that. Adding a shape, a sample or a
+pose changes the rig and compiles it.
+
+## In C++
+
+| Header | Holds |
+| --- | --- |
+| [shapeAuthoring.h](../../libs/rigExecAuthoring/shapeAuthoring.h) | Shapes, samples, offsets and combinations |
+| [poseAuthoring.h](../../libs/rigExecAuthoring/poseAuthoring.h) | Going to poses and adding them |
+| [weightAuthoring.h](../../libs/rigExecAuthoring/weightAuthoring.h) | Weight objects and skin weights |
+| [posedShape.h](../../libs/rigExec/api/posedShape.h) | Measure, solve and refine |
+| [poseQuery.h](../../libs/rigExec/api/poseQuery.h) | What fires, muting, weights along a pose |
+| [poseDriver.h](../../libs/rigExecScene/poseDriver.h) | Where a joint stands from its rest |
+
+The first three only write USD. The others evaluate the character, on their
+own evaluator or the caller's, and author nothing.

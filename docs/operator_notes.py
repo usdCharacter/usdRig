@@ -1821,6 +1821,8 @@ up, all under a constant mask.""",
         "tips": [
             "Keep targets as invisible Points prims beside the geometry so the "
             "stage stays self-contained.",
+            "Shapes that correct a skinned pose can be sculpted on the posed "
+            "mesh: see [posed shapes](../concepts/posed-shapes.md).",
             "A painted mask lets one mover shape the whole face while "
             "protecting the ears, neck seam, or scalp.",
         ],
