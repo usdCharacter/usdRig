@@ -193,6 +193,55 @@ TestMirrorMap()
         strip.points.data(), strip.points.size());
     CHECK(centred->unmatchedCount == 0 && centred->plane == 5.0f);
     CHECK(!RigExecSculptMirrorMap::Build(nullptr, 0, 3));
+    // Points stacked in one place pair in order, in no time to speak of.
+    std::vector<RrVec3f> stacked;
+    const int deep = 20000;
+    for (int i = 0; i < 2 * deep + 1; ++i)
+        stacked.push_back(RrVec3f(i < deep ? 1.0f : -1.0f, 0, 0));
+    for (int i = 0; i < 3; ++i)
+        stacked.push_back(RrVec3f(i ? 0.0f : -0.0f, 1, 0));
+    const auto pairs =
+        RigExecSculptMirrorMap::Build(stacked.data(), stacked.size());
+    for (int i = 0; i < deep; ++i)
+        CHECK(pairs->partner[size_t(i)] == deep + i &&
+              pairs->partner[size_t(deep + i)] == i);
+    CHECK(pairs->partner[size_t(2 * deep)] == -1);
+    CHECK(pairs->unmatchedCount == 1 && pairs->seamCount == 3);
+    // Two points beside the plane on one side are not each other's image.
+    const RrVec3f beside[] = {
+        {-0.0005f, 0, 0}, {-0.00001f, 0, 0}, {1, 0, 0}, {-1, 0, 0}};
+    const auto near = RigExecSculptMirrorMap::Build(beside, 4);
+    CHECK(near->partner == std::vector<int>({0, 1, 3, 2}));
+}
+
+static void
+TestQueries()
+{
+    // A ray along an axis, however its zeros are signed, down the columns.
+    const Mesh grid = MakeGrid(41);
+    const RigExecSculptSurface surface(grid.Topology(), grid.points.data());
+    for (float zero : {0.0f, -0.0f})
+        for (int i = 0; i < 41; ++i)
+            for (int axis : {0, 1}) {
+                RigExecSculptRay ray;
+                ray.origin = RrVec3f(0.012f, 0.012f, 5);
+                ray.origin[axis] = grid.points[size_t(i)][0];
+                ray.direction = RrVec3f(zero, zero, -1);
+                CHECK(surface.Raycast(ray));
+                ray.origin[axis] += 3.0f;
+                CHECK(!surface.Raycast(ray));
+            }
+    // A face without area still has a nearest place.
+    for (const std::vector<int> &order :
+         {std::vector<int>{0, 1, 2}, {0, 2, 1}, {2, 0, 1}, {1, 1, 2}}) {
+        Mesh line;
+        line.points = {{0, 0, 0}, {1, 0, 0}, {5, 0, 0}};
+        line.Face({order[0], order[1], order[2]});
+        const RigExecSculptSurface thin(line.Topology(), line.points.data());
+        const auto hit = thin.ClosestPoint(RrVec3f(4, 1, 0));
+        CHECK(hit && hit.position == RrVec3f(4, 0, 0));
+        CHECK(std::abs(hit.distance - 1.0f) < 1e-6f);
+    }
 }
 
 /// What every brush promises: a change list that is the whole change, deltas
@@ -803,6 +852,7 @@ main()
     TestTopology();
     TestIndex();
     TestMirrorMap();
+    TestQueries();
     TestEveryBrush();
     TestPromises();
     TestSymmetry();

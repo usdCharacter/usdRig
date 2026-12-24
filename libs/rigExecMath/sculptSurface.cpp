@@ -44,15 +44,19 @@ BoxEntry(const Node &node, const RrVec3d &origin, const RrVec3d &inverse,
         return kInfinity;
     double enter = 0.0, leave = nearest;
     for (int k = 0; k < 3; ++k) {
+        if (!std::isfinite(inverse[k])) {
+            // Along the slab: in it all the way, or never.
+            if (origin[k] < double(node.lo[k]) ||
+                origin[k] > double(node.hi[k]))
+                return kInfinity;
+            continue;
+        }
         double a = (double(node.lo[k]) - origin[k]) * inverse[k];
         double b = (double(node.hi[k]) - origin[k]) * inverse[k];
         if (a > b)
             std::swap(a, b);
-        // A ray in a slab's own plane gives NaN, which bounds nothing.
-        if (a > enter)
-            enter = a;
-        if (b < leave)
-            leave = b;
+        enter = std::max(enter, a);
+        leave = std::min(leave, b);
     }
     return enter <= leave * (1.0 + 1e-12) ? enter : double(kInfinity);
 }

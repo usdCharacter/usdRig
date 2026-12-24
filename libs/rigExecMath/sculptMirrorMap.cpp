@@ -6,12 +6,13 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 
 namespace rigExec {
 
 namespace {
 
-/// Points by the grid cell they are in, cells hashed into buckets.
+/// Places by the grid cell they are in, cells hashed into buckets.
 struct Grid {
     double cell = 1.0;
     size_t mask = 0;
@@ -61,29 +62,57 @@ RigExecSculptMirrorMap::Build(const RrVec3f *restPoints, size_t pointCount,
         reach = lo[0] <= hi[0] ? 1e-3 * (hi - lo).GetLength() : 0.0;
     reach = std::max(reach, double(std::numeric_limits<float>::min()));
 
-    std::vector<int> open;
+    // Points by position, those in one place together and ascending.
+    std::vector<int> points;
     for (size_t p = 0; p < pointCount; ++p) {
         if (RigExecFinitePointKernel(restPoints[p]))
-            open.push_back(int(p));
+            points.push_back(int(p));
     }
+    std::sort(points.begin(), points.end(), [restPoints](int a, int b) {
+        const RrVec3f &p = restPoints[a], &q = restPoints[b];
+        for (int k = 0; k < 3; ++k)
+            if (p[k] != q[k])
+                return p[k] < q[k];
+        return a < b;
+    });
+    /// One place: its points still free, as a range of points.
+    struct Place {
+        size_t next, end;
+    };
+    std::vector<Place> places;
+    for (size_t i = 0; i < points.size(); ++i) {
+        if (i == 0 || restPoints[points[i]] != restPoints[points[i - 1]])
+            places.push_back({i, i});
+        places.back().end = i + 1;
+    }
+    const auto at = [&](int place) -> const RrVec3f & {
+        return restPoints[points[places[size_t(place)].end - 1]];
+    };
+    const auto isOpen = [&](int place) {
+        return places[size_t(place)].next < places[size_t(place)].end;
+    };
+    /// The lowest free point there.
+    const auto lowest = [&](int place) {
+        return points[places[size_t(place)].next];
+    };
+
     Grid grid;
     grid.cell = 2.0 * reach;
     size_t buckets = 1;
-    while (buckets < open.size())
+    while (buckets < places.size())
         buckets *= 2;
     grid.mask = buckets - 1;
     grid.head.assign(buckets, -1);
-    grid.next.assign(pointCount, -1);
-    // Backwards, so that each bucket lists its points ascending.
-    for (size_t i = open.size(); i-- > 0;) {
-        const RrVec3f &p = restPoints[open[i]];
+    grid.next.assign(places.size(), -1);
+    for (int i = 0; i < int(places.size()); ++i) {
+        const RrVec3f &p = at(i);
         int &head = grid.head[grid.Bucket(grid.Cell(p[0]), grid.Cell(p[1]),
                                           grid.Cell(p[2]))];
-        grid.next[size_t(open[i])] = head;
-        head = open[i];
+        grid.next[size_t(i)] = head;
+        head = i;
     }
-    const auto closest = [&](int p) {
-        RrVec3d want(restPoints[p]);
+    const auto closest = [&](int place) {
+        RrVec3d want(at(place));
         want[axis] = 2.0 * double(plane) - want[axis];
         int found = -1;
         double best = reach * reach;
@@ -97,36 +126,46 @@ RigExecSculptMirrorMap::Build(const RrVec3f *restPoints, size_t pointCount,
                 for (int64_t z = from[2]; z <= to[2]; ++z)
                     for (int q = grid.head[grid.Bucket(x, y, z)]; q >= 0;
                          q = grid.next[size_t(q)]) {
-                        if (partner[size_t(q)] >= 0)
+                        if (!isOpen(q))
                             continue;
-                        const double d =
-                            (RrVec3d(restPoints[q]) - want).GetLengthSq();
+                        const double d = (RrVec3d(at(q)) - want).GetLengthSq();
                         // Of two as near, itself, then the lower.
-                        if (d < best || (d == best && found != p &&
-                                         (found < 0 || q == p || q < found))) {
+                        if (d < best || (d == best && found != place &&
+                                         (found < 0 || q == place ||
+                                          lowest(q) < lowest(found)))) {
                             best = d;
                             found = q;
                         }
                     }
         return found;
     };
-    // Pairs that choose each other, over and over among those left: points
-    // stacked in one place pair off one by one.
-    std::vector<int> choice(pointCount, -1);
-    while (!open.empty()) {
-        for (int p : open)
-            choice[size_t(p)] = closest(p);
-        size_t left = 0;
-        for (int p : open) {
-            const int q = choice[size_t(p)];
-            if (q >= 0 && choice[size_t(q)] == p)
+    // Places that choose each other pair their points in order, over and
+    // over among those with any left.
+    std::vector<int> open(places.size()), choice(places.size(), -1);
+    std::iota(open.begin(), open.end(), 0);
+    for (bool paired = true; paired;) {
+        paired = false;
+        for (int place : open)
+            choice[size_t(place)] = closest(place);
+        for (int place : open) {
+            const int other = choice[size_t(place)];
+            if (other < place || choice[size_t(other)] != place)
+                continue;
+            Place &a = places[size_t(place)], &b = places[size_t(other)];
+            while (a.next < a.end && b.next < b.end) {
+                const int p = points[a.next++];
+                const int q = other == place ? p : points[b.next++];
                 partner[size_t(p)] = q;
-            else if (q >= 0)
-                open[left++] = p;
+                partner[size_t(q)] = p;
+                paired = true;
+            }
         }
-        if (left == open.size())
-            break;
-        open.resize(left);
+        open.erase(std::remove_if(open.begin(), open.end(),
+                                  [&](int place) {
+                                      return !isOpen(place) ||
+                                             choice[size_t(place)] < 0;
+                                  }),
+                   open.end());
     }
     for (size_t p = 0; p < pointCount; ++p) {
         map->unmatchedCount += partner[p] < 0 ? 1 : 0;

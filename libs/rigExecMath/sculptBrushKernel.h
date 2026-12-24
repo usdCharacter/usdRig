@@ -75,6 +75,17 @@ RigExecPointNormalKernel(const Topology &topology, int point, Read &&read)
     return sum * (topology.IsLeftHanded() ? -1.0f / length : 1.0f / length);
 }
 
+/// The nearest place to \p p between \p a and \p b.
+template <class V>
+V
+RigExecClosestOnSegmentKernel(const V &p, const V &a, const V &b)
+{
+    const V way = b - a;
+    const float square = way.GetLengthSq();
+    const float t = square > 0.0f ? ((p - a) * way) / square : 0.0f;
+    return t >= 1.0f ? b : t > 0.0f ? a + way * t : a;
+}
+
 /// The nearest place to \p p on \p face, cut into a fan; infinity, with
 /// \p out untouched, for a face with nothing finite. \p normal, when asked
 /// for, is the winning triangle's, not normalised.
@@ -88,10 +99,17 @@ RigExecClosestOnFaceKernel(const V &p, const Corners &corners, Read &&read,
         const V a = read(corners[0]), b = read(corners[k]),
                 c = read(corners[k + 1]);
         const V area = surfaceSnapDetail::Cross(b - a, c - a);
-        // A triangle without area is the longest of its edges.
-        const V q = area.GetLengthSq() > 0.0f
-                        ? surfaceSnapDetail::Closest(p, a, b, c)
-                        : surfaceSnapDetail::Closest(p, a, a, b);
+        V q;
+        if (area.GetLengthSq() > 0.0f) {
+            q = surfaceSnapDetail::Closest(p, a, b, c);
+        } else {
+            // A triangle without area is the longest of its edges.
+            const float ab = (b - a).GetLengthSq(), bc = (c - b).GetLengthSq(),
+                        ca = (a - c).GetLengthSq();
+            q = ab >= bc && ab >= ca ? RigExecClosestOnSegmentKernel(p, a, b)
+                : bc >= ca           ? RigExecClosestOnSegmentKernel(p, b, c)
+                                     : RigExecClosestOnSegmentKernel(p, c, a);
+        }
         const float distance = (q - p).GetLengthSq();
         if (distance < best && RigExecFinitePointKernel(q)) {
             best = distance;

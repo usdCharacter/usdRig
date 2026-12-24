@@ -26,7 +26,9 @@ struct RigExecSculptMirrorMap {
 
     /// Pairs each of \p pointCount points with the closest free point within
     /// \p tolerance of its reflection. One that is itself the closest is on
-    /// the seam. A tolerance of zero or less uses a thousandth of the bounding box diagonal. Null for a bad axis.
+    /// the seam. Points in one place pair in order. A tolerance of zero or
+    /// less uses a thousandth of the bounding box diagonal. Null for a bad
+    /// axis.
     static Ptr Build(const RrVec3f *restPoints, size_t pointCount, int axis = 0,
                      float plane = 0.0f, float tolerance = 0.0f);
     /// With the plane through the origin, or through the middle of the
