@@ -135,6 +135,16 @@ add_library(rigExecMathKernels STATIC
     libs/rigExecMath/rbf.cpp
     libs/rigExecMath/geometryKernels.cpp
     libs/rigExecMath/dualQuat.cpp
+    libs/rigExecMath/sculptTopology.cpp
+    libs/rigExecMath/sculptSurface.cpp
+    libs/rigExecMath/sculptMirrorMap.cpp
+    libs/rigExecMath/sculptRegion.cpp
+    libs/rigExecMath/pointStroke.cpp
+    libs/rigExecMath/weightPaint.cpp
+    libs/rigExecMath/weightStroke.cpp
+    libs/rigExecMath/skinTable.cpp
+    libs/rigExecMath/weightOps.cpp
+    libs/rigExecMath/strokeRecord.cpp
 )
 target_link_libraries(rigExecMathKernels PUBLIC rigExecMath)
 set_target_properties(rigExecMathKernels PROPERTIES
@@ -1123,6 +1133,15 @@ rigexec_add_test(NAME testRigExecRigLogicKernels COMMAND testRigExecRigLogicKern
 add_executable(testRigExecHarmonicsKernel tests/testRigExecHarmonicsKernel.cpp)
 target_link_libraries(testRigExecHarmonicsKernel PRIVATE rigExecGraph)
 rigexec_add_test(NAME testRigExecHarmonicsKernel COMMAND testRigExecHarmonicsKernel)
+# The sculpt and weight brushes are USD-free; the op core lends its thread
+# pool and the allocation counter.
+foreach(_brushes testRigExecSculptBrushes testRigExecWeightBrushes
+        benchSculptBrushes)
+    add_executable(${_brushes} tests/${_brushes}.cpp)
+    target_link_libraries(${_brushes} PRIVATE rigExecMathKernels rigExecOpCore)
+endforeach()
+rigexec_add_test(NAME testRigExecSculptBrushes COMMAND testRigExecSculptBrushes)
+rigexec_add_test(NAME testRigExecWeightBrushes COMMAND testRigExecWeightBrushes)
 add_executable(testRigExecClothKernel tests/testRigExecClothKernel.cpp)
 target_link_libraries(testRigExecClothKernel PRIVATE rigExecGraph)
 rigexec_add_test(NAME testRigExecClothKernel COMMAND testRigExecClothKernel)
@@ -3238,6 +3257,9 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_pose_cycle.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testRigExecSculptPython COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_sculpt.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testRigExecPsdNumeric COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_psd_numeric.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -3511,7 +3533,8 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecPatchMouthPython
                          testRigExecFkControlSpacePython
                          testRigExecBake testRigExecInverse
-                         testRigExecPsdNumeric testRigExecStepMapsPython
+                         testRigExecPsdNumeric testRigExecSculptPython
+                         testRigExecStepMapsPython
                          testRigExecSpaceSwitch
                          testRigExecLiveOperationGraph
                          testRigExecSpaceSwitchVersions

@@ -796,6 +796,8 @@ _RbfSolverFromTable(const py::dict &table)
 
 /// rigexec.shapes, in _rigexecShapes.cpp.
 void RigExecBindShapes(py::module_ &parent);
+/// rigexec.sculpt, in _rigexecSculpt.cpp.
+void RigExecBindSculpt(py::module_ &parent);
 
 PYBIND11_MODULE(_rigexec, m)
 {
@@ -805,6 +807,7 @@ PYBIND11_MODULE(_rigexec, m)
     rigExec::RigExecGpuRegisterDeformRunner();
     rigExec::RigExecGpuRegisterSolveRunner();
     RigExecBindShapes(m);
+    RigExecBindSculpt(m);
 
     py::class_<rigExec::RigExecPointFrame>(
         m, "PointFrame",

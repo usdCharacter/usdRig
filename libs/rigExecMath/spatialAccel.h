@@ -146,10 +146,11 @@ BvhPrunePad(RigExecReal coordMag, RigExecReal distStar, RigExecReal lower)
 // run every level (even at zero centroid extent, by run midpoint), so
 // depth stays under 33 for any item count and the explicit stack below
 // never recurses. Split quality affects speed only: with strict pruning
-// and ordinal ties the result equals brute force under any split.
+// and ordinal ties the result equals brute force under any split. A child
+// always follows its parent in nodes.
 inline void
 BuildBvh(size_t n, const float *bounds, std::vector<BvhNode> *nodes,
-         std::vector<uint32_t> *order)
+         std::vector<uint32_t> *order, uint32_t leafSize = kRigExecBvhLeafSize)
 {
     nodes->clear();
     order->resize(n);
@@ -159,7 +160,7 @@ BuildBvh(size_t n, const float *bounds, std::vector<BvhNode> *nodes,
     if (n == 0) {
         return;
     }
-    nodes->reserve(2 * n / kRigExecBvhLeafSize + 2);
+    nodes->reserve(2 * n / leafSize + 2);
     BvhNode root;
     root.child = 0;
     root.count = uint32_t(n);
@@ -197,7 +198,7 @@ BuildBvh(size_t n, const float *bounds, std::vector<BvhNode> *nodes,
             (*nodes)[index].lo[k] = lo[k];
             (*nodes)[index].hi[k] = hi[k];
         }
-        if (count <= kRigExecBvhLeafSize) {
+        if (count <= leafSize) {
             continue;
         }
         int axis = 0;

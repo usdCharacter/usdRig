@@ -33,6 +33,9 @@ constexpr size_t RigExecFalloffLutSize = 257;
 
 std::vector<float> RigExecBuildFalloffLut(RigExecFalloffProfile profile,
                                           size_t count = RigExecFalloffLutSize);
+/// The same into \p out, reusing its memory.
+void RigExecFillFalloffLut(RigExecFalloffProfile profile, size_t count,
+                           std::vector<float> *out);
 
 struct RigExecWeightPointView {
     const RrVec3f *data = nullptr;

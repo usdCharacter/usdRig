@@ -185,7 +185,7 @@ throw `std::runtime_error`.
 
 | Directory | Purpose |
 |---|---|
-| `libs/rigExecMath` | Solver, deformation, interpolation, and weight math |
+| `libs/rigExecMath` | Solver, deformation, interpolation, and weight math; sculpt and weight brushes |
 | `libs/rigExecSchema` | Authored USD schema definitions |
 | `libs/rigExec` | Evaluator, compiled evaluation, invalidation, and caches |
 | `libs/rigExecScene` | USD scene translation into the shared operation graph |
