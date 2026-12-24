@@ -52,6 +52,11 @@ flat, is listed in `singular` and left alone.
 | `RigWatcher.firing(mesh, points)` | The shapes that are on at a pose, heaviest first, with the pose and the samples behind each. |
 | `RigWatcher.weight_along_pose(pose)` | The pose's weight from the rest to the pose. |
 
+The values are the pose's own record, which evaluation never reads, so
+nothing keeps them right when the controls change under it. Look at the
+pose's weight after going there: on the shipped biped several shoulder poses
+stay well short of 1.
+
 ## Muting
 
 `mute_shapes` returns overrides that hold shapes at 0, to look at the
