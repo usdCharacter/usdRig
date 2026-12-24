@@ -291,29 +291,40 @@ _OffsetPath(const SdfPath &control)
 }
 
 // Re-authors rest:space so each prim's rest becomes worlds[n]; every other
-// provider under them keeps its rest. prims lists ancestors first. Returns
-// the indices whose rest changed.
+// provider under them keeps its rest. Returns the indices whose rest changed.
 std::vector<size_t>
 _SetRestWorlds(const UsdStagePtr &stage, const std::vector<UsdPrim> &prims,
                const std::vector<GfMatrix4d> &worlds, bool addOffsets)
 {
-    std::vector<std::pair<UsdPrim, GfMatrix4d>> kept;
+    std::vector<std::pair<UsdPrim, GfMatrix4d>> targets;
     std::vector<GfMatrix4d> previous;
+    for (size_t n = 0; n < prims.size(); ++n) {
+        previous.push_back(_RestWorld(prims[n]));
+        targets.emplace_back(prims[n], worlds[n]);
+    }
     for (const UsdPrim &prim : prims) {
-        previous.push_back(_RestWorld(prim));
         std::vector<UsdPrim> below;
         _NearProviders(prim, &below);
         for (const UsdPrim &child : below) {
             if (std::find(prims.begin(), prims.end(), child) == prims.end()) {
-                kept.emplace_back(child, _RestWorld(child));
+                targets.emplace_back(child, _RestWorld(child));
             }
+        }
+    }
+    // Ancestors first, so each rest:space is relative to its parent's final
+    // rest, wherever kept providers sit between the prims.
+    std::stable_sort(targets.begin(), targets.end(),
+                     [](const auto &a, const auto &b) {
+                         return a.first.GetPath().GetPathElementCount() <
+                                b.first.GetPath().GetPathElementCount();
+                     });
+    for (const auto &[prim, world] : targets) {
+        if (_Differs(_RestWorld(prim), world)) {
+            _AuthorRestWorld(prim, world);
         }
     }
     std::vector<size_t> changed;
     for (size_t n = 0; n < prims.size(); ++n) {
-        if (_Differs(_RestWorld(prims[n]), worlds[n])) {
-            _AuthorRestWorld(prims[n], worlds[n]);
-        }
         if (!_Differs(previous[n], worlds[n])) {
             continue;
         }
@@ -330,11 +341,6 @@ _SetRestWorlds(const UsdStagePtr &stage, const std::vector<UsdPrim> &prims,
                 .Set(UsdGeomTokens->guide);
             _SetMatrix(joint, _tRestSpace,
                        previous[n] * worlds[n].GetInverse());
-        }
-    }
-    for (const auto &[prim, world] : kept) {
-        if (_Differs(_RestWorld(prim), world)) {
-            _AuthorRestWorld(prim, world);
         }
     }
     return changed;

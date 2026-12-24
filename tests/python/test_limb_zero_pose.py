@@ -393,6 +393,45 @@ def TestMirror():
                    % (cl.rsplit("/", 1)[1], ch, worst))
 
 
+def TestUnlistedBetween():
+    """An unlisted control between two mirrored ones keeps its rest, and the
+    lower one still lands on its mirror frame."""
+    stage = _NewStage()
+    reflect = Gf.Matrix4d(1.0).SetScale(Gf.Vec3d(-1, 1, 1))
+    flip = Gf.Matrix4d(1.0).SetScale(Gf.Vec3d(1, 1, -1))
+    worlds = [_Euler(10, 25, -40) * _Translate(18, 140, -3),
+              _Euler(-15, 5, 30) * _Translate(30, 130, 2),
+              _Euler(20, -35, 10) * _Translate(42, 118, 6)]
+    paths = {}
+    for side, mirrored in (("L", False), ("R", True)):
+        stage.DefinePrim("/Rig/" + side, "Scope")
+        parent, parentWorld = "/Rig/" + side, Gf.Matrix4d(1.0)
+        for name, world in zip(("A", "X", "B"), worlds):
+            if mirrored:
+                world = flip * reflect * world * reflect
+            path = "%s/%s" % (parent, name)
+            _Define(stage, path, "RigExecControl",
+                    world * parentWorld.GetInverse())
+            paths[side + name] = path
+            parent, parentWorld = path, world
+    kept = _RestWorld(stage, paths["RX"])
+    rigexec.mirror_control_frames(
+        stage, [(paths["LA"], paths["RA"]), (paths["LB"], paths["RB"])])
+    _Check(_FrameError(_RestWorld(stage, paths["RX"]), kept) < 1e-6,
+           "the unlisted control keeps its rest")
+    behaviour = Gf.Matrix4d(1.0).SetScale(Gf.Vec3d(1, -1, -1))
+    for name in ("A", "B"):
+        left = _RestWorld(stage, paths["L" + name])
+        expected = Gf.Matrix4d(1.0).SetRotate(
+            (left * behaviour).ExtractRotationMatrix())
+        expected.SetTranslateOnly(
+            (flip * reflect * worlds["AXB".index(name)] * reflect)
+            .ExtractTranslation())
+        error = _FrameError(_RestWorld(stage, paths["R" + name]), expected)
+        _Check(error < 1e-6, "R/%s rests on its mirror frame (%.3g)"
+               % (name, error))
+
+
 def TestErrors():
     stage = _NewStage()
     arm = _Arm(stage, "A", (18, 140, -3), (4, 12, -47), (25, 23), -6,
@@ -431,6 +470,7 @@ def TestErrors():
 def main():
     TestZeroAndDefaults()
     TestMirror()
+    TestUnlistedBetween()
     TestErrors()
     if _failures:
         print("%d failure(s)" % len(_failures))
