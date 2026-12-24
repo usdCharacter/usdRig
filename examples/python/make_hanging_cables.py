@@ -205,6 +205,7 @@ def animate(stage, controls):
 
 
 def build(path):
+    rigexec.load_schema_plugin()
     stage = Usd.Stage.CreateNew(str(path))
     UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.z)
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
