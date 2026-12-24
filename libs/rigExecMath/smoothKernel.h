@@ -41,6 +41,25 @@ template <class V> struct RigExecGroupPoints {
     }
 };
 
+/// The mean of the values \p ring names, each found through \p read; false
+/// when one is not to be read. \p ring is not empty.
+template <class Point, class Ring, class Read>
+bool
+RigExecRingAverageKernel(const Ring &ring, Read &&read, Point *out)
+{
+    Point average(0.0f);
+    for (int n : ring) {
+        const Point *p = read(size_t(n));
+        if (!p) {
+            return false;
+        }
+        average += *p;
+    }
+    average /= float(ring.size());
+    *out = average;
+    return true;
+}
+
 // Whole and group smoothing share the Jacobi walk. Only their source
 // lookup and the need to copy untouched vertices to the output differ.
 template <class Point, class Read>
@@ -67,16 +86,10 @@ RigExecApplyLaplacianSmoothKernel(const RigExecMeshAdjacency &adjacency,
             }
             continue;
         }
-        const auto &ring = adjacency.neighbors[i];
-        Point average(0.0f);
-        for (int n : ring) {
-            const Point *p = read(size_t(n));
-            if (!p) {
-                return false;
-            }
-            average += *p;
+        Point average;
+        if (!RigExecRingAverageKernel(adjacency.neighbors[i], read, &average)) {
+            return false;
         }
-        average /= float(ring.size());
         out[i - begin] = *self + (average - *self) * float(s);
     }
     return true;
