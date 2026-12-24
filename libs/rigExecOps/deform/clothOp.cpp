@@ -28,6 +28,7 @@ RIGEXEC_DEFINE_PORT_HANDLE(ClothCollisionDepth)
 RIGEXEC_DEFINE_PORT_HANDLE(ClothFriction)
 RIGEXEC_DEFINE_PORT_HANDLE(ClothColliders)
 RIGEXEC_DEFINE_PORT_HANDLE(ClothOut)
+RIGEXEC_DEFINE_PORT_HANDLE(ClothEnabled)
 
 namespace {
 
@@ -135,6 +136,12 @@ RunRange(const rigExec::RigExecOpBatch &batch, size_t k,
                   RangeOut<Vec3f>(io, range, ClothOut()));
         return true;
     };
+    const uint8_t *enabled = In<uint8_t>(io, ClothEnabled());
+    if (enabled && !*enabled) {
+        if (window.capture)
+            window.capture->reset();
+        return passThrough();
+    }
     std::vector<const RigExecWindowPacket *> ticks;
     // Owns this tick's packet through the solve: the capture slot keeps the
     // packet it holds when the two are equal.
@@ -249,6 +256,8 @@ const rigExec::RigExecPortDesc kPorts[] = {
     {&ClothOut(), &rigExecStd::Vec3fArray(),
      kRigExecPortOutput | rigExec::kRigExecPortPointwise, "out",
      rigExec::RigExecOutputBound::Input, &ClothPoints()},
+    {&ClothEnabled(), &rigExecStd::BoolType(),
+     kRigExecPortInput | kRigExecPortOptional, "enabled"},
 };
 
 using payloadIo::Reader;

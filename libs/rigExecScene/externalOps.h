@@ -39,6 +39,9 @@ enum class RigExecExternalOpSource : uint8_t {
     Transform,
     /// Influence `index` (Mat4d).
     Influence,
+    /// Whether the mover is enabled at this time (Bool). Its result is blended
+    /// away while it is not; an op needs this only for what it records.
+    Enabled,
 };
 
 struct RigExecExternalOpFeed {
