@@ -22,6 +22,8 @@ describes the rig; RigExec is the rigging layer that computes it.
   or Qt install needed) from the [latest release](https://github.com/usdCharacter/usdRig/releases/latest) —
   Windows `.zip`, macOS (Apple Silicon) and Linux (Ubuntu x86-64) `.tar.gz`.
 - 📖 **Documentation:** [usdcharacter.github.io/usdRig](https://usdcharacter.github.io/usdRig/)
+- 🤖 **Rigging with an AI agent, or from Python:** start with the one-page
+  [agent guide](docs/guide/agents.md).
 - 🧩 **Engine integrations:** [Godot](https://github.com/usdCharacter/usdRig_godot),
   [Unreal](https://github.com/usdCharacter/usdRig_unreal), [Maya](https://github.com/usdCharacter/usdRig_maya),
   [Blender](https://github.com/usdCharacter/usdRig_blender)
