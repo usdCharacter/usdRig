@@ -419,7 +419,8 @@ add_library(rigExecAuthoring SHARED
     libs/rigExecAuthoring/rigBuilder.cpp
     libs/rigExecAuthoring/schemaAuthoring.cpp
     libs/rigExecAuthoring/shapeAuthoring.cpp
-    libs/rigExecAuthoring/stageEdit.cpp)
+    libs/rigExecAuthoring/stageEdit.cpp
+    libs/rigExecAuthoring/weightAuthoring.cpp)
 target_include_directories(rigExecAuthoring PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
@@ -2948,6 +2949,13 @@ target_link_libraries(testRigExecPosedShape PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPosedShape PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
+
+add_executable(testRigExecWeightAuthoring tests/testRigExecWeightAuthoring.cpp)
+target_link_libraries(testRigExecWeightAuthoring PRIVATE rigExecAuthoring)
+target_compile_definitions(testRigExecWeightAuthoring PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecWeightAuthoring
+    COMMAND testRigExecWeightAuthoring)
 
 add_executable(testRigExecPoseAuthoring tests/testRigExecPoseAuthoring.cpp)
 target_link_libraries(testRigExecPoseAuthoring PRIVATE
