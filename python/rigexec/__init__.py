@@ -105,11 +105,14 @@ from .inverse import InverseResult, solve_parameters
 from . import binding
 from .binding import generate_skin_weights
 from .cloth import (
-    add_floor_collider, add_part_collider, pin_to_part, start_cloth)
+    add_floor_collider, add_part_collider, fit_rest, pin_to_part, start_cloth)
 from . import normalization
 from . import report
-from .report import (
-    Report, check, explain, posed_points, unknown_properties)
+from .report import Report, explain, posed_points, unknown_properties
+from ._play import check, name_pieces
+from . import sheet
+from .sheet import picture
+from .trial import Tries, Try, try_settings
 from .wrap import add_wrap, bind_wrap
 from .normalization import (
     Calibration, Normalization, NormalizationEdit, avar_users,
@@ -189,7 +192,9 @@ __all__ = [
     "Rig", "Pose", "PointFrame",
     "add_wrap", "bind_wrap",
     "pin_to_part", "start_cloth", "add_part_collider", "add_floor_collider",
+    "fit_rest",
     "explain", "check", "posed_points", "unknown_properties", "Report",
+    "try_settings", "Tries", "Try", "picture", "name_pieces",
     "Handle", "Mover", "Control", "Joint", "Solver", "FkChain", "TwoBoneIk",
     "BlendPointFrames", "TwistDistribution", "Ribbon", "SplineIk", "SpringIk",
     "Constraint", "SourceConstraint", "AimConstraint", "PositionConstraint",

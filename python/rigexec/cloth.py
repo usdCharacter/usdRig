@@ -10,6 +10,7 @@
   part and a matrix mover that carries it. The shell is a guide: it collides
   and does not render.
 * ``add_floor_collider`` puts a flat square under the cloth.
+* ``fit_rest`` makes cables settle at the length they are drawn at.
 
 ``docs/guide/hanging-cables.md`` uses all of them.
 """
@@ -372,5 +373,86 @@ def add_floor_collider(stage, cloth, height=0.0, path=None, compliance=1e-3):
     return str(path)
 
 
+def fit_rest(stage, cloth, frame=None, rounds=3):
+    """Scale each strip's rest shape until it settles at its drawn length.
+
+    Weight, bending and the solver's give make a hanging cable settle a few
+    percent longer or shorter than its rest shape, so a rest laid out at the
+    drawn length does not hang where the cable is drawn. This plays the rig at
+    ``frame`` (the stage's first unless given; the model should stand there as
+    drawn), scales every separate piece of ``rigExec:restShape`` along its
+    long side by what is missing, and repeats ``rounds`` times.
+
+    Call it last, once the pins, ``start_cloth`` and the colliders are in, and
+    again after changing gravity, substeps or a compliance. Writes the rest
+    shape's own attribute in the stage's edit target.
+
+    Returns {piece name: (scale applied, settled length / drawn length before,
+    the same after)}."""
+    from pxr import Vt
+
+    from . import _native, load_schema_plugin
+    from ._mesh import edges, pieces
+    from ._play import _each, piece_names
+    from .report import rest_shape
+    load_schema_plugin()
+    np = numpy()
+    mover, mesh = _cloth(stage, cloth)
+    attr = rest_shape(stage, mover)
+    if not attr:
+        raise ValueError(
+            "%s has no rigExec:restShape to scale. Lay every cable out "
+            "straight and flat at its real length in a primvar and name it "
+            "with set_rest_shape" % mover.GetPath())
+    drawn, (counts, indices) = rest_points(mesh), faces(mesh)
+    number, count = pieces(len(drawn), counts, indices)
+    pairs = edges(counts, indices)
+    rest = np.array(attr.Get(), float)
+    # Each piece's long side, and the edges that run along it.
+    axes, long = np.zeros((count, 3)), np.zeros(count, bool)
+    for k in range(count):
+        cloud = rest[number == k] - rest[number == k].mean(0)
+        spread, vectors = np.linalg.eigh(cloud.T @ cloud)
+        axes[k] = vectors[:, 2]
+        long[k] = spread[2] > 9 * max(spread[1], 0)
+    if not long.any():
+        raise ValueError("no piece of %s is a strip, three times as long as "
+                         "it is wide" % mesh.GetPath())
+    side = rest[pairs[:, 1]] - rest[pairs[:, 0]]
+    along = np.abs((side * axes[number[pairs[:, 0]]]).sum(1)) > 0.7 * (
+        np.linalg.norm(side, axis=1))
+    pairs = pairs[along & long[number[pairs[:, 0]]]]
+
+    def length(points):
+        return _each(np.add, np.linalg.norm(
+            points[pairs[:, 1]] - points[pairs[:, 0]], axis=1),
+            number[pairs[:, 0]], count)
+
+    frame = stage.GetStartTimeCode() if frame is None else frame
+    root = str(_rig_root(mover).GetPath())
+    target = str(mesh.GetPath()) + ".points"
+    middle = np.stack([_each(np.add, rest[:, k], number, count)
+                       for k in range(3)], 1) / np.bincount(number)[:, None]
+    scale, ratios = np.ones(count), []
+
+    def settled():
+        rig = _native.Rig(stage, root)
+        rig.compile()
+        now = np.frombuffer(rig.evaluate(float(frame)).moved_points_bytes(
+            target), np.float32).reshape(-1, 3).astype(float)
+        return np.where(long, length(now) / np.where(long, length(drawn), 1), 1)
+
+    ratios.append(settled())
+    for _ in range(rounds):
+        scale /= ratios[-1]
+        away = rest - middle[number]
+        reach = (away * axes[number]).sum(1) * (scale[number] - 1)
+        attr.Set(Vt.Vec3fArray.FromNumpy(np.ascontiguousarray(
+            rest + axes[number] * reach[:, None], np.float32)))
+        ratios.append(settled())
+    return {name: (float(scale[k]), float(ratios[0][k]), float(ratios[-1][k]))
+            for k, name in enumerate(piece_names(mesh, count)) if long[k]}
+
+
 __all__ = ["pin_to_part", "start_cloth", "add_part_collider",
-           "add_floor_collider"]
+           "add_floor_collider", "fit_rest"]
