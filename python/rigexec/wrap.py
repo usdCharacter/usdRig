@@ -77,6 +77,27 @@ class _Driver:
         if not len(self.tris):
             raise ValueError("the driver has no faces to follow")
         self.tri_piece = self.piece[self.tris[:, 0]]
+        self.boxes = [(d, points[self.piece == d].min(0),
+                       points[self.piece == d].max(0))
+                      for d in np.unique(self.tri_piece)]
+
+    def closest_piece(self, p):
+        """The piece whose surface is nearest the points p on average.
+
+        No piece is nearer than its box, so the boxes, nearest first, say when
+        to stop measuring."""
+        np = numpy()
+        least = sorted((float(np.linalg.norm(
+            np.maximum(np.maximum(lo - p, p - hi), 0), axis=1).mean()), int(d))
+            for d, lo, hi in self.boxes)
+        best, found = np.inf, None
+        for bound, d in least:
+            if bound > best:
+                break
+            mean = self.find(p, d)[2].mean()
+            if found is None or (mean, d) < (best, found):
+                best, found = mean, d
+        return found
 
     def find(self, p, piece=None):
         """(triangle, weights, distance) for each point of p."""
@@ -126,10 +147,7 @@ def bind_wrap(target_points, target_faces, driver_points, driver_faces,
         for k in range(count):
             mine = order[ends[k - 1] if k else 0:ends[k]]
             few = p[mine[::max(1, len(mine) // 32)]]
-            means = [driver.find(few, d)[2].mean()
-                     if (driver.tri_piece == d).any() else np.inf
-                     for d in range(driver.pieces)]
-            follow = int(np.argmin(means))
+            follow = driver.closest_piece(few)
             used.add(follow)
             tri[mine], weights[mine], distance[mine] = driver.find(
                 p[mine], follow)
