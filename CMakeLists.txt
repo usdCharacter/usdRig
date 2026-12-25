@@ -3404,6 +3404,10 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_pose_reader_viz.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testShapeSculptModel
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_shape_sculpt_model.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testLayerOpinionsModel
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_layer_opinions_model.py"
@@ -3560,7 +3564,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecOpTracePython testRigExecOpTracePython_serial
                          testRigExecUndo testEditorPublications testGizmoMath testGizmoScreen
                          testGizmoFrames testGizmoRotation testGizmoTargets testGizmoModel
-                         testPoseReaderViz
+                         testPoseReaderViz testShapeSculptModel
                          testLayerOpinionsModel testCompositionArcsModel
                          testPathSpelling
                          testMoverChainOrder testIkFkMatch testSpaceMatch
