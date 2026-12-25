@@ -5,6 +5,8 @@ the script that sculpts it."""
 import pathlib
 import sys
 import tempfile
+import threading
+import time
 
 from test_rigexec_python import _setup_environment
 _setup_environment()
@@ -76,6 +78,28 @@ def test_shapes():
     assert raises(ValueError, shapes.add_deltas, stage, sample, [1, 2], [1.0])
     assert raises(ValueError, shapes.add_deltas, stage, "/None", [1], [0, 0, 1])
 
+    # No points is not every point, and a cut or wrapped index is no point.
+    assert shapes.add_deltas(stage, sample, [7], [0, 1, 0]) == 2
+    held = shapes.read_deltas(stage, sample)[1]
+    assert shapes.scale_deltas(stage, sample, 0, points=[]) == 2
+    assert shapes.copy_deltas(stage, sample, sample, add=True, points=[]) == 2
+    assert (shapes.read_deltas(stage, sample)[1] == held).all()
+    mask = np.zeros(33 * 16, bool)
+    mask[5] = True
+    before = stage.GetRootLayer().ExportToString()
+    assert raises(TypeError, shapes.erase_deltas, stage, sample, mask)
+    assert raises(TypeError, shapes.add_deltas, stage, sample, [9.9],
+                  [0, 1, 0])
+    for wide in (np.array([2**32 + 7]), np.array([-2**31 - 1]),
+                 np.array([2**63 + 7], np.uint64)):
+        assert raises(ValueError, shapes.add_deltas, stage, sample, wide,
+                      [0, 1, 0])
+    assert raises(ValueError, shapes.add_deltas, stage, sample, [1, 2],
+                  np.ones((3, 2)))
+    assert stage.GetRootLayer().ExportToString() == before
+    assert raises(TypeError, shapes.list_shapes, None, mover)
+    assert shapes.erase_deltas(stage, sample, np.array([7], np.uint8)) == 1
+
     # The points opposite each other across the arm; 5 has none here.
     opposite = np.arange(33 * 16)
     opposite[5] = -1
@@ -141,6 +165,59 @@ def test_poses():
                   [ELBOW], mover, name="Again", overrides=there)
 
 
+    # The recorded values reach the pose; with other values recorded the
+    # controls are corrected, and set in one edit.
+    watcher = shapes.RigWatcher(stage, RIG)
+    reach = watcher.reach_pose(pose)
+    assert reach["values"] == {ELBOW: 90} and reach["evaluations"] == 1
+    stage.GetAttributeAtPath(pose + ".rigExec:poseControlValues").Set([70.0])
+    reach = watcher.go_to_pose(pose)
+    assert reach["recorded_weight"] < 0.99
+    assert abs(reach["weight"] - 1) < 1e-3
+    assert abs(stage.GetAttributeAtPath(ELBOW).Get() - 90) < 0.1
+    assert shapes.read_pose_goal(stage, pose, 0, rest={ELBOW: 20})[0] == {
+        ELBOW: 20}
+    assert raises(TypeError, shapes.RigWatcher, None, RIG)
+
+
+def test_sculpt():
+    stage = character()
+    mover = shapes.find_mover(stage, RIG, MESH)
+    sample = shapes.list_shapes(stage, mover)[0]["samples"][-1]["path"]
+    posed = shapes.PosedShape(stage, RIG, sample)
+    assert not posed.measure(points=[], overrides={ELBOW: 90})["ok"]
+    measured = posed.measure(overrides={ELBOW: 90})
+    assert measured["ok"] and measured["limited"].size == 0
+    result = posed.refine([5], [[0.1, 0, 0]])
+    assert result["ok"] and result["unreached"].size == 0
+
+    # Other Python threads run while the rig evaluates. The interpreter would
+    # not switch by itself for so long, only where the call lets go of it.
+    ran = []
+    stop = threading.Event()
+
+    def count():
+        while not stop.is_set():
+            ran.append(1)
+            time.sleep(0)
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(100)
+    thread = threading.Thread(target=count)
+    thread.start()
+    try:
+        inside = 0
+        for _ in range(20):
+            before = len(ran)
+            posed.measure(overrides={ELBOW: 90})
+            inside += len(ran) - before
+        assert inside > 0
+    finally:
+        stop.set()
+        sys.setswitchinterval(interval)
+        thread.join()
+
+
 def test_weights():
     stage = character()
     skin = next(str(p.GetPath()) for p in stage.Traverse()
@@ -154,6 +231,13 @@ def test_weights():
     assert (shapes.read_skin_weights(stage, skin)[1] == weights).all()
     assert raises(ValueError, shapes.write_skin_weights, stage, skin,
                   indices[:, :1], weights)
+
+    # Blocked arrays, whatever the element size says.
+    for name in ("jointIndices", "jointWeights"):
+        stage.GetAttributeAtPath(skin + ".rigExec:" + name).Block()
+    stage.GetAttributeAtPath(skin + ".rigExec:elementSize").Set(0)
+    assert shapes.read_skin_weights(stage, skin)[0].size == 0
+    assert raises(ValueError, shapes.influences_at, stage, skin, 0)
 
     mover = shapes.find_mover(stage, RIG, MESH)
     shapes.apply_weight_edit(stage, RIG, mover, "add", text="painted",
@@ -171,6 +255,7 @@ def main():
     test_example()
     test_shapes()
     test_poses()
+    test_sculpt()
     test_weights()
     print("rigexec.shapes: ok")
 
