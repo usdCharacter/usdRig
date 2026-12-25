@@ -25,6 +25,7 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -815,15 +816,11 @@ _RemovePrim(const UsdStageRefPtr &stage, const UsdPrim &prim)
     }
 }
 
-/// The shape a combination mover reads, or empty when \p mover is not one:
-/// a multiply or clamp of a shape's weight by another shape's.
+/// The shape that math mover \p mover multiplies or clamps what it moves by,
+/// or empty when that is not another shape's weight.
 SdfPath
-_CombinedShape(const UsdPrim &mover, const SdfPath &weight)
+_ShapeOperand(const UsdPrim &mover)
 {
-    if (mover.GetTypeName() != _tFloatMath ||
-        _Targets(mover, _tMoves) != SdfPathVector{weight}) {
-        return SdfPath();
-    }
     TfToken operation;
     mover.GetAttribute(_tOperation).Get(&operation);
     const SdfPathVector sources =
@@ -837,6 +834,17 @@ _CombinedShape(const UsdPrim &mover, const SdfPath &weight)
         mover.GetStage()->GetPrimAtPath(sources[0].GetPrimPath());
     return shape && shape.GetTypeName() == _tInput ? shape.GetPath()
                                                    : SdfPath();
+}
+
+/// The shape a combination mover reads, or empty when \p mover is not one:
+/// a multiply or clamp of a shape's weight by another shape's.
+SdfPath
+_CombinedShape(const UsdPrim &mover, const SdfPath &weight)
+{
+    return mover.GetTypeName() == _tFloatMath &&
+                   _Targets(mover, _tMoves) == SdfPathVector{weight}
+               ? _ShapeOperand(mover)
+               : SdfPath();
 }
 
 /// The movers that combine other shapes into \p shape's weight, and the ones
@@ -943,14 +951,31 @@ RigExecListShapes(const UsdStagePtr &stage, const SdfPath &mover)
         (prim.GetTypeName() != _tMover && prim.GetTypeName() != _tMlMover)) {
         _Refuse(mover, "is not a blend shape mover");
     }
-    std::vector<UsdPrim> math;
+    // One walk: what combines into each shape's weight.
+    const SdfPathVector inputs = _Targets(prim, _tBlendInputs);
+    std::map<SdfPath, SdfPathVector> combined;
+    for (const SdfPath &path : inputs) {
+        combined[path];
+    }
     for (const UsdPrim &p : UsdPrimRange(_RigOf(prim))) {
-        if (p.GetTypeName() == _tFloatMath) {
-            math.push_back(p);
+        if (p.GetTypeName() != _tFloatMath) {
+            continue;
+        }
+        const SdfPathVector moves = _Targets(p, _tMoves);
+        if (moves.size() != 1 || moves[0].GetNameToken() != _tWeight) {
+            continue;
+        }
+        const auto shape = combined.find(moves[0].GetPrimPath());
+        if (shape == combined.end()) {
+            continue;
+        }
+        const SdfPath other = _ShapeOperand(p);
+        if (!other.IsEmpty()) {
+            shape->second.push_back(other);
         }
     }
     std::vector<RigExecShapeInfo> shapes;
-    for (const SdfPath &path : _Targets(prim, _tBlendInputs)) {
+    for (const SdfPath &path : inputs) {
         const UsdPrim shape = stage->GetPrimAtPath(path);
         if (!shape) {
             continue;
@@ -965,13 +990,7 @@ RigExecListShapes(const UsdStagePtr &stage, const SdfPath &mover)
         if (!sources.empty()) {
             info.weightSource = sources[0];
         }
-        for (const UsdPrim &p : math) {
-            const SdfPath other =
-                _CombinedShape(p, path.AppendProperty(_tWeight));
-            if (!other.IsEmpty()) {
-                info.combinedShapes.push_back(other);
-            }
-        }
+        info.combinedShapes = combined[path];
         info.samples = _Samples(shape);
         shapes.push_back(std::move(info));
     }
