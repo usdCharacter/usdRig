@@ -1377,6 +1377,30 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
             revision.partitionIndices = VtIntArray();
         }
         if (revision.blendChunked) {
+            // A dense sample whose points were captured: an edit replaces
+            // them (bakedRepins.h) or rebuilds.
+            std::vector<int> leaves;
+            for (const auto &channel : revision.blendChannels) {
+                for (const auto &sample : channel.samples) {
+                    leaves.push_back(sample.pointsLeaf);
+                }
+            }
+            for (const auto &channel : revision.opBlendSamples) {
+                for (const auto &sample : channel) {
+                    const int leaf = leaves[size_t(sample.flat)];
+                    if (sample.layout || sample.sparse >= 0 ||
+                        sample.target >= 0 || leaf < 0) {
+                        continue;
+                    }
+                    const SdfPath &path =
+                        revision.leaves.decl.keys[size_t(leaf)].path;
+                    if (path.IsPropertyPath()) {
+                        B.rebuild.insert(path);
+                        B.named.insert(path);
+                        B.prims.insert(path.GetPrimPath());
+                    }
+                }
+            }
             for (size_t c = 0; c < revision.blendChannelGroups.size(); ++c)
                 for (const uint32_t g : revision.blendChannelGroups[c])
                     revision.chunks[g].key.push_back(int(c));

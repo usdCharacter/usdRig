@@ -383,6 +383,10 @@ DecideBlend(const Baked &B, const Pinned &owner, RigExecBakedRepin *repin)
     const auto &sample = revision.blendChannels[size_t(owner.channel)]
                              .samples[size_t(owner.sample)];
     const size_t points = B.chains[size_t(owner.chain)].groupPointCount;
+    if (sample.blendShape.IsEmpty())
+        return ReadFixed(B, LeafPath(revision, sample.pointsLeaf),
+                         &repin->points) &&
+               repin->points.size() == points;
     VtVec3fArray offsets;
     VtIntArray indices;
     if (!ReadFixed(B, LeafPath(revision, sample.offsetsLeaf), &offsets))
@@ -591,6 +595,22 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
     auto payload = std::make_shared<rigExecOps::BlendShapePayload>(
         held != replaced->blends.end() ? *held->second
                                        : RigExecBakedBlendPayload(revision));
+    auto &sample =
+        revision.blendChannels[c].samples[size_t(repin.owner.sample)];
+    if (!repin.layout) {
+        // A dense sample moves every point, before and after.
+        VtVec3fArray &standing = revision.opBlendSamples[c][size_t(s)].points;
+        FilePart(repin.owner, 0, standing, 0, repin.points, 0, replaced);
+        std::memcpy(payload->channels[c].samples[size_t(s)].points.data(),
+                    repin.points.cdata(),
+                    repin.points.size() * sizeof(GfVec3f));
+        replaced->blends[node] = std::move(payload);
+        replaced->nodes.insert(node);
+        standing = repin.points;
+        MarkPath(B, LeafPath(revision, sample.pointsLeaf));
+        SeedChain(B, B->opProgram->layout.chainOf[node]);
+        return true;
+    }
     payload->channels[c].samples[size_t(s)].layout =
         RigExecBakedOpBlendLayout(*repin.layout);
     replaced->blends[node] = std::move(payload);
@@ -602,8 +622,6 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
     FilePart(repin.owner, 1, standing.indices, 0, repin.layout->indices, 0,
              replaced);
     revision.opBlendSamples[c][size_t(s)].layout = repin.layout;
-    auto &sample =
-        revision.blendChannels[c].samples[size_t(repin.owner.sample)];
     sample.layout = repin.layout;
     MarkPath(B, LeafPath(revision, sample.offsetsLeaf));
     MarkPath(B, LeafPath(revision, sample.indicesLeaf));
@@ -798,12 +816,16 @@ RigExecBakedIndexPinnedValues(Baked *program)
                 for (size_t s = 0; s < revision.blendChannels[h].samples.size();
                      ++s) {
                     const int at = OpSampleOf(revision, int(h), int(s));
-                    if (at < 0 ||
-                        !revision.opBlendSamples[h][size_t(at)].layout)
+                    if (at < 0)
                         continue;
+                    const auto &op = revision.opBlendSamples[h][size_t(at)];
                     owner.channel = int(h);
                     owner.sample = int(s);
                     const auto &sample = revision.blendChannels[h].samples[s];
+                    if (op.sparse < 0 && op.target < 0 && !op.layout)
+                        add(owner, revision, sample.pointsLeaf);
+                    if (!op.layout)
+                        continue;
                     add(owner, revision, sample.offsetsLeaf);
                     add(owner, revision, sample.indicesLeaf);
                 }

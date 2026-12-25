@@ -38,6 +38,7 @@ static int failures = 0;
 namespace {
 
 const SdfPath kSkin("/Char/Rig/Movers/Body/Skin");
+const SdfPath kTarget("/Char/Targets/T");
 const std::vector<double> kFrames = {1, 2, 3, 4};
 
 /// What has been cached when the edit comes.
@@ -76,6 +77,19 @@ MakeRig()
         deltas.offsets.push_back(GfVec3f(0, 0.2f, 0));
     }
     RigExecReplaceShapeDeltas(rig.stage, rig.sample, deltas);
+    // A dense shape, its target points the mesh's own until edited.
+    const SdfPath dense = RigExecCreateShape(rig.stage, mover, "Dense");
+    rig.At(dense, "inputs:weight").Set(0.5f);
+    VtVec3fArray points;
+    CHECK(rig.At(kShapeMesh, "points").Get(&points));
+    rig.stage->DefinePrim(kTarget, TfToken("Points"))
+        .GetAttribute(TfToken("points"))
+        .Set(points);
+    const UsdPrim target =
+        rig.stage->GetPrimAtPath(dense.AppendChild(TfToken("Full")));
+    target.GetRelationship(TfToken("rigExec:blendShape")).SetTargets({});
+    target.GetRelationship(TfToken("rigExec:targetPoints"))
+        .SetTargets({kTarget.AppendProperty(TfToken("points"))});
     rig.mask = RigExecRigBuilder::Create(rig.stage, kShapeRig)
                    .AddStaticWeight("Mask", kShapeMeshPoints,
                                     std::vector<float>(1025 * 4, 1.0f))
@@ -197,6 +211,15 @@ Edits(const Rig &rig)
              }
              RigExecAddShapeDeltas(r.stage, r.sample, dab);
          }},
+        {"target points",
+         kTarget,
+         {"points"},
+         [](const Rig &r) {
+             VtVec3fArray points = Read<VtVec3fArray>(r.At(kTarget, "points"));
+             for (int i = 700; i < 1100; ++i)
+                 points[size_t(i)][1] += 1.0f;
+             r.At(kTarget, "points").Set(points);
+         }},
     };
 }
 
@@ -304,7 +327,7 @@ main()
         return 2;
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    for (size_t edit = 0; edit < 5; ++edit)
+    for (size_t edit = 0; edit < 6; ++edit)
         for (const Frames cached :
              {Frames::Visited, Frames::Warmed, Frames::Warming})
             TestCachedFrames(edit, cached);
