@@ -1,6 +1,7 @@
 // Lifecycle, compiled program ownership, and generation dispatch.
 
 #include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/internal/parallel.h"
@@ -51,7 +52,8 @@ _RetireBakedProgram(std::unique_ptr<RigExecBakedProgram> retiring)
 RigExecRigEvaluator::RigExecRigEvaluator(const UsdStageRefPtr &stage,
                                          const SdfPath &rigPath)
     : _stage(stage), _rigPath(rigPath),
-      _restInputNames(evaluatorDetail::_MakeRestInputNames())
+      _restInputNames(evaluatorDetail::_MakeRestInputNames()),
+      _compileMemo(std::make_unique<RigExecCompileMemo>())
 {
     if (gObserverFactory)
         gObserverFactory(*this);
@@ -328,6 +330,9 @@ RigExecRigEvaluator::_RebuildBakedProgram(
     const uint64_t buildSerial = _stageEditSerial;
     // Preserve concrete compile-admission reasons for an invalid generation.
     std::vector<std::string> reasons;
+    if (outgoing) {
+        outgoing->ReleaseSceneDescriptors();
+    }
     _bakedProgram = RigExecBakedProgram::_BuildWithSceneCapture(
         this, &reasons, scene, sceneStage, sceneSerial);
     if (_bakedProgram) {

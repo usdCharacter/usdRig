@@ -286,6 +286,13 @@ RigExecUsdSceneAccess::ValueBlocked(const UsdAttributeQuery &query,
     return fact.hasAuthoredValue && attribute &&
            attribute.GetResolveInfo(time).ValueIsBlocked();
 }
+bool
+RigExecUsdSceneAccess::HasValueClips(const SdfPath &path) const
+{
+    const UsdPrim prim = _stage ? _stage->GetPrimAtPath(path) : UsdPrim();
+    return prim && (prim.HasAuthoredMetadata(UsdTokens->clips) ||
+                    prim.HasAuthoredMetadata(UsdTokens->clipSets));
+}
 double
 RigExecUsdSceneAccess::TimeCodesPerSecond() const
 {

@@ -3,6 +3,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/rigEvaluatorCompileAttempt.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/internal/moverGraph.h"
@@ -104,12 +105,11 @@ RigExecRigEvaluator::_CompileSpaceSwitches(_CompileAttempt &attempt)
             if (!defaultCapture || !compileSceneReusable ||
                 compileSceneStage != UsdStageWeakPtr(_stage) ||
                 compileSceneSerial != GetStageEditSerial()) {
-                compileScene = std::make_shared<RigExecSceneDescriptors>();
                 const uint64_t before = GetStageEditSerial();
                 std::string error;
-                if (!RigExecDispatchCaptureSceneDescriptors(
-                        _stage, _rigPath, {UsdTimeCode::Default()},
-                        compileScene.get(), &error))
+                compileScene = _compileMemo->Scene(
+                    _stage, _rigPath, {UsdTimeCode::Default()}, &error);
+                if (!compileScene)
                     return attempt.Fail(error);
                 // A notice during capture makes the snapshot ineligible for
                 // later reuse; the switch translation still runs here.

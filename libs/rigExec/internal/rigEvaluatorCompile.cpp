@@ -364,6 +364,9 @@ void
 RigExecRigEvaluator::_CompileRetireProgram(_CompileAttempt &attempt)
 {
     attempt.retiringBakedProgram = std::move(_bakedProgram);
+    if (attempt.retiringBakedProgram) {
+        attempt.retiringBakedProgram->ReleaseSceneDescriptors();
+    }
     _programState.Transition(_ProgramState::Edge::CompileBegan);
 
     // The committed footprint answers for the committed digest, and this
@@ -492,21 +495,18 @@ RigExecRigEvaluator::_CompileDiscoverProviders(_CompileAttempt &attempt)
     {
         RIGEXEC_PROFILE_SCOPE_CAT(
             _profiler, "Compile.Providers.PoseInterpolators", "compile");
-        compileScene = std::make_shared<RigExecSceneDescriptors>();
         const uint64_t before = GetStageEditSerial();
         std::string interpolatorError;
         SdfPath interpolatorOperation;
         if (!_CompilePoseInterpolators(
                 newJointPaths, newControlPaths, &newPoseInterpolators, errors,
-                &interpolatorError, &interpolatorOperation, compileScene.get(),
+                &interpolatorError, &interpolatorOperation, &compileScene,
                 &_profiler)) {
             return attempt.Fail(interpolatorError, {interpolatorOperation});
         }
         // No interpolators means no capture. Translation reads use the fresh
         // Default snapshot.
-        if (compileScene->rigRoot.IsEmpty()) {
-            compileScene.reset();
-        } else {
+        if (compileScene) {
             compileSceneSerial = before;
             compileSceneReusable = before == GetStageEditSerial();
         }

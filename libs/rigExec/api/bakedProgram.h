@@ -532,6 +532,10 @@ public:
     /// dropped -- and the stage torn down -- on a worker behind the host's
     /// back.
     void ReleaseStageReferences();
+    /// Drops this program's hold on the scene captured for its Build, so the
+    /// next compile may bring that capture up to date in place. The program
+    /// runs no more: only its replacement still reads it.
+    void ReleaseSceneDescriptors();
 
     /// The same compiled rig as the sealed read-only view
     /// (compiledProgram.h): counts, records by index, the operation graph,

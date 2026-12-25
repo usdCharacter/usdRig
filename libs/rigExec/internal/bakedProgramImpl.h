@@ -101,6 +101,7 @@ struct BlendShapePayload;
 
 namespace rigExec {
 
+class RigExecCompileMemo;
 class RigExecRigEvaluator;
 struct RigExecRigPose;
 struct RigExecHeadLeafConstants;
@@ -2572,7 +2573,8 @@ GfMatrix4d RigExecBakedProviderParentRaw(const RigExecBakedProgramImpl &,
 bool RigExecBakedBuildSpaces(
     RigExecBakedProgramImpl *program, UsdTimeCode capture, std::string *error,
     const std::shared_ptr<const RigExecSceneDescriptors> &scene,
-    const UsdStageWeakPtr &sceneStage, uint64_t sceneSerial);
+    const UsdStageWeakPtr &sceneStage, uint64_t sceneSerial,
+    RigExecCompileMemo *memo);
 bool RigExecBakedBindOwnPropertySpaces(RigExecBakedProgramImpl *program,
                                        std::string *error);
 /// Build, once every non-provider step and cross-domain read is declared and
@@ -4348,6 +4350,10 @@ struct RigExecBakedProgramAccess {
 };
 
 /// Test-only access to evaluator state a baked run must not touch.
+/// One line per table of what Build made (RIGEXEC_BAKED_PROGRAM_DIGEST):
+/// equal lines, equal tables.
+std::string RigExecBakedProgramDigest(const RigExecBakedProgramImpl &B);
+
 struct RigExecBakedProgramTesting {
     /// Enables live per-operation exec witnesses. Build and Evaluate are
     /// owning-thread operations; native bodies only copy their bound values.

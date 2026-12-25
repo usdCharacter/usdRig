@@ -120,6 +120,13 @@ shapes.one_edit(stage, both)
 An edit target inside a reference or payload is written directly, one change
 for each prim and value.
 
+The compile that follows reads again only the prims the change reached, and
+keeps the provider program unless one of the prims it was built from gained,
+lost or rewired something. The rest of the program is built anew. To check that
+what was kept equals what would have been made, set
+`RIGEXEC_VERIFY_COMPILE_REUSE=1`: every compile then makes both, warns where
+they differ and uses the new one.
+
 ## In usdview
 
 **RigExec > Animation Editors > Shape Editor**, tab **Shapes**, does the above

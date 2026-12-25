@@ -3,6 +3,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/assetTransform.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExecScene/poseSceneTranslation.h"
 #include "rigExecScene/startFrameDerivation.h"
 #include "rigExec/api/sceneDispatch.h"
@@ -243,7 +244,8 @@ RigExecRigEvaluator::_CompilePoseInterpolators(
     const std::vector<SdfPath> &joints, const std::vector<SdfPath> &controls,
     std::vector<_PoseInterpolator> *out, std::vector<std::string> *notes,
     std::string *error, SdfPath *operation,
-    RigExecSceneDescriptors *capturedScene, RigExecProfiler *profile) const
+    std::shared_ptr<const RigExecSceneDescriptors> *capturedScene,
+    RigExecProfiler *profile) const
 {
     RigExecProfilePhases phases(profile, "compile");
     phases.Next("Compile.PoseInterpolators.Discovery");
@@ -257,12 +259,11 @@ RigExecRigEvaluator::_CompilePoseInterpolators(
     if (paths.empty())
         return true;
     phases.Next("Compile.PoseInterpolators.SceneCapture");
-    RigExecSceneDescriptors localScene;
-    RigExecSceneDescriptors &scene =
-        capturedScene ? *capturedScene : localScene;
-    if (!RigExecDispatchCaptureSceneDescriptors(
-            _stage, _rigPath, {UsdTimeCode::Default()}, &scene, error))
+    *capturedScene =
+        _compileMemo->Scene(_stage, _rigPath, {UsdTimeCode::Default()}, error);
+    if (!*capturedScene)
         return false;
+    const RigExecSceneDescriptors &scene = **capturedScene;
     phases.Next("Compile.PoseInterpolators.Translation");
     std::set<SdfPath> providers(joints.begin(), joints.end());
     providers.insert(controls.begin(), controls.end());

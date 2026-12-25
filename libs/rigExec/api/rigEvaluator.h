@@ -42,6 +42,7 @@
 
 namespace rigExec {
 
+class RigExecCompileMemo;
 struct RigExecSceneDescriptors;
 struct RigExecScenePoseInterpolatorDescriptor;
 struct RigExecSceneSpaceSwitchDescriptor;
@@ -1342,14 +1343,13 @@ private:
 
     /// Discovers, validates and SOLVES the rig's pose interpolators into
     /// \p out. Validation pass of Compile; mutates no evaluator state.
-    bool
-    _CompilePoseInterpolators(const std::vector<SdfPath> &joints,
-                              const std::vector<SdfPath> &controls,
-                              std::vector<_PoseInterpolator> *out,
-                              std::vector<std::string> *notes,
-                              std::string *error, SdfPath *operation,
-                              RigExecSceneDescriptors *capturedScene = nullptr,
-                              RigExecProfiler *profile = nullptr) const;
+    bool _CompilePoseInterpolators(
+        const std::vector<SdfPath> &joints,
+        const std::vector<SdfPath> &controls,
+        std::vector<_PoseInterpolator> *out, std::vector<std::string> *notes,
+        std::string *error, SdfPath *operation,
+        std::shared_ptr<const RigExecSceneDescriptors> *capturedScene,
+        RigExecProfiler *profile = nullptr) const;
 
     /// Compiled mover-graph input bindings.
     ///
@@ -1694,6 +1694,8 @@ private:
     /// generation has settled whether the compiled rig itself moved. A notice that
     /// misses the index leaves the program standing.
     std::unique_ptr<RigExecBakedProgram> _bakedProgram;
+    /// What the last compile read that the next may keep. Never null.
+    std::unique_ptr<RigExecCompileMemo> _compileMemo;
     /// The windowed operations' history lane and its tick memo
     /// (rigEvaluatorWindows.cpp). Owning-thread state behind a const
     /// accessor: a cache whose every entry is a pure function of the stage

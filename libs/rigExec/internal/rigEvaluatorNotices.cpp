@@ -2,6 +2,7 @@
 
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
@@ -744,6 +745,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
 {
     _AssertOwnerThread();
     RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Notice.Evaluator", "notice");
+    _compileMemo->NoteEdits(notice);
     _NoticeVerdict verdict = _ClassifyNotice(notice);
     _rigState.lastNoticeDisposition = verdict.disposition;
     _rigState.lastNoticePatchedPaths = std::move(verdict.patchedPaths);

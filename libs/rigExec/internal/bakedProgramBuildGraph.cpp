@@ -177,8 +177,10 @@ struct _DigestTable {
     }
 };
 
-void
-_PrintProgramDigest(const RigExecBakedProgramImpl &B)
+} // namespace
+
+std::string
+RigExecBakedProgramDigest(const RigExecBakedProgramImpl &B)
 {
     std::vector<std::pair<const char *, _DigestTable>> tables;
     const auto table = [&tables](const char *name) -> _DigestTable & {
@@ -545,10 +547,8 @@ _PrintProgramDigest(const RigExecBakedProgramImpl &B)
     }
     out += TfStringPrintf("RIGEXEC_BAKED_PROGRAM_DIGEST %-22s        %016llx\n",
                           "total", static_cast<unsigned long long>(total.hash));
-    std::fwrite(out.data(), 1, out.size(), stderr);
+    return out;
 }
-
-} // namespace
 
 bool
 RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
@@ -1058,7 +1058,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         std::fwrite(report.data(), 1, report.size(), stderr);
     }
     if (_ProgramDigestRequested()) {
-        _PrintProgramDigest(B);
+        const std::string digest = RigExecBakedProgramDigest(B);
+        std::fwrite(digest.data(), 1, digest.size(), stderr);
     }
     B.compiledProviderProgram = std::make_shared<const RigExecProviderProgram>(
         std::move(B.providerProgram));

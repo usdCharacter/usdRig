@@ -6,6 +6,7 @@
 add_library(rigExecCompile OBJECT
     libs/rigExec/internal/types.cpp
     libs/rigExec/internal/sceneDispatch.cpp
+    libs/rigExec/internal/compileMemo.cpp
     libs/rigExec/internal/bakedOpGraph.cpp
     libs/rigExec/internal/bakedOpValues.cpp
     libs/rigExec/internal/crossDomainInputs.cpp
@@ -39,6 +40,7 @@ add_library(rigExecCompile OBJECT
     libs/rigExecScene/propertyProgram.cpp
     libs/rigExecScene/providerContextBinding.cpp
     libs/rigExecScene/providerProgram.cpp
+    libs/rigExecScene/sceneCompare.cpp
     libs/rigExecScene/sceneCompileInputs.cpp
     libs/rigExecScene/weightProgram.cpp)
 target_compile_features(rigExecCompile PRIVATE cxx_std_17)

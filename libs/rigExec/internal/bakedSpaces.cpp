@@ -1,6 +1,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedSlotDomains.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
 #include "rigExec/internal/crossDomainInputs.h"
@@ -762,7 +763,8 @@ bool
 RigExecBakedBuildSpaces(
     RigExecBakedProgramImpl *program, UsdTimeCode capture, std::string *error,
     const std::shared_ptr<const RigExecSceneDescriptors> &captured,
-    const UsdStageWeakPtr &capturedStage, uint64_t capturedSerial)
+    const UsdStageWeakPtr &capturedStage, uint64_t capturedSerial,
+    RigExecCompileMemo *memo)
 {
     auto &B = *program;
     std::set<SdfPath> selected;
@@ -788,8 +790,7 @@ RigExecBakedBuildSpaces(
         sceneOwner = own;
     }
     const RigExecSceneDescriptors &scene = *sceneOwner;
-    if (!RigExecBuildProviderProgram(scene, &B.providerProgram, error,
-                                     &selected))
+    if (!memo->ProviderProgram(sceneOwner, selected, &B.providerProgram, error))
         return false;
     B.sceneDescriptors = std::move(sceneOwner);
     B.providerActive.assign(B.paths.size(), 0);

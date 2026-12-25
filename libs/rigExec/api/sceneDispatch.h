@@ -58,6 +58,10 @@ struct RigExecSceneHooks {
                             RigExecRigDescBuilder &, RigExecExternalOpPlan *,
                             std::string *) = nullptr;
     void (*discoverOpPlugins)() = nullptr;
+    bool (*recapture)(const UsdStageRefPtr &, const SdfPath &,
+                      const std::vector<UsdTimeCode> &,
+                      const RigExecSceneEdits &, RigExecSceneDescriptors *,
+                      RigExecSceneRecapture *, std::string *) = nullptr;
 };
 
 // The table and its functions must remain alive for the process lifetime.
@@ -67,6 +71,13 @@ bool RigExecSceneAvailable(std::string *error = nullptr);
 bool RigExecDispatchCaptureSceneDescriptors(
     const UsdStageRefPtr &stage, const SdfPath &rigRoot,
     const std::vector<UsdTimeCode> &identities, RigExecSceneDescriptors *result,
+    std::string *error);
+
+/// RigExecRecaptureSceneDescriptors on \p stage.
+bool RigExecDispatchRecaptureSceneDescriptors(
+    const UsdStageRefPtr &stage, const SdfPath &rigRoot,
+    const std::vector<UsdTimeCode> &identities, const RigExecSceneEdits &edits,
+    RigExecSceneDescriptors *scene, RigExecSceneRecapture *done,
     std::string *error);
 
 bool RigExecDispatchTranslateScenePoseInterpolator(

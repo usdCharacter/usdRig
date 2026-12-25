@@ -7,6 +7,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedProgramShared.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/bakedBuildAttempt.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/api/sceneDispatch.h"
@@ -239,8 +240,8 @@ RigExecBakedProgram::Build(RigExecRigEvaluator *evaluator,
 std::unique_ptr<RigExecBakedProgram>
 RigExecBakedProgram::_BuildWithSceneCapture(
     RigExecRigEvaluator *evaluator, std::vector<std::string> *reasons,
-    const std::shared_ptr<const RigExecSceneDescriptors> &scene,
-    const UsdStageWeakPtr &sceneStage, uint64_t sceneSerial)
+    const std::shared_ptr<const RigExecSceneDescriptors> &compiledScene,
+    const UsdStageWeakPtr &compiledSceneStage, uint64_t compiledSceneSerial)
 {
     // Every candidate remains unpublished. Normalize only actual canonical
     // SCC writer owners, then rebuild all frame bindings and version tables
@@ -248,6 +249,17 @@ RigExecBakedProgram::_BuildWithSceneCapture(
     if (!evaluator)
         return nullptr;
     const uint64_t sourceSerial = evaluator->_stageEditSerial;
+    std::shared_ptr<const RigExecSceneDescriptors> scene = compiledScene;
+    UsdStageWeakPtr sceneStage = compiledSceneStage;
+    uint64_t sceneSerial = compiledSceneSerial;
+    if (!scene) {
+        // Null when it cannot be captured: the build then says why.
+        scene = evaluator->_compileMemo->Scene(
+            evaluator->_stage, evaluator->_rigPath, {UsdTimeCode::Default()},
+            nullptr);
+        sceneStage = evaluator->_stage;
+        sceneSerial = sourceSerial;
+    }
     std::set<SdfPath> excludedPoseWriters, excludedSolverBodies;
     RigExecOpExclusionProof exclusionProof;
     std::map<SdfPath, std::string> cycleSkipReasons;
@@ -1127,7 +1139,7 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     {
         std::string error;
         if (!RigExecBakedBuildSpaces(&B, capture, &error, scene, sceneStage,
-                                     sceneSerial)) {
+                                     sceneSerial, E._compileMemo.get())) {
             ctx.Refuse("provider expressions could not translate: " + error,
                        E._rigPath);
             return false;

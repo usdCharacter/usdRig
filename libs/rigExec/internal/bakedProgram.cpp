@@ -137,6 +137,12 @@ RigExecBakedProgram::ReleaseStageReferences()
     _impl->stage.Reset();
 }
 
+void
+RigExecBakedProgram::ReleaseSceneDescriptors()
+{
+    _impl->sceneDescriptors.reset();
+}
+
 namespace {
 
 bool

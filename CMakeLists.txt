@@ -2990,6 +2990,13 @@ target_compile_definitions(testRigExecOneEdit PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecOneEdit COMMAND testRigExecOneEdit)
 
+add_executable(testRigExecCompileReuse tests/testRigExecCompileReuse.cpp)
+target_link_libraries(testRigExecCompileReuse PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecCompileReuse PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecCompileReuse COMMAND testRigExecCompileReuse)
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE

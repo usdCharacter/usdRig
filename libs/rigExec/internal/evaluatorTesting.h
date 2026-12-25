@@ -4,6 +4,7 @@
 // Evaluator state that only tests read. Not part of the facade.
 
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/compileMemo.h"
 
 #include <cstddef>
 
@@ -14,6 +15,11 @@ struct RigExecEvaluatorTesting {
     static size_t HistoryTickCount(const RigExecRigEvaluator &e)
     {
         return e.GetHistoryTickCountForTesting();
+    }
+    /// What the compiles so far kept (compileMemo.h).
+    static const RigExecCompileMemo &CompileMemo(const RigExecRigEvaluator &e)
+    {
+        return *e._compileMemo;
     }
 };
 
