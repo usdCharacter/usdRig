@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -838,20 +839,30 @@ _CombinedShape(const UsdPrim &mover, const SdfPath &weight)
                                                    : SdfPath();
 }
 
-struct _Combination {
-    UsdPrim mover;
-    SdfPath shape;
-};
-
-std::vector<_Combination>
+/// The movers that combine other shapes into \p shape's weight, and the ones
+/// beside them that keep a product from going below 0.
+std::vector<UsdPrim>
 _CombinationOf(const UsdPrim &rig, const SdfPath &shape)
 {
-    std::vector<_Combination> movers;
+    std::vector<UsdPrim> movers;
+    std::set<UsdPrim> scopes;
     const SdfPath weight = shape.AppendProperty(_tWeight);
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
-        const SdfPath source = _CombinedShape(prim, weight);
-        if (!source.IsEmpty()) {
-            movers.push_back({prim, source});
+        if (!_CombinedShape(prim, weight).IsEmpty()) {
+            movers.push_back(prim);
+            scopes.insert(prim.GetParent());
+        }
+    }
+    for (const UsdPrim &scope : scopes) {
+        for (const UsdPrim &prim : scope.GetChildren()) {
+            TfToken operation;
+            if (prim.GetTypeName() == _tFloatMath &&
+                _Targets(prim, _tMoves) == SdfPathVector{weight} &&
+                prim.GetAttribute(_tOperation).Get(&operation) &&
+                operation == _tClamp &&
+                _Connections(prim.GetAttribute(_tMax)).empty()) {
+                movers.push_back(prim);
+            }
         }
     }
     return movers;
@@ -862,13 +873,13 @@ void
 _RemoveCombination(const UsdStageRefPtr &stage, const UsdPrim &rig,
                    const SdfPath &shape)
 {
-    const std::vector<_Combination> movers = _CombinationOf(rig, shape);
+    const std::vector<UsdPrim> movers = _CombinationOf(rig, shape);
     if (movers.empty()) {
         return;
     }
-    for (const _Combination &entry : movers) {
-        const SdfPath chain = entry.mover.GetPath().GetParentPath();
-        _RemovePrim(stage, entry.mover);
+    for (const UsdPrim &mover : movers) {
+        const SdfPath chain = mover.GetPath().GetParentPath();
+        _RemovePrim(stage, mover);
         const UsdPrim scope = stage->GetPrimAtPath(chain);
         if (scope && scope.GetTypeName() == "Scope" &&
             scope.GetParent() != rig && scope.GetAllChildren().empty() &&
@@ -878,6 +889,7 @@ _RemoveCombination(const UsdStageRefPtr &stage, const UsdPrim &rig,
     }
     // The movers revised it from 1.
     RigExecBlendInputHandle(stage, shape).SetWeight(0.0f);
+    _RequireValue(stage->GetPrimAtPath(shape), _tWeight, 0.0f);
 }
 
 /// Whether \p property takes its value from \p weight, through connections
@@ -1169,16 +1181,15 @@ void
 RigExecRemoveShape(const UsdStagePtr &stagePtr, const SdfPath &shape)
 {
     const _Owner owner = _OwnerOfShape(stagePtr, shape);
-    const std::vector<_Combination> combination =
-        _CombinationOf(owner.rig, shape);
+    const std::vector<UsdPrim> combination = _CombinationOf(owner.rig, shape);
     for (const _Referrer &referrer : _ReferrersOf(owner.stage, shape)) {
         const SdfPath prim = referrer.property.GetPrimPath();
         const bool own = referrer.inside ||
                          (prim == owner.mover.GetPath() &&
                           referrer.property.GetName() == _tBlendInputs) ||
                          std::any_of(combination.begin(), combination.end(),
-                                     [&](const _Combination &entry) {
-                                         return entry.mover.GetPath() == prim;
+                                     [&](const UsdPrim &mover) {
+                                         return mover.GetPath() == prim;
                                      });
         if (!own) {
             _Refuse(shape,
@@ -1439,7 +1450,8 @@ RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
             } else if (opposite == int(i)) {
                 if (source[i]) {
                     offset = dense[i];
-                    offset[axis] = 0.0f;
+                    offset[axis] =
+                        owner.sample == from.sample ? 0.0f : -offset[axis];
                 }
             } else if (opposite >= 0 && source[size_t(opposite)]) {
                 offset = dense[size_t(opposite)];
@@ -1590,7 +1602,8 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
     if (attribute && !_Connections(attribute).empty()) {
         _Refuse(weight, "is connected; clear what drives it first");
     }
-    if (attribute && attribute.ValueMightBeTimeVarying()) {
+    if (attribute && (attribute.ValueMightBeTimeVarying() ||
+                      attribute.GetNumTimeSamples() > 0)) {
         _Refuse(weight, "is animated; clear its keys first");
     }
     RigExecBlendInputHandle(stage, shape).SetWeight(1.0f);
@@ -1604,6 +1617,15 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
         weight);
     const bool product = mode == RigExecShapeCombine::Product;
     for (const SdfPath &other : shapes) {
+        if (product) {
+            // Runs after the multiply added below it: a weight can overshoot
+            // below 0, and two such would make a positive product.
+            chain
+                .AddFloatMathMover(_UniqueName(stage, chain.GetScopePath(),
+                                               other.GetName() + "Floor"),
+                                   _tClamp, 0.0f)
+                .SetBounds(0.0f, std::numeric_limits<float>::max());
+        }
         RigExecFloatMathMoverHandle mover = chain.AddFloatMathMover(
             _UniqueName(stage, chain.GetScopePath(), other.GetName()),
             product ? _tMultiply : _tClamp, 1.0f);

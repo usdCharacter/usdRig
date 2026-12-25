@@ -329,6 +329,15 @@ TestMirrorAndCopy()
     CHECK(got.offsets[0] == GfVec3f(1, 2, 3) &&
           got.offsets[2] == GfVec3f(-1, 2, 3));
 
+    // A center line point goes to the partner reflected, not flattened.
+    RigExecReplaceShapeDeltas(stage, a, {{16}, {GfVec3f(4, 5, 6)}}, true);
+    RigExecMirrorShapeDeltas(stage, a, map, 0, RigExecShapeMirror::Mirror, left,
+                             b);
+    got = RigExecReadShapeDeltas(stage, b);
+    CHECK(got.offsets[size_t(
+              std::find(got.indices.begin(), got.indices.end(), 16) -
+              got.indices.begin())] == GfVec3f(-4, 5, 6));
+
     std::vector<int> wrong = map;
     wrong[0] = 5;
     CheckRefused(stage, "both ways", [&] {
@@ -561,6 +570,50 @@ TestCombinations()
                          RigExecShapeCombine::Minimum);
     CHECK((RigExecListShapes(stage, mover)[3].combinedShapes.size() == 2));
     sweep([](float a, float b) { return std::min(a, b); });
+
+    // Weights that overshoot below 0 are off, not a positive product.
+    RigExecDriveShape(stage, shapes[0], SdfPath());
+    RigExecDriveShape(stage, shapes[1], SdfPath());
+    for (const auto mode :
+         {RigExecShapeCombine::Product, RigExecShapeCombine::Minimum}) {
+        RigExecCombineShapes(stage, shapes[3], {shapes[0], shapes[1]}, mode);
+        for (float a : {-0.5f, 0.75f}) {
+            for (float b : {-0.25f, 0.5f}) {
+                SetWeight(stage, shapes[0], a);
+                SetWeight(stage, shapes[1], b);
+                const float x = std::max(a, 0.0f), y = std::max(b, 0.0f);
+                CHECK(std::abs(WeightOf(stage, 4) -
+                               (mode == RigExecShapeCombine::Product
+                                    ? x * y
+                                    : std::min(x, y))) < 1e-6f);
+            }
+        }
+    }
+    CHECK((RigExecListShapes(stage, mover)[3].combinedShapes.size() == 2));
+    // Freeing it turns it off, which a stronger layer can hide.
+    {
+        const UsdAttribute weight = stage->GetAttributeAtPath(
+            shapes[3].AppendProperty(TfToken("inputs:weight")));
+        {
+            const UsdEditContext session(stage, stage->GetSessionLayer());
+            weight.Set(0.5f);
+        }
+        CheckRefused(stage, "a stronger layer",
+                     [&] { RigExecDriveShape(stage, shapes[3], SdfPath()); });
+        const UsdEditContext session(stage, stage->GetSessionLayer());
+        weight.Clear();
+    }
+    // One key animates the weight for good.
+    const SdfPath held = RigExecCreateShape(stage, mover, "Keyed");
+    stage->GetAttributeAtPath(held.AppendProperty(TfToken("inputs:weight")))
+        .Set(0.5f, UsdTimeCode(1.0));
+    CheckRefused(stage, "is animated", [&] {
+        RigExecCombineShapes(stage, held, {shapes[0], shapes[1]},
+                             RigExecShapeCombine::Product);
+    });
+    RigExecRemoveShape(stage, held);
+    SetWeight(stage, shapes[0], 1.0f);
+    SetWeight(stage, shapes[1], 0.9f);
 
     // A combination of a combination.
     RigExecCombineShapes(stage, shapes[4], {shapes[3], shapes[2]},

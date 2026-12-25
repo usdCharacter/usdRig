@@ -145,9 +145,11 @@ enum class RigExecShapeMirror {
 /// Reflects offsets across the plane normal to \p axis (0, 1 or 2).
 /// \p pointMap holds each point's opposite: itself on the center line, -1 for
 /// none, and paired both ways. \p sources is the side Mirror copies from.
-/// A center line point loses its offset along the axis when mirrored.
+/// A center line point loses its offset along the axis when a shape is
+/// mirrored onto itself, whose two sides meet there.
 /// The result goes to \p to, another sample such as the other side's shape,
-/// when it is not empty; \p sample then stays as it is. \p unmatched gets the
+/// when it is not empty; \p sample then stays as it is, and a center line
+/// point keeps its offset, reflected. \p unmatched gets the
 /// points whose offset has nowhere to go for want of an opposite.
 size_t RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
                                 const std::vector<int> &pointMap, int axis,
