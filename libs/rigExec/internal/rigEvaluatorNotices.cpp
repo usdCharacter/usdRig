@@ -827,13 +827,17 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             // inputs the edit reached are marked, and the next run re-runs
             // the cone of the steps that read them instead of everything.
             // Whatever else the notice named is compared by value where it
-            // is read, or read by nothing. A refusal (impossible after the
-            // classification, but fail-closed) falls back to the stamp.
-            // A mixed notice (patchable avars beside routed values) is
-            // applied as the classification decided it.
+            // is read, or read by nothing. A mixed notice (patchable avars
+            // beside routed values) is applied as the classification decided
+            // it. A refusal (impossible after the classification, but
+            // fail-closed) may leave part of the edit written, which no run
+            // of this program can put right: it is rebuilt.
             if (!_bakedProgram->ApplyMixedValueEdits(notice) &&
                 !_bakedProgram->ApplyValueEdits(notice)) {
+                _programState.Transition(_ProgramState::Edge::NoticeStaled);
                 _bakedProgram->BumpProgramStamp();
+                verdict.disposition = RigExecNoticeDisposition::Stale;
+                _rigState.lastNoticeDisposition = verdict.disposition;
             }
         } else if (verdict.disposition == RigExecNoticeDisposition::Stale) {
             // The rebuild is allowed to refuse where the standing program did

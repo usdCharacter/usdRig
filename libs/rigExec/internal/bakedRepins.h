@@ -46,8 +46,8 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
                               std::vector<RigExecBakedRepin> *repins);
 
 /// Writes decided replacements into \p program and has the next run rerun
-/// the steps reading them. False when a value cannot be placed, and the
-/// caller rebuilds.
+/// the steps reading them. False when a value cannot be placed: some of the
+/// edit may stand by then, so the caller must rebuild \p program.
 bool RigExecBakedApplyRepins(RigExecBakedProgramImpl *program,
                              const std::vector<RigExecBakedRepin> &repins);
 

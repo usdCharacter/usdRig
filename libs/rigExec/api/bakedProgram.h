@@ -434,7 +434,9 @@ public:
     /// declined: returns false, having changed NOTHING, for any resync, for
     /// layer metadata, for a field other than a value, for a property the
     /// bake named but no step declares, and for an input no reader re-reads.
-    /// The caller then bumps the stamp.
+    /// The caller then bumps the stamp. After DryRunValueEdits said yes, a
+    /// false means a replaced array could not be placed and part of the edit
+    /// may stand: the caller rebuilds the program.
     bool ApplyValueEdits(const UsdNotice::ObjectsChanged &notice);
 
     /// The read-only half of ApplyValueEdits: whether it would route
