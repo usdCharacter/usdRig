@@ -91,7 +91,7 @@ libs/rigExec/internal/bakedScheduleCosts.cpp | env | const int value = TfGetenvI
 libs/rigExec/internal/bakedScheduleCosts.cpp | env | const int value = TfGetenvInt("RIGEXEC_BAKED_STEP_TIMING", 0);
 libs/rigExec/internal/bakedScheduleCosts.cpp | env | B.traceAllSteps = TfGetenvBool("RIGEXEC_TRACE_ALL_STEPS", false);
 
-libs/rigExec/internal/bakedSpaces.cpp | token-text | TfToken("rigExec:providerRaw:" + input.attribute.GetName())));
+libs/rigExec/internal/bakedSpaces.cpp | token-text | TfToken("rigExec:providerRaw:" + path.GetName()));
 libs/rigExec/internal/bakedSpaces.cpp | env | if (!TfGetenvBool("RIGEXEC_PROVIDER_PRUNE", true))
 libs/rigExec/internal/bakedSpaces.cpp | env | const bool verify = TfGetenvBool("RIGEXEC_VERIFY_PROVIDER_PRUNE", false);
 

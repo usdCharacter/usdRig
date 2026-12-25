@@ -18,6 +18,7 @@
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/hash.h"
 #include "pxr/base/tf/staticTokens.h"
+#include "pxr/base/work/loops.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/resolveInfo.h"
 #include <algorithm>
@@ -740,6 +741,22 @@ _ProviderPruneViolations(const RigExecBakedProgramImpl &B)
     count(B.providerExternalSlots.size() != p.externalInputs.size());
     return violations;
 }
+/// \p body once per leaf below \p count, on the pool when a build may use it.
+/// A body writes only what its own leaf owns.
+template <class Body>
+void
+_ForEachLeaf(size_t count, const Body &body)
+{
+    const auto range = [&body](size_t begin, size_t end) {
+        for (size_t k = begin; k < end; ++k)
+            body(k);
+    };
+    if (count > 1 && RigExecParallelEvaluationEnabled() &&
+        !RigExecFrozenSerialActive())
+        WorkParallelForN(count, range);
+    else
+        range(0, count);
+}
 } // namespace
 bool
 RigExecBakedBuildSpaces(
@@ -791,7 +808,16 @@ RigExecBakedBuildSpaces(
     B.providerLeafValues.clear();
     B.providerLeafBlocked.clear();
     B.providerFrozenKeys.clear();
-    for (const auto &input : B.providerProgram.sampled) {
+    // Spelling each leaf's frozen key is most of its row, and each is its own.
+    const auto &sampledLeaves = B.providerProgram.sampled;
+    SdfPathVector frozenKeys(sampledLeaves.size());
+    _ForEachLeaf(frozenKeys.size(), [&](size_t k) {
+        const SdfPath &path = sampledLeaves[k].attribute;
+        frozenKeys[k] = path.GetPrimPath().AppendProperty(
+            TfToken("rigExec:providerRaw:" + path.GetName()));
+    });
+    for (size_t k = 0; k < sampledLeaves.size(); ++k) {
+        const auto &input = sampledLeaves[k];
         const auto attribute = scene.attributes.find(input.attribute);
         if (attribute == scene.attributes.end())
             continue;
@@ -804,9 +830,7 @@ RigExecBakedBuildSpaces(
         B.providerLeafValues.push_back(input.value);
         B.providerLeafBlocked.push_back(!fact.inputs.empty() &&
                                         fact.inputs[0].rawBlocked);
-        B.providerFrozenKeys.push_back(
-            input.attribute.GetPrimPath().AppendProperty(
-                TfToken("rigExec:providerRaw:" + input.attribute.GetName())));
+        B.providerFrozenKeys.push_back(std::move(frozenKeys[k]));
         B.named.insert(input.attribute);
         B.prims.insert(input.attribute.GetPrimPath());
     }
@@ -1044,6 +1068,18 @@ RigExecBakedSampleSpaces(RigExecBakedProgramImpl *program, UsdTimeCode time,
     const bool timeMoved = !leaves.sampled || time != leaves.time;
     const bool defaultMoved =
         timeMoved && (time.IsDefault() || leaves.time.IsDefault());
+    const auto read = [&](size_t k, VtValue *value) {
+        const auto &attribute = leaves.attributes[k];
+        if (attribute)
+            attribute.Get(value, time);
+        return char(attribute &&
+                    attribute.GetResolveInfo(time).ValueIsBlocked());
+    };
+    // A pass that reads every leaf, as Build's does, reads them on the pool.
+    std::vector<VtValue> built(all ? leaves.attributes.size() : 0);
+    std::vector<char> builtBlocked(built.size(), 0);
+    _ForEachLeaf(built.size(),
+                 [&](size_t k) { builtBlocked[k] = read(k, &built[k]); });
     for (size_t k = 0; k < leaves.attributes.size(); ++k) {
         leaves.changed[k] = 0;
         if (!full && !leaves.mustSample[k] &&
@@ -1051,12 +1087,10 @@ RigExecBakedSampleSpaces(RigExecBakedProgramImpl *program, UsdTimeCode time,
             continue;
         leaves.mustSample[k] = 0;
         ++B.pathLeafSamples;
-        const auto &attribute = leaves.attributes[k];
         VtValue value;
-        const bool blocked =
-            attribute && attribute.GetResolveInfo(time).ValueIsBlocked();
-        if (attribute)
-            attribute.Get(&value, time);
+        const bool blocked = (all ? builtBlocked[k] : read(k, &value)) != 0;
+        if (all)
+            value = std::move(built[k]);
         leaves.changed[k] =
             !RigExecBakedHeadValueSame(value, leaves.values[k]) ||
             bool(B.providerLeafBlocked[k]) != blocked;

@@ -75,18 +75,28 @@ RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
     leaves->attributes.assign(n, UsdAttribute());
     leaves->hops.assign(n, std::vector<SdfPath>());
     leaves->varying.assign(n, 0);
-    leaves->values.clear();
-    leaves->values.reserve(n);
-    for (size_t k = 0; k < n; ++k) {
-        const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
-        if (stage && key.path.IsPropertyPath()) {
-            leaves->attributes[k] = stage->GetAttributeAtPath(key.path);
+    leaves->values.assign(n, VtValue());
+    // Each key's reads fill its own rows alone.
+    const auto bind = [&](size_t begin, size_t end) {
+        for (size_t k = begin; k < end; ++k) {
+            const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
+            if (stage && key.path.IsPropertyPath()) {
+                leaves->attributes[k] = stage->GetAttributeAtPath(key.path);
+            }
+            bool varying = false;
+            RigExecRevisionLeafHops(key, leaves->attributes[k],
+                                    &leaves->hops[k], &varying);
+            leaves->varying[k] = varying ? 1 : 0;
+            leaves->values[k] = key.fallback;
         }
-        bool varying = false;
-        RigExecRevisionLeafHops(key, leaves->attributes[k], &leaves->hops[k],
-                                &varying);
-        leaves->varying[k] = varying ? 1 : 0;
-        leaves->values.push_back(key.fallback);
+    };
+    // The provider leaves are thousands; a revision's few stay inline.
+    constexpr size_t kParallelLeaves = 256;
+    if (n >= kParallelLeaves && RigExecParallelEvaluationEnabled() &&
+        !RigExecFrozenSerialActive()) {
+        WorkParallelForN(n, bind);
+    } else {
+        bind(0, n);
     }
     leaves->compiledRig.assign(n, 0);
     leaves->overrideReached.assign(n, 0);
