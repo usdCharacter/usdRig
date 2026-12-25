@@ -2775,6 +2775,137 @@ DigestOf(const ProgramTables &tables)
     return h;
 }
 
+/// The two-bone IK example with rigExec:bake:opOutputs authored on its
+/// RigExecRoot, in the session layer: the IK solver's frames and one
+/// float mover that adds the effector control's avars:tx to 0. \p entries
+/// empty leaves the attribute unauthored.
+const char *const kIkOutputsLayer = R"usda(#usda 1.0
+over "IkAsset"
+{
+    over "Rig"
+    {
+        def Scope "Signals"
+        {
+            custom float signal:handReach = 0
+        }
+
+        over "Movers"
+        {
+            def Scope "Signals"
+            {
+                def RigExecFloatMathMover "HandReach" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    uniform token rigExec:operation = "add"
+                    float inputs:value = 0
+                    float inputs:value.connect = </IkAsset/Rig/Controls/HandIK.avars:tx>
+                    rel rigExec:moves = </IkAsset/Rig/Signals.signal:handReach>
+                }
+            }
+        }
+    }
+}
+)usda";
+
+bool
+BakeIkWithOutputs(const std::string &root, const VtStringArray &entries,
+                  std::vector<uint8_t> *bytes, std::string *error)
+{
+    const UsdStageRefPtr stage =
+        UsdStage::Open(root + "/docs/examples/two_bone_ik.usda");
+    if (!stage) {
+        *error = "cannot open the two-bone IK example";
+        return false;
+    }
+    stage->GetSessionLayer()->ImportFromString(kIkOutputsLayer);
+    if (!entries.empty()) {
+        const UsdEditContext session(stage, stage->GetSessionLayer());
+        stage->GetPrimAtPath(SdfPath("/IkAsset/Rig"))
+            .CreateAttribute(TfToken("rigExec:bake:opOutputs"),
+                             SdfValueTypeNames->StringArray, /*custom=*/true)
+            .Set(entries);
+    }
+    RigExecRigEvaluator evaluator(stage, SdfPath("/IkAsset/Rig"));
+    std::vector<std::string> errors;
+    if (!evaluator.Compile(&errors)) {
+        *error = errors.empty() ? "compile failed" : errors.front();
+        return false;
+    }
+    // A refused op program shows in the pose's diagnostics, not the bake's.
+    const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode(1001.0));
+    if (RigExecTestBakeAt(evaluator, 1001.0, bytes, error))
+        return true;
+    for (const std::string &line : pose.diagnostics)
+        *error += "\n  " + line;
+    return false;
+}
+
+/// rigExec:bake:opOutputs: each "<primPath>.<port>" entry publishes that
+/// op node's bound output port in the bake under the entry's text, of any
+/// type, where RigExecRuntimeReader::FindOpOutput finds it; a rig without
+/// the attribute publishes none; an entry that is not a property path, or
+/// that names no bound port, fails the bake with the entry in the reason.
+void
+TestAuthoredOpOutputs(const std::string &root)
+{
+    const std::string frames = "/IkAsset/Rig/Solvers/ArmIK.out";
+    const std::string reach = "/IkAsset/Rig/Movers/Signals/HandReach.out";
+    std::vector<uint8_t> bytes;
+    std::string error;
+    size_t index = 0;
+
+    // Unauthored: nothing published under either name.
+    CHECK(BakeIkWithOutputs(root, VtStringArray(), &bytes, &error));
+    if (!error.empty())
+        std::printf("  bake: %s\n", error.c_str());
+    {
+        const auto reader =
+            RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+        CHECK(reader);
+        CHECK(reader && !reader->FindOpOutput(frames, &index));
+        CHECK(reader && !reader->FindOpOutput(reach, &index));
+    }
+
+    // Authored: both published, the float following the control.
+    bytes.clear();
+    error.clear();
+    CHECK(
+        BakeIkWithOutputs(root, VtStringArray{frames, reach}, &bytes, &error));
+    if (!error.empty())
+        std::printf("  bake: %s\n", error.c_str());
+    const auto reader =
+        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &error);
+    CHECK(reader);
+    if (!reader)
+        return;
+    CHECK(
+        reader->SetInput("/IkAsset/Rig/Controls/HandIK.avars:tx", 2.5, &error));
+    CHECK(reader->Execute(&error));
+    RigExecRuntimeOpOutput output;
+    const bool hasFrames = reader->FindOpOutput(frames, &index) &&
+                           reader->GetOpOutput(index, &output);
+    CHECK(hasFrames && output.name == frames && output.value);
+    const bool hasReach = reader->FindOpOutput(reach, &index) &&
+                          reader->GetOpOutput(index, &output);
+    CHECK(hasReach && output.name == reach && output.value);
+    if (hasReach && output.value) {
+        const std::string type =
+            RigExecRegistry::Get().TypeAt(output.type).desc->name;
+        CHECK(type == "Float");
+        CHECK(type == "Float" &&
+              *static_cast<const float *>(output.value) == 2.5f);
+    }
+
+    // Entries that publish nothing fail the bake and name themselves.
+    for (const char *bad :
+         {"/IkAsset/Rig/Solvers/ArmIK", "/IkAsset/Rig/Solvers/ArmIK.missing"}) {
+        error.clear();
+        CHECK(!BakeIkWithOutputs(root, VtStringArray{bad}, &bytes, &error));
+        CHECK(Contains(error, bad));
+    }
+}
+
 bool
 SameTables(const std::string &label, const RigExecProgram &a,
            const RigExecProgram &b)
@@ -2862,6 +2993,11 @@ main(int argc, char **argv)
     }
     if (argc == 3 && std::strcmp(argv[1], "--order") == 0) {
         TestCompiledOrder(argv[2]);
+        std::printf(failures ? "%d failure(s)\n" : "ok\n", failures);
+        return failures ? 1 : 0;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--authored") == 0) {
+        TestAuthoredOpOutputs(argv[2]);
         std::printf(failures ? "%d failure(s)\n" : "ok\n", failures);
         return failures ? 1 : 0;
     }

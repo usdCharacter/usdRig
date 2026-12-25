@@ -2024,6 +2024,74 @@ AddPoseWalkOps(const RigExecBakedProgramImpl &B, RigExecRigDescBuilder *builder,
     return RigExecBakedConnectSolverOps(B, builder, error);
 }
 
+/// The RigExecRoot attribute naming the op outputs a bake publishes.
+const TfToken kBakeOpOutputs("rigExec:bake:opOutputs", TfToken::Immortal);
+
+/// Published op outputs the rig authors (docs/specs/upstream-inputs.md):
+/// `custom string[] rigExec:bake:opOutputs` on the RigExecRoot, each entry
+/// `<primPath>.<port>`: output port `port` of the op node a solver, a pose
+/// interpolator or a property mover at `primPath` runs. The entry's text is
+/// the published name (File.op_graph outputs, RigExecRuntimeReader::
+/// FindOpOutput). Only ports the program already binds as outputs can be
+/// published; an entry that names none fails the build with the reason.
+bool
+AddAuthoredOpOutputs(const RigExecBakedProgramImpl &B,
+                     const RigExecRigDesc &desc,
+                     std::vector<std::pair<std::string, RigExecOutputId>> *out,
+                     std::string *error)
+{
+    if (!B.stage || !B.evaluator)
+        return true;
+    const UsdPrim rig = B.stage->GetPrimAtPath(B.evaluator->GetRigPath());
+    const UsdAttribute attr =
+        rig ? rig.GetAttribute(kBakeOpOutputs) : UsdAttribute();
+    VtArray<std::string> entries;
+    if (!attr || !attr.Get(&entries) || entries.empty())
+        return true;
+    const RigExecRigDescData &data = desc.Data();
+    std::vector<SdfPath> nodePath(data.nodes.size());
+    using F = RigExecBakedOpFamily;
+    for (size_t o = 0; o < B.opNodeOrigins.size() && o < nodePath.size(); ++o) {
+        const RigExecBakedOpOrigin &origin = B.opNodeOrigins[o];
+        const size_t k = size_t(origin.object);
+        if (origin.family == F::Solver && k < B.solvers.size())
+            nodePath[o] = B.solvers[k].path;
+        else if (origin.family == F::PoseInterpolator &&
+                 k < B.poseInterpolators.size())
+            nodePath[o] = B.poseInterpolators[k].path;
+    }
+    for (const RigExecBakedPropertyChain &chain : B.propertyChains)
+        for (size_t r = 0; r < chain.revisions.size(); ++r)
+            if (chain.firstNode + r < nodePath.size())
+                nodePath[chain.firstNode + r] = chain.revisions[r].mover;
+    const RigExecRegistry &registry = RigExecRegistry::Get();
+    for (const std::string &entry : entries) {
+        const SdfPath path(entry);
+        if (!path.IsPrimPropertyPath())
+            return Fail(error, "rigExec:bake:opOutputs entry '" + entry +
+                                   "' is not <primPath>.<port>");
+        const SdfPath prim = path.GetPrimPath();
+        const std::string port = path.GetName();
+        bool found = false;
+        for (size_t i = 0; i < data.outputs.size() && !found; ++i) {
+            const RigExecDescPort &bound = data.outputs[i];
+            if (bound.node >= nodePath.size() || nodePath[bound.node] != prim)
+                continue;
+            const RigExecOpDesc &op =
+                *registry.OpAt(data.nodes[bound.node].op).desc;
+            if (bound.port < op.portCount &&
+                port == op.ports[bound.port].name) {
+                out->emplace_back(entry, RigExecOutputId{uint32_t(i)});
+                found = true;
+            }
+        }
+        if (!found)
+            return Fail(error, "rigExec:bake:opOutputs entry '" + entry +
+                                   "' names no bound op output");
+    }
+    return true;
+}
+
 } // namespace
 
 const RigExecBakedOpOrigin *
@@ -2446,7 +2514,7 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     B.revisionLeafHold.assign(layout.lookups.size(), VtValue());
     B.chainVersionGather.assign(layout.lookups.size(), {});
     op->outputs = injection.outputs;
-    for (const auto &[name, output] : op->outputs) {
+    for (const auto &[name, output] : injection.outputs) {
         RigExecValueRef ref;
         const RigExecTypeDesc *type =
             RigExecResolveOutput(*layout.program, output, &ref) && ref.type
@@ -2456,6 +2524,10 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
             std::string(type->name) != "Vec3fArray")
             return Fail(error, "output " + name + " is not a point array");
     }
+    // Authored outputs may be of any registered type; only
+    // point arrays reach RigExecRigPose::opOutputs (PublishOpOutputs).
+    if (!AddAuthoredOpOutputs(B, *desc, &op->outputs, error))
+        return false;
     op->matchOutputs = eval::IndexMatchOutputs(layout);
     auto state = std::make_shared<eval::OpStepState>();
     bool halo = false;
@@ -3013,6 +3085,12 @@ RigExecBakedPublishOpOutputs(const RigExecBakedProgramImpl &B,
     for (const auto &[name, output] : B.opProgram->outputs) {
         RigExecValueRef ref;
         if (!RigExecResolveOutput(*B.opProgram->layout.program, output, &ref))
+            continue;
+        // Authored outputs of other types are file-only.
+        if (!ref.type ||
+            std::string(
+                RigExecRegistry::Get().TypeAt(ref.type->Index()).desc->name) !=
+                "Vec3fArray")
             continue;
         const auto *points =
             static_cast<const rigExecStd::RigExecArray<rigExecStd::Vec3f> *>(

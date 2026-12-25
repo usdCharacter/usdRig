@@ -147,6 +147,31 @@ admitted names on success; callers retain and reapply their values through the
 scalar or authored array input API. Authored array sets still require the file's
 default element count. Interactive overrides still refuse a bake.
 
+## Publishing op outputs in a bake
+
+A `RigExecRoot` may author `custom string[] rigExec:bake:opOutputs`. Each
+entry is `<primPath>.<port>`: the output port `port` of the op node that a
+solver, a pose interpolator or a property mover at `primPath` runs. The bake
+publishes each one in `File.op_graph.outputs` under the entry's text, whatever
+its registered type, and `RigExecRuntimeReader::FindOpOutput` and
+`GetOpOutput` find it after an `Execute`:
+
+```usda
+def RigExecRoot "Rig"
+{
+    custom string[] rigExec:bake:opOutputs = [
+        "/IkAsset/Rig/Solvers/ArmIK.out",
+    ]
+}
+```
+
+Only ports the baked op program already binds as outputs can be published.
+An entry that is not a property path, or that names no bound port, refuses
+the op program with the entry in the reason (the pose's diagnostics), so the
+bake fails. Without the attribute a bake is unchanged. Of these outputs only
+point arrays also reach `RigExecRigPose::opOutputs` in the evaluator; the
+rest are in the file only.
+
 ## Reading results back: taps
 
 A scene index upstream of the chain that drives inputs often needs the
