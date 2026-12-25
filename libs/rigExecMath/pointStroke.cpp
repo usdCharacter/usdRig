@@ -274,8 +274,13 @@ struct RigExecPointStroke::_Impl {
             movedPoints.push_back(next[i]);
             Note(places[i]);
         }
-        surface->MovePoints(movedIndices.data(), movedPoints.data(),
-                            movedIndices.size());
+        if (brush.tip.distance == RigExecSculptDistance::Volume)
+            // The next dab looks for its points in the boxes.
+            surface->MovePoints(movedIndices.data(), movedPoints.data(),
+                                movedIndices.size());
+        else
+            surface->_MoveLoosely(movedIndices.data(), movedPoints.data(),
+                                  movedIndices.size());
     }
 
     /// The normals of the first \p count points of the region, or of every
@@ -842,6 +847,8 @@ struct RigExecPointStroke::_Impl {
         }
     }
 
+    /// What changed since the last answer. The dabs of one call share a
+    /// refit of the surface's boxes here, since most of their points do too.
     RigExecSculptChange Answer()
     {
         outIndices.clear();
@@ -857,6 +864,9 @@ struct RigExecPointStroke::_Impl {
                 outPoints.push_back(surface->Points()[p]);
         }
         changes.clear();
+        if (!PaintsMask() &&
+            brush.tip.distance != RigExecSculptDistance::Volume)
+            surface->_Refit(outIndices.data(), outIndices.size());
         return {outIndices, outPoints, outMask};
     }
     size_t CountChanged() const
@@ -995,8 +1005,10 @@ RigExecPointStroke::End()
     if (!s.surface)
         return {};
     const RigExecSculptClock clock(&s.report.seconds);
-    if (s.entry->motion == Motion::Carried)
+    if (s.entry->motion == Motion::Carried) {
         s.path.Finish([&s](const RigExecSculptStamp &dab) { s.Lay(dab); });
+        s.Answer();
+    }
     s.outIndices.clear();
     s.outPoints.clear();
     s.outMask.clear();

@@ -141,6 +141,9 @@ private:
     void _FitParent(spatialAccelDetail::BvhNode *node) const;
     void _FitAll();
     void _Refit(const int *indices, size_t count);
+    /// Moves points without refitting. Until _Refit has had every point moved
+    /// since the last one, only ClosestPoint knows of the move.
+    void _MoveLoosely(const int *indices, const RrVec3f *points, size_t count);
     uint32_t _NextMark();
 
     RigExecSculptTopology::Ptr _topology;
@@ -160,6 +163,8 @@ private:
     std::vector<int> _owned;
     std::vector<uint32_t> _nodeMark, _pointMark, _dirty;
     uint32_t _mark = 0;
+    /// How far at most a point is outside the boxes it belongs in.
+    double _looseness = 0.0;
     /// PointsAlong's, taken up when first used.
     std::vector<int> _slotOf;
     RigExecSurfaceDistanceScratch _march;

@@ -193,6 +193,7 @@ RigExecSculptSurface::_FitAll()
 void
 RigExecSculptSurface::_Refit(const int *indices, size_t count)
 {
+    _looseness = 0.0;
     if (_nodes.empty())
         return;
     const uint32_t mark = _NextMark();
@@ -245,6 +246,21 @@ RigExecSculptSurface::MovePoints(const int *indices, const RrVec3f *points,
     for (size_t i = 0; i < count; ++i)
         _points[size_t(indices[i])] = points[i];
     _Refit(indices, count);
+}
+
+void
+RigExecSculptSurface::_MoveLoosely(const int *indices, const RrVec3f *points,
+                                   size_t count)
+{
+    double furthest = 0.0;
+    for (size_t i = 0; i < count; ++i) {
+        RrVec3f &p = _points[size_t(indices[i])];
+        const double far = (RrVec3d(points[i]) - RrVec3d(p)).GetLength();
+        // From a place that is not finite: it was in no box.
+        furthest = far >= 0.0 ? std::max(furthest, far) : double(kInfinity);
+        p = points[i];
+    }
+    _looseness += furthest;
 }
 
 void
@@ -367,13 +383,25 @@ RigExecSculptSurface::ClosestPoint(const RrVec3f &position, float maxDistance,
     const bool faces = facing.GetLengthSq() > 0.0f;
     const float side = _topology->IsLeftHanded() ? -1.0f : 1.0f;
     float best = maxDistance * maxDistance;
+    // With points outside their boxes, a box may hold what is this much
+    // nearer; with a hair more for the rounding.
+    const double loose = _looseness * (1.0 + 1e-5);
+    const auto within = [&](const Node &node) {
+        const float distance = RigExecSculptBoxDistanceSq(node, position);
+        if (distance <= best)
+            return true;
+        if (!(loose > 0.0))
+            return false;
+        const double reach = (std::sqrt(double(best)) + loose) * (1.0 + 1e-6);
+        return double(distance) <= reach * reach;
+    };
     const auto read = [this](int p) { return _points[size_t(p)]; };
     uint32_t stack[64];
     int top = 0;
     stack[top++] = 0;
     while (top > 0) {
         const Node &node = _nodes[stack[--top]];
-        if (!(RigExecSculptBoxDistanceSq(node, position) <= best))
+        if (!within(node))
             continue;
         if (node.count == 0) {
             const bool leftFirst =
