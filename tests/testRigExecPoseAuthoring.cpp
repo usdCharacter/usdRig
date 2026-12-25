@@ -324,6 +324,189 @@ TestGoToPose()
     }));
 }
 
+// A pose beside another keeps to its own ground, and says what it costs.
+void
+TestNeighbors()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    PoseShapeStage(stage, 90.0, 0.0);
+    const RigExecAddedPose first = AddHere(stage, kElbowRz, mover, "Bend");
+    CHECK(first.largestChange == 0.0f && first.mostChanged.IsEmpty());
+    std::vector<RigExecSculptPose> bends;
+    for (int angle = 0; angle <= 90; angle += 3) {
+        bends.push_back({});
+        bends.back().overrides = {{kElbowRz, VtValue(double(angle))}};
+    }
+    const auto curve = [&](const SdfPath &pose) {
+        Eval eval(stage);
+        return RigExecEvaluateAlong(eval.evaluator, stage, bends,
+                                    Weight(pose, true));
+    };
+    const std::vector<float> before = curve(first.pose);
+    CHECK(Refuses(stage, "Bend: already stands at this pose", [&] {
+        PoseShapeStage(stage, 89.5, 0.0);
+        try {
+            AddHere(stage, kElbowRz, mover);
+        } catch (...) {
+            PoseShapeStage(stage, 90.0, 0.0);
+            throw;
+        }
+    }));
+    PoseShapeStage(stage, 85.0, 0.0);
+    const RigExecAddedPose second = AddHere(stage, kElbowRz, mover, "Near");
+    CHECK(second.rotationRadius <= 0.5 * 5.0 * M_PI / 180.0 + 1e-5);
+    const std::vector<float> after = curve(first.pose);
+    float change = 0.0f;
+    // Up to 80 degrees: nearer than the old pose stands is the new one's.
+    for (size_t i = 0; i * 3 <= 80; ++i) {
+        change = std::max(change, std::abs(after[i] - before[i]));
+    }
+    std::printf("beside a pose: %.3f of it changes, %.3f reported\n", change,
+                second.largestChange);
+    CHECK(second.mostChanged == first.pose);
+    CHECK(change > 0.0f && change < 0.1f &&
+          std::abs(second.largestChange - change) < 0.05f);
+    CHECK(Near(curve(second.pose)[20], 0.0, 0.05));
+}
+
+void
+TestNames()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    RigExecCreateShape(stage, mover, "Smile");
+    PoseShapeStage(stage, 70.0, 0.0);
+    RigExecNewPose pose;
+    pose.driver = kShapeElbow;
+    pose.rotation = GfQuatf(std::cos(0.5f), 0.0f, 0.0f, std::sin(0.5f));
+    pose.controls = {{kElbowRz, 70.0}};
+    pose.name = "Smile";
+    const RigExecAddedPose proposed =
+        RigExecProposePose(stage, kShapeRig, pose, mover);
+    const RigExecAddedPose made = RigExecAddPose(stage, kShapeRig, pose, mover);
+    CHECK(made.pose.GetName() == "Smile_1" &&
+          made.shape == mover.AppendChild(TfToken("Smile_1")) &&
+          proposed.pose == made.pose);
+
+    pose.rotation = GfQuatf(std::cos(0.8f), 0.0f, 0.0f, std::sin(0.8f));
+    pose.controls.push_back(pose.controls[0]);
+    CHECK(Refuses(stage, "is given twice",
+                  [&] { RigExecAddPose(stage, kShapeRig, pose, mover); }));
+    pose.controls.pop_back();
+    const SdfPath other("/Char/Other");
+    RigExecRigBuilder::Create(stage, other);
+    const SdfPath points("/Char/Geom/Second.points");
+    stage->DefinePrim(points.GetPrimPath(), TfToken("Mesh"))
+        .GetAttribute(TfToken("points"))
+        .Set(VtVec3fArray{GfVec3f(0.0f)});
+    const SdfPath theirs = RigExecEnsureBlendShapeMover(stage, other, points);
+    CHECK(Refuses(stage, "is in another rig",
+                  [&] { RigExecAddPose(stage, kShapeRig, pose, theirs); }));
+}
+
+// Keys in a layer under the edit target's stay.
+void
+TestGoToPoseOverKeys()
+{
+    SdfPath mover;
+    const UsdStageRefPtr base = Stage(&mover);
+    PoseShapeStage(base, 70.0, 0.0);
+    const RigExecAddedPose bent = AddHere(base, kElbowRz, mover);
+    const UsdAttribute keyed = base->GetAttributeAtPath(kElbowRz);
+    keyed.Set(5.0, UsdTimeCode(1.0));
+
+    const UsdStageRefPtr stage = UsdStage::CreateInMemory();
+    stage->GetRootLayer()->SetSubLayerPaths(
+        {base->GetRootLayer()->GetIdentifier()});
+    const UsdAttribute rz = stage->GetAttributeAtPath(kElbowRz);
+    // One key holds for all time: a default would show nowhere.
+    CHECK(!rz.ValueMightBeTimeVarying());
+    CHECK(Refuses(stage, "is animated, so setting it needs a time",
+                  [&] { RigExecGoToPose(stage, bent.pose); }));
+    keyed.Set(9.0, UsdTimeCode(2.0));
+    keyed.Set(SdfValueBlock(), UsdTimeCode(4.0));
+    RigExecGoToPose(stage, bent.pose, 1.0f, UsdTimeCode(3.0));
+    std::vector<double> times;
+    rz.GetTimeSamples(&times);
+    CHECK((times == std::vector<double>{1.0, 2.0, 3.0, 4.0}));
+    double value = 0.0;
+    CHECK(rz.Get(&value, UsdTimeCode(1.0)) && value == 5.0);
+    CHECK(rz.Get(&value, UsdTimeCode(2.0)) && value == 9.0);
+    CHECK(rz.Get(&value, UsdTimeCode(3.0)) && value == 70.0);
+    CHECK(!rz.Get(&value, UsdTimeCode(4.0)) || value == 0.0);
+    // The next key joins them.
+    RigExecGoToPose(stage, bent.pose, 0.0f, UsdTimeCode(2.0));
+    CHECK(rz.Get(&value, UsdTimeCode(2.0)) && value == 0.0);
+    CHECK(rz.Get(&value, UsdTimeCode(3.0)) && value == 70.0);
+}
+
+void
+TestRests()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    PoseShapeStage(stage, 70.0, 0.0);
+    const RigExecAddedPose bent = AddHere(stage, kElbowRz, mover);
+    const std::vector<RigExecControlValue> rest = {{kElbowRz, 20.0}};
+    CHECK(
+        Near(RigExecReadPoseGoal(stage, bent.pose, 0.0f).values[0].value, 0.0));
+    CHECK(
+        Near(RigExecReadPoseGoal(stage, bent.pose, 0.5f, rest).values[0].value,
+             45.0));
+    CHECK(Near(
+        RigExecGoToPose(stage, bent.pose, 0.0f, UsdTimeCode::Default(), rest)[0]
+            .value,
+        20.0));
+    // Standing at the rest it is given, nothing turns.
+    Eval eval(stage);
+    RigExecSculptPose rested;
+    rested.overrides = {{kElbowRz, VtValue(20.0)}};
+    CHECK(RigExecFindTurnedJoint(eval.evaluator, stage, {kElbowRz}, {}) ==
+          kShapeElbow);
+    CHECK(RigExecFindTurnedJoint(eval.evaluator, stage, {kElbowRz}, {}, rested)
+              .IsEmpty());
+}
+
+// The rig was changed under a pose that recorded its controls.
+void
+TestReach()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    const SdfPath ry = kShapeElbow.AppendProperty(TfToken("avars:ry"));
+    PoseShapeStage(stage, 70.0, 0.0);
+    stage->GetAttributeAtPath(ry).Set(20.0);
+    const RigExecAddedPose bent = AddHere(stage, kElbowRz, mover);
+    const std::vector<std::pair<SdfPath, double>> recorded = {{kElbowRz, 70.0},
+                                                              {ry, 20.0}};
+    Eval eval(stage);
+    RigExecPoseReach reach =
+        RigExecReachPose(eval.evaluator, stage, bent.pose, recorded);
+    CHECK(Near(reach.weight, 1.0, 1e-4) && reach.evaluations == 1 &&
+          reach.values == recorded);
+    // As if the controls were re-zeroed.
+    const std::vector<std::pair<SdfPath, double>> off = {{kElbowRz, 45.0},
+                                                         {ry, -5.0}};
+    reach = RigExecReachPose(eval.evaluator, stage, bent.pose, off);
+    std::printf("reach: %.4f to %.4f in %d evaluations\n", reach.givenWeight,
+                reach.weight, reach.evaluations);
+    CHECK(reach.givenWeight < 0.9f && Near(reach.weight, 1.0, 1e-3));
+    CHECK(Near(reach.values[0].second, 70.0, 0.1) &&
+          Near(reach.values[1].second, 20.0, 0.1));
+    CHECK(eval.evaluator.GetInteractiveOverrides().empty());
+    // Within the control's limits it gets as near as it can.
+    stage->GetAttributeAtPath(kElbowRz).SetCustomDataByKey(
+        TfToken("limits:hard:maximum"), VtValue(60.0));
+    reach = RigExecReachPose(eval.evaluator, stage, bent.pose, off);
+    CHECK(reach.values[0].second <= 60.0 && reach.weight > reach.givenWeight &&
+          reach.weight < 0.999f);
+    RigExecSetControls(stage, {{kElbowRz, reach.values[0].second}});
+    double value = 0.0;
+    CHECK(stage->GetAttributeAtPath(kElbowRz).Get(&value) &&
+          value == reach.values[0].second);
+}
+
 void
 TestFiring()
 {
@@ -473,6 +656,11 @@ main()
     TestAddPose();
     TestFalloffWidths();
     TestGoToPose();
+    TestNeighbors();
+    TestNames();
+    TestGoToPoseOverKeys();
+    TestRests();
+    TestReach();
     TestFiring();
     TestFinding();
     std::printf("testRigExecPoseAuthoring: %s\n", failures ? "FAILED" : "OK");

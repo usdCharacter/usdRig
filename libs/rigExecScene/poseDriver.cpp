@@ -4,15 +4,18 @@
 #include "authoredRestSpace.h"
 
 #include "rigExec/api/poseFrameReader.h"
+#include "rigExec/api/poseQuery.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecSchema/schemaNames.h"
 
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primDefinition.h"
+#include "pxr/usd/usd/relationship.h"
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace rigExec {
@@ -47,6 +50,121 @@ private:
     RigExecRigEvaluator &_evaluator;
     const std::vector<RigExecValueOverride> _held;
 };
+
+template <class T>
+T
+_Value(const UsdPrim &prim, const char *name, T fallback)
+{
+    if (const UsdAttribute attribute = prim.GetAttribute(TfToken(name))) {
+        attribute.Get(&fallback);
+    }
+    return fallback;
+}
+
+/// Where a pose wants its driver, and how far from it a reading is, in what
+/// the pose measures: radians, and meters where it reads the translation.
+struct _Target {
+    TfToken type;
+    GfVec3d axis = GfVec3d(1, 0, 0);
+    GfQuatd rotation = GfQuatd(1.0);
+    GfVec3d translation = GfVec3d(0.0);
+    bool turns = true, moves = false;
+
+    static GfVec3d Between(const GfQuatd &from, const GfQuatd &to)
+    {
+        const GfQuatd gap = from.GetInverse() * to;
+        return gap.GetImaginary() * (gap.GetReal() < 0.0 ? -2.0 : 2.0);
+    }
+    GfQuatd Twist(const GfQuatd &q) const
+    {
+        const GfQuatd twist(q.GetReal(), axis * GfDot(q.GetImaginary(), axis));
+        return twist.GetLength() > 1e-9 ? twist.GetNormalized() : GfQuatd(1.0);
+    }
+    std::vector<double> Error(const RigExecDriverReading &reading) const
+    {
+        const GfQuatd q = GfQuatd(reading.rotation).GetNormalized();
+        GfVec3d turn(0.0), move(0.0);
+        if (turns) {
+            turn = type == "twist" ? Between(Twist(rotation), Twist(q))
+                   : type == "swing"
+                       ? q.Transform(axis) - rotation.Transform(axis)
+                       : Between(rotation, q);
+        }
+        if (moves) {
+            move = (GfVec3d(reading.translation) - translation) / 100.0;
+        }
+        return {turn[0], turn[1], turn[2], move[0], move[1], move[2]};
+    }
+};
+
+double
+_Length(const std::vector<double> &v)
+{
+    double sum = 0.0;
+    for (double x : v) {
+        sum += x * x;
+    }
+    return std::sqrt(sum);
+}
+
+/// The hard limits a control's custom data gives it.
+std::pair<double, double>
+_Limits(const UsdAttribute &attribute)
+{
+    const auto read = [&](const char *key, double fallback) {
+        VtValue value = attribute.GetCustomDataByKey(TfToken(key));
+        return value.CanCast<double>()
+                   ? value.Cast<double>().UncheckedGet<double>()
+                   : fallback;
+    };
+    constexpr double kNone = std::numeric_limits<double>::infinity();
+    return {read("limits:hard:minimum", -kNone),
+            read("limits:hard:maximum", kNone)};
+}
+
+/// The x of least length for which \p jacobian x is nearest -\p error, with
+/// \p damping on its diagonal. \p jacobian has a column a control.
+std::vector<double>
+_Step(const std::vector<std::vector<double>> &jacobian,
+      const std::vector<double> &error, double damping)
+{
+    const size_t n = jacobian.size();
+    std::vector<std::vector<double>> m(n, std::vector<double>(n + 1, 0.0));
+    double trace = 0.0;
+    for (size_t r = 0; r < n; ++r) {
+        for (size_t k = 0; k < error.size(); ++k) {
+            for (size_t c = 0; c < n; ++c) {
+                m[r][c] += jacobian[r][k] * jacobian[c][k];
+            }
+            m[r][n] -= jacobian[r][k] * error[k];
+        }
+        trace += m[r][r];
+    }
+    std::vector<double> x(n, 0.0);
+    if (!(trace > 0.0)) {
+        return x;
+    }
+    // Positive definite with the damping, so it needs no pivots.
+    for (size_t p = 0; p < n; ++p) {
+        m[p][p] += damping * trace;
+    }
+    for (size_t p = 0; p < n; ++p) {
+        for (size_t r = p + 1; r < n; ++r) {
+            const double f = m[r][p] / m[p][p];
+            for (size_t c = p; c <= n; ++c) {
+                m[r][c] -= f * m[p][c];
+            }
+        }
+    }
+    for (size_t p = n; p-- > 0;) {
+        double value = m[p][n];
+        for (size_t c = p + 1; c < n; ++c) {
+            value -= m[p][c] * x[c];
+        }
+        x[p] = value / m[p][p];
+    }
+    return x;
+}
 
 } // namespace
 
@@ -127,7 +245,8 @@ RigExecMeasureDriver(const UsdStagePtr &stage, const SdfPath &driver,
 SdfPath
 RigExecFindTurnedJoint(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
                        const SdfPathVector &controls,
-                       const RigExecSculptPose &pose)
+                       const RigExecSculptPose &pose,
+                       const RigExecSculptPose &rests)
 {
     if (!stage) {
         return SdfPath();
@@ -143,6 +262,9 @@ RigExecFindTurnedJoint(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
         if (!attribute.GetPrim().GetPrimDefinition().GetAttributeFallbackValue(
                 attribute.GetName(), &rest)) {
             rest = VtValue(0.0);
+        }
+        for (const auto &[path, value] : rests.overrides) {
+            rest = path == control ? value : rest;
         }
         rested.overrides.emplace_back(control, rest);
     }
@@ -174,6 +296,150 @@ RigExecFindTurnedJoint(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
         }
     }
     return turned;
+}
+
+RigExecPoseReach
+RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
+                 const SdfPath &pose,
+                 const std::vector<std::pair<SdfPath, double>> &values,
+                 const RigExecSculptPose &at, int maxSteps)
+{
+    const UsdPrim prim = stage ? stage->GetPrimAtPath(pose) : UsdPrim();
+    if (!prim || prim.GetTypeName() != SchemaTypeName::RigExecPose) {
+        throw std::invalid_argument(pose.GetString() + " is not a RigExecPose");
+    }
+    std::vector<UsdAttribute> controls;
+    std::vector<double> given;
+    for (const auto &[path, value] : values) {
+        const UsdAttribute attribute = stage->GetAttributeAtPath(path);
+        if (!attribute ||
+            VtValue::CastToTypeid(VtValue(value),
+                                  attribute.GetTypeName().GetType().GetTypeid())
+                .IsEmpty()) {
+            throw std::invalid_argument(path.GetString() + " is not a number");
+        }
+        controls.push_back(attribute);
+        given.push_back(value);
+    }
+    RigExecPoseReach out;
+    const auto posed = [&](const std::vector<double> &x) {
+        RigExecSculptPose next = at;
+        for (size_t i = 0; i < x.size(); ++i) {
+            next.overrides.emplace_back(
+                controls[i].GetPath(),
+                VtValue::CastToTypeid(
+                    VtValue(x[i]),
+                    controls[i].GetTypeName().GetType().GetTypeid()));
+        }
+        ++out.evaluations;
+        return next;
+    };
+    const auto weigh = [&](const std::vector<double> &x) {
+        return RigExecEvaluateAlong(
+            evaluator, stage, {posed(x)},
+            pose.AppendProperty(TfToken(SchemaAttrText::outputsWeight)))[0];
+    };
+    out.values = values;
+    out.weight = out.givenWeight = weigh(given);
+    const UsdPrim interpolator = prim.GetParent();
+    SdfPathVector drivers, numbers;
+    if (const UsdRelationship rel = interpolator.GetRelationship(
+            TfToken(SchemaAttrText::rigExecDriver))) {
+        rel.GetTargets(&drivers);
+    }
+    if (const UsdRelationship rel = interpolator.GetRelationship(
+            TfToken(SchemaAttrText::rigExecDriverAttributes))) {
+        rel.GetTargets(&numbers);
+    }
+    constexpr float kReached = 1e-3f;
+    if (values.empty() || drivers.size() != 1 || !numbers.empty() ||
+        std::abs(out.weight - 1.0f) <= kReached) {
+        return out;
+    }
+
+    _Target target;
+    target.type =
+        _Value(prim, SchemaAttrText::rigExecPoseType, TfToken("swing"));
+    const TfToken axis =
+        _Value(interpolator, SchemaAttrText::rigExecTwistAxis, TfToken("X"));
+    target.axis = axis == "Y"   ? GfVec3d(0, 1, 0)
+                  : axis == "Z" ? GfVec3d(0, 0, 1)
+                                : GfVec3d(1, 0, 0);
+    target.rotation =
+        GfQuatd(_Value(prim, SchemaAttrText::rigExecRotation, GfQuatf(1.0f)))
+            .GetNormalized();
+    target.translation = GfVec3d(
+        _Value(prim, SchemaAttrText::rigExecTranslation, GfVec3f(0.0f)));
+    target.turns =
+        _Value(interpolator, SchemaAttrText::rigExecEnableRotation, true);
+    target.moves =
+        _Value(interpolator, SchemaAttrText::rigExecEnableTranslation, false);
+
+    std::vector<double> x = given;
+    {
+        _Overrides overrides(evaluator);
+        const auto measure = [&](const std::vector<double> &tried,
+                                 std::vector<double> *error) {
+            overrides.Set(posed(tried));
+            const RigExecDriverReading reading = RigExecMeasureDriver(
+                stage, drivers[0], evaluator.Evaluate(at.time));
+            *error = target.Error(reading);
+            return reading.ok;
+        };
+        std::vector<std::pair<double, double>> limits;
+        for (const UsdAttribute &control : controls) {
+            limits.push_back(_Limits(control));
+        }
+        std::vector<double> error;
+        bool ok = measure(x, &error);
+        std::vector<std::vector<double>> jacobian;
+        double damping = 1e-6;
+        for (int step = 0; ok && step < maxSteps && _Length(error) > 1e-5;
+             ++step) {
+            if (jacobian.empty()) {
+                for (size_t i = 0; ok && i < x.size(); ++i) {
+                    std::vector<double> nudged = x, moved;
+                    double nudge = 0.01 * std::max(1.0, std::abs(x[i]));
+                    if (x[i] + nudge > limits[i].second) {
+                        nudge = -nudge;
+                    }
+                    nudged[i] += nudge;
+                    ok = measure(nudged, &moved);
+                    for (size_t k = 0; k < moved.size(); ++k) {
+                        moved[k] = (moved[k] - error[k]) / nudge;
+                    }
+                    jacobian.push_back(std::move(moved));
+                }
+            }
+            const std::vector<double> dx = _Step(jacobian, error, damping);
+            std::vector<double> next = x, nextError;
+            for (size_t i = 0; i < x.size(); ++i) {
+                // A recorded value past a limit is left where it is.
+                const double low = std::min(limits[i].first, x[i]);
+                const double high = std::max(limits[i].second, x[i]);
+                next[i] = std::min(std::max(x[i] + dx[i], low), high);
+            }
+            ok = ok && measure(next, &nextError);
+            if (ok && _Length(nextError) < _Length(error)) {
+                x = next;
+                error = nextError;
+                jacobian.clear();
+                damping *= 0.1;
+            } else {
+                damping *= 100.0;
+            }
+        }
+    }
+    if (x != given) {
+        const float weight = weigh(x);
+        if (std::abs(weight - 1.0f) < std::abs(out.weight - 1.0f)) {
+            out.weight = weight;
+            for (size_t i = 0; i < x.size(); ++i) {
+                out.values[i].second = x[i];
+            }
+        }
+    }
+    return out;
 }
 
 } // namespace rigExec

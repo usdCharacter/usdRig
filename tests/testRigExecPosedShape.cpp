@@ -259,6 +259,142 @@ TestSingular()
     CHECK((result.offsets.indices == std::vector<int>{0}));
 }
 
+// A painted weight on the blend shape mover.
+void
+Mask(const Rig &rig, const std::vector<float> &values)
+{
+    RigExecWeightHandle mask =
+        RigExecRigBuilder::Create(rig.stage, kShapeRig)
+            .AddStaticWeight("Mask", kShapeMeshPoints, values);
+    rig.stage->GetPrimAtPath(rig.mover)
+        .GetRelationship(TfToken("rigExec:weightObject"))
+        .SetTargets({mask.GetPath()});
+}
+
+// A weight that hides the shape on most of the mesh is no reason to refuse
+// the rest, and says nothing of how much of the shape is on.
+void
+TestMasked()
+{
+    const Rig rig = MakeRig({}, 1.0f);
+    std::vector<float> values(33 * 9, 0.0f);
+    std::fill(values.begin(), values.begin() + 100, 1.0f);
+    Mask(rig, values);
+    std::string reason;
+    const auto edit =
+        RigExecPosedShape::Open(rig.stage, kShapeRig, rig.sample, &reason);
+    CHECK(edit);
+    RigExecPosedMeasure measure = edit->Measure({});
+    CHECK(measure.ok && std::abs(measure.effect - 1.0f) < 0.01f);
+    CHECK(measure.singular.size() == values.size() - 100 &&
+          measure.singular.front() == 100);
+    const RigExecPosedResidual result =
+        edit->Refine({{200, 40}, {GfVec3f(0, 0.1f, 0), GfVec3f(0, 0.1f, 0)}});
+    CHECK(result.ok && result.maxError < 1e-5f);
+    CHECK((result.unreached == std::vector<int>{200}));
+
+    // A shape that is off is still refused, and a faint mask is not.
+    const SdfPath weight = rig.shape.AppendProperty(TfToken("inputs:weight"));
+    RigExecSculptPose off;
+    off.overrides = {{weight, VtValue(0.0f)}};
+    CHECK(!edit->Measure(off).ok);
+    std::fill(values.begin(), values.begin() + 100, 0.03f);
+    rig.stage
+        ->GetAttributeAtPath(SdfPath("/Char/Rig/Weights/Mask.rigExec:"
+                                     "values"))
+        .Set(VtFloatArray(values.begin(), values.end()));
+    measure = edit->Measure({});
+    CHECK(measure.ok && std::abs(measure.effect - 1.0f) < 0.01f);
+}
+
+// A point that hardly answers in one direction: its offset stays in
+// proportion, and it is named as one that could not follow.
+void
+TestLimited()
+{
+    const Rig rig = MakeRig({}, 1.0f);
+    rig.stage
+        ->GetAttributeAtPath(kShapeElbow.AppendChild(TfToken("Wrist"))
+                                 .AppendProperty(TfToken("avars:sy")))
+        .Set(0.002);
+    std::string reason;
+    const auto edit =
+        RigExecPosedShape::Open(rig.stage, kShapeRig, rig.sample, &reason);
+    CHECK(edit);
+    const RigExecPosedMeasure measure = edit->Measure({});
+    CHECK(
+        measure.ok &&
+        std::binary_search(measure.limited.begin(), measure.limited.end(),
+                           32) &&
+        !std::binary_search(measure.limited.begin(), measure.limited.end(), 0));
+    // Every direction, so one of them is the flat one.
+    float stretch = 0.0f, answered = 0.0f;
+    for (int axis = 0; axis < 3; ++axis) {
+        GfVec3f move(0.0f), offset;
+        move[axis] = 0.1f;
+        CHECK(edit->Solve(32, move, &offset));
+        stretch = std::max(stretch, offset.GetLength() / 0.1f);
+        const RigExecPosedResidual result =
+            edit->Refine({{0, 32}, {move, move}});
+        CHECK(result.ok && result.maxError < 1e-5f);
+        for (const GfVec3f &o : result.offsets.offsets) {
+            answered = std::max(answered, o.GetLength() / 0.1f);
+        }
+        // The flat axis is turned toward all three.
+        CHECK(result.unreached == std::vector<int>{32});
+    }
+    CHECK(stretch > 1.0f && stretch <= 20.0f && answered <= 20.0f);
+}
+
+// An edit elsewhere that changes how the points answer spoils the
+// measurement; one that does not leaves it.
+void
+TestStale()
+{
+    const Rig rig = MakeRig({}, 1.0f);
+    std::string reason;
+    const auto edit =
+        RigExecPosedShape::Open(rig.stage, kShapeRig, rig.sample, &reason);
+    CHECK(edit && edit->Measure({}).ok);
+    const SdfPath other = rig.mover.AppendPath(SdfPath("Other"));
+    // The same mesh another way.
+    rig.stage->DefinePrim(SdfPath("/Char/Note"));
+    CHECK(edit->Refine(Dab()).maxError < 1e-5f);
+    CHECK(edit->Update());
+
+    const UsdAttribute skin = rig.stage->GetAttributeAtPath(
+        SdfPath("/Char/Rig/Movers/Body/Skin.rigExec:jointWeights"));
+    VtFloatArray weights;
+    skin.Get(&weights);
+    const VtFloatArray held = weights;
+    for (size_t i = 0; i < weights.size(); i += 3) {
+        std::swap(weights[i], weights[i + 2]);
+    }
+    skin.Set(weights);
+    RigExecPosedResidual result = edit->Refine(Dab());
+    CHECK(!result.ok &&
+          result.reason.find("measure it again") != std::string::npos);
+    CHECK(!edit->Refine(Dab()).ok && !edit->Update());
+    CHECK(edit->Measure({}).ok && edit->Refine(Dab()).maxError < 1e-5f);
+    skin.Set(held);
+    CHECK(!edit->Update());
+    CHECK(edit->Measure({}).ok);
+
+    // The mesh stands where it stood, but the offsets count for half.
+    CHECK(RigExecReadShapeDeltas(rig.stage, rig.sample).indices.empty());
+    rig.stage
+        ->GetAttributeAtPath(rig.shape.AppendProperty(TfToken("inputs:weight")))
+        .Set(0.5f);
+    CHECK(!edit->Refine(Dab()).ok);
+    CHECK(edit->Measure({}).ok);
+
+    // Another shape moved under the sculpt: the mesh it was drawn on is gone.
+    RigExecAddShapeDeltas(rig.stage, other.AppendChild(TfToken("Full")),
+                          {{160}, {GfVec3f(0, 0.5f, 0)}});
+    CHECK(!edit->Refine(Dab()).ok);
+    CHECK(edit->Measure({}).ok && edit->Refine(Dab()).ok);
+}
+
 } // namespace
 
 int
@@ -275,6 +411,9 @@ main()
     TestDense();
     TestRefusals();
     TestSingular();
+    TestMasked();
+    TestLimited();
+    TestStale();
     std::printf("testRigExecPosedShape: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }

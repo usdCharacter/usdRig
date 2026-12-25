@@ -29,11 +29,36 @@ RigExecDriverReading RigExecMeasureDriver(const UsdStagePtr &stage,
 
 /// The joint that turns most, against its parent, when \p controls go from
 /// their rest to \p pose. Empty when none turns. Two evaluations of
-/// \p evaluator, whose overrides are put back.
+/// \p evaluator, whose overrides are put back. The rest of a control is what
+/// \p rest overrides it with, or else its schema's default, which need not be
+/// how the rig stands by itself.
 SdfPath RigExecFindTurnedJoint(RigExecRigEvaluator &evaluator,
                                const UsdStagePtr &stage,
                                const SdfPathVector &controls,
-                               const RigExecSculptPose &pose = {});
+                               const RigExecSculptPose &pose = {},
+                               const RigExecSculptPose &rest = {});
+
+/// How near controls bring the rig to a pose.
+struct RigExecPoseReach {
+    /// The control values, corrected where that brings it nearer.
+    std::vector<std::pair<SdfPath, double>> values;
+    /// The pose's weight at those values, and at the ones given.
+    float weight = 0.0f;
+    float givenWeight = 0.0f;
+    int evaluations = 0;
+};
+
+/// The weight of the RigExecPose \p pose with controls at \p values. Where it
+/// is not 1, as after a change to the rig since the pose recorded them, up to
+/// \p maxSteps steps turn the controls until the driver stands as the pose has
+/// it, within the hard limits of their custom data. A pose that no single
+/// joint or control drives is only read. \p at has the time and what else is
+/// overridden. The overrides of \p evaluator are put back.
+RigExecPoseReach
+RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
+                 const SdfPath &pose,
+                 const std::vector<std::pair<SdfPath, double>> &values,
+                 const RigExecSculptPose &at = {}, int maxSteps = 8);
 
 } // namespace rigExec
 

@@ -7,12 +7,15 @@
 #include "rigExecSchema/schemaNames.h"
 
 #include "pxr/base/gf/range3d.h"
+#include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/stringUtils.h"
+#include "pxr/base/tf/weakBase.h"
 #include "pxr/base/vt/array.h"
 #include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
@@ -36,6 +39,10 @@ const TfToken _tMoves(SchemaAttrText::rigExecMoves);
 const TfToken _tOffsets(BlendShapeText::offsets);
 const TfToken _tPointIndices(BlendShapeText::pointIndices);
 const TfToken _tPoints("points");
+
+/// A point that answers less than this share of what the strongest does is
+/// masked: rounding is most of what it shows.
+constexpr float _kMasked = 1e-3f;
 
 SdfPathVector
 _Targets(const UsdPrim &prim, const TfToken &name)
@@ -91,6 +98,67 @@ _Invert(const double m[9], double ratio, float inverse[9])
         inverse[k] = float(c[k] / det);
     }
     return true;
+}
+
+/// Damps \p inverse, of \p m, where it stretches a move past 1 / \p floor.
+/// The strong directions keep their answer and the weak ones give little.
+bool
+_Limit(const double m[9], double floor, float inverse[9])
+{
+    double norm = 0.0;
+    for (int k = 0; k < 9; ++k) {
+        norm += double(inverse[k]) * inverse[k];
+    }
+    if (!(floor > 0.0) || norm * floor * floor <= 3.0) {
+        return false;
+    }
+    // Least squares with a price on the offset: (m^T m + d I)^-1 m^T, whose
+    // largest stretch is 1 / (2 sqrt(d)). A move is a row vector here.
+    const double d = 0.25 * floor * floor;
+    double s[9];
+    for (int r = 0; r < 3; ++r) {
+        for (int k = 0; k < 3; ++k) {
+            double sum = r == k ? d : 0.0;
+            for (int j = 0; j < 3; ++j) {
+                sum += m[j * 3 + r] * m[j * 3 + k];
+            }
+            s[r * 3 + k] = sum;
+        }
+    }
+    float damped[9];
+    if (!_Invert(s, 0.0, damped)) {
+        return false;
+    }
+    for (int r = 0; r < 3; ++r) {
+        for (int k = 0; k < 3; ++k) {
+            double sum = 0.0;
+            for (int j = 0; j < 3; ++j) {
+                sum += double(damped[r * 3 + j]) * m[k * 3 + j];
+            }
+            inverse[r * 3 + k] = float(sum);
+        }
+    }
+    return true;
+}
+
+/// The median of the shares that are not masked, or 0 when there are none.
+float
+_Median(std::vector<float> shares)
+{
+    float most = 0.0f;
+    for (float share : shares) {
+        most = std::max(most, share);
+    }
+    shares.erase(
+        std::remove_if(shares.begin(), shares.end(),
+                       [&](float share) { return !(share > most * _kMasked); }),
+        shares.end());
+    if (shares.empty()) {
+        return 0.0f;
+    }
+    const auto middle = shares.begin() + shares.size() / 2;
+    std::nth_element(shares.begin(), middle, shares.end());
+    return *middle;
 }
 
 /// Steps toward offsets whose correction is zero. Adding the correction alone
@@ -176,7 +244,12 @@ private:
 
 } // namespace
 
-struct RigExecPosedShape::_Impl {
+struct RigExecPosedShape::_Impl : public TfWeakBase {
+    ~_Impl()
+    {
+        TfNotice::Revoke(notices);
+    }
+
     UsdStageRefPtr source;
     /// Trial offsets go here, over the source's own session layer.
     SdfLayerRefPtr session;
@@ -194,7 +267,26 @@ struct RigExecPosedShape::_Impl {
     std::vector<int> slots;
     /// Nine floats a slot; the first is NaN for a singular point.
     std::vector<float> inverses;
+    /// The slots _Limit damped, in order.
+    std::vector<int> limited;
+    /// The offset the points were tried with.
+    float step = 0.0f;
     int evaluations = 0;
+
+    /// Whether something other than the sample's own offsets was edited since
+    /// the measurement was last known to hold.
+    bool touched = false;
+    TfNotice::Key notices;
+    void OnChanged(const UsdNotice::ObjectsChanged &notice,
+                   const UsdStageWeakPtr &);
+    /// Whether the measurement still holds, trying one offset if \p touched.
+    /// \p posedNow is the mesh with the source's sample. Forgets the
+    /// measurement when it does not.
+    bool Holds(const std::vector<GfVec3f> &posedNow, std::string *reason);
+    bool Limited(int slot) const
+    {
+        return std::binary_search(limited.begin(), limited.end(), slot);
+    }
 
     /// The sample as the source stage holds it, one value a mesh point: its
     /// offset, or its target point. \p listed marks the points it names.
@@ -215,7 +307,7 @@ struct RigExecPosedShape::_Impl {
                                 const RigExecPosedMeasureOptions &options);
     /// The deformed move of an offset of \p step on every point, as a share.
     bool Reach(const std::vector<GfVec3f> &values,
-               const std::vector<char> &listed, float step, float *reach);
+               const std::vector<char> &listed, std::vector<float> *shares);
     int Slot(int point) const
     {
         if (point < 0 || size_t(point) >= posed.size()) {
@@ -364,8 +456,8 @@ RigExecPosedShape::_Impl::SetOverrides(const float *weight)
 
 bool
 RigExecPosedShape::_Impl::Reach(const std::vector<GfVec3f> &values,
-                                const std::vector<char> &listed, float step,
-                                float *reach)
+                                const std::vector<char> &listed,
+                                std::vector<float> *shares)
 {
     std::vector<GfVec3f> before, after, moved = values;
     for (GfVec3f &value : moved) {
@@ -378,15 +470,81 @@ RigExecPosedShape::_Impl::Reach(const std::vector<GfVec3f> &values,
         after.size() != values.size()) {
         return false;
     }
-    std::vector<float> shares(values.size());
+    shares->resize(values.size());
     for (size_t i = 0; i < values.size(); ++i) {
-        shares[i] =
+        (*shares)[i] =
             (after[i] - before[i]).GetLength() / (step * std::sqrt(3.0f));
     }
-    std::nth_element(shares.begin(), shares.begin() + shares.size() / 2,
-                     shares.end());
-    *reach = shares[shares.size() / 2];
     return true;
+}
+
+void
+RigExecPosedShape::_Impl::OnChanged(const UsdNotice::ObjectsChanged &notice,
+                                    const UsdStageWeakPtr &)
+{
+    const auto own = [&](const SdfPath &path) {
+        return path == targetPoints ||
+               (!blendShape.IsEmpty() && path.GetPrimPath() == blendShape &&
+                (path.GetNameToken() == _tOffsets ||
+                 path.GetNameToken() == _tPointIndices));
+    };
+    for (const auto &paths :
+         {notice.GetResyncedPaths(), notice.GetChangedInfoOnlyPaths()}) {
+        for (const SdfPath &path : paths) {
+            touched = touched || !own(path);
+        }
+    }
+}
+
+bool
+RigExecPosedShape::_Impl::Holds(const std::vector<GfVec3f> &posedNow,
+                                std::string *reason)
+{
+    if (!touched) {
+        return true;
+    }
+    // The points that were measured, moved together again.
+    std::vector<GfVec3f> values, moved;
+    std::vector<char> listed;
+    bool holds = ReadSample(posed.size(), &values, &listed, reason);
+    std::vector<GfVec3f> trial = values;
+    for (size_t i = 0; holds && i < trial.size(); ++i) {
+        if (Slot(int(i)) >= 0) {
+            trial[i] += GfVec3f(step);
+            listed[i] = 1;
+        }
+    }
+    holds = holds && WriteSample(trial, listed) && Evaluate(&moved, reason) &&
+            moved.size() == posed.size();
+    holds = Restore() && holds;
+    for (size_t i = 0; holds && i < trial.size(); ++i) {
+        const int slot = Slot(int(i));
+        if (slot < 0 || Limited(slot) || std::isnan(inverses[slot * 9])) {
+            continue;
+        }
+        // What its inverse makes of the move is the offset it was given.
+        const float *m = &inverses[size_t(slot) * 9];
+        const GfVec3f move = moved[i] - posedNow[i];
+        GfVec3f offset(0.0f);
+        float stretch = 0.0f;
+        for (int k = 0; k < 9; ++k) {
+            offset[k % 3] += move[k / 3] * m[k];
+            stretch = std::max(stretch, std::abs(m[k]));
+        }
+        // The move has the mesh's rounding, and the inverse stretches it.
+        const float allowed = 0.02f * step * std::max(1.0f, stretch);
+        holds = GfIsClose(offset, trial[i] - values[i], allowed);
+    }
+    if (holds) {
+        touched = false;
+        return true;
+    }
+    inverses.clear();
+    if (reason->empty()) {
+        *reason = "the rig changed since this pose was measured; measure it "
+                  "again";
+    }
+    return false;
 }
 
 RigExecPosedShape::RigExecPosedShape(_Key, std::unique_ptr<_Impl> impl)
@@ -474,6 +632,8 @@ RigExecPosedShape::Open(const UsdStagePtr &stage, const SdfPath &rig,
         return refuse("the rig does not compile" +
                       (errors.empty() ? std::string() : ": " + errors[0]));
     }
+    impl->notices = TfNotice::Register(TfCreateWeakPtr(impl.get()),
+                                       &_Impl::OnChanged, stage);
     return std::make_unique<RigExecPosedShape>(_Key(0), std::move(impl));
 }
 
@@ -499,6 +659,8 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
     I.posed.clear();
     I.slots.clear();
     I.inverses.clear();
+    I.limited.clear();
+    I.touched = false;
     I.SetOverrides();
 
     // The mesh's size says how many offsets the sample may hold.
@@ -513,7 +675,7 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
     for (const GfVec3f &p : rest) {
         box.UnionWith(GfVec3d(p));
     }
-    const float step = float(0.01 * box.GetSize().GetLength());
+    I.step = float(0.01 * box.GetSize().GetLength());
     std::vector<GfVec3f> values, posed;
     std::vector<char> listed;
     if (!(step > 0.0f)) {
@@ -572,30 +734,46 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
     std::vector<float> shares(measured);
     I.inverses.resize(measured * 9);
     for (size_t s = 0; s < measured; ++s) {
-        double m[9], norm = 0.0;
+        double norm = 0.0;
         for (int k = 0; k < 9; ++k) {
-            m[k] = rows[k / 3][s][k % 3];
-            norm += m[k] * m[k];
+            norm += double(rows[k / 3][s][k % 3]) * rows[k / 3][s][k % 3];
         }
         shares[s] = float(std::sqrt(norm / 3.0));
-        if (!_Invert(m, options.singularRatio, &I.inverses[s * 9])) {
+    }
+    out.effect = _Median(shares);
+    const float most = *std::max_element(shares.begin(), shares.end());
+    for (size_t s = 0; s < measured; ++s) {
+        double m[9];
+        for (int k = 0; k < 9; ++k) {
+            m[k] = rows[k / 3][s][k % 3];
+        }
+        if (!(shares[s] > most * _kMasked) ||
+            !_Invert(m, options.singularRatio, &I.inverses[s * 9])) {
             I.inverses[s * 9] = std::numeric_limits<float>::quiet_NaN();
             out.singular.push_back(int(pointOf(s)));
+        } else if (_Limit(m, double(options.minimumEffect) * out.effect,
+                          &I.inverses[s * 9])) {
+            I.limited.push_back(int(s));
+            out.limited.push_back(int(pointOf(s)));
         }
     }
-    std::nth_element(shares.begin(), shares.begin() + measured / 2,
-                     shares.end());
-    out.effect = shares[measured / 2];
 
     if (out.effect < options.minimumEffect) {
         // Weak because the shape is off, or because the rig is small?
-        float full = 0.0f;
+        std::vector<float> fullShares;
         I.SetOverrides(&I.activation);
-        const bool reached = I.Reach(values, listed, step, &full);
+        const bool reached = I.Reach(values, listed, &fullShares);
         I.SetOverrides();
+        for (size_t s = 0; reached && s < measured; ++s) {
+            shares[s] = fullShares[pointOf(s)];
+        }
+        const float full = reached ? _Median(shares) : 0.0f;
         const float share = full > 0.0f ? out.effect / full : 0.0f;
         if (!reached || share < options.minimumEffect) {
             I.inverses.clear();
+            I.limited.clear();
+            out.singular.clear();
+            out.limited.clear();
             I.WriteSample(values, listed);
             out.effect = share;
             // A rig that hides the shape at any weight answers nothing either
@@ -624,6 +802,7 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
     out.pointCount = measured;
     out.bytes = I.inverses.capacity() * sizeof(float) +
                 I.slots.capacity() * sizeof(int) +
+                I.limited.capacity() * sizeof(int) +
                 I.posed.capacity() * sizeof(GfVec3f);
     return out;
 }
@@ -638,7 +817,7 @@ RigExecPosedShape::Update()
     std::vector<GfVec3f> posed;
     std::string reason;
     if (!I.Restore() || !I.Evaluate(&posed, &reason) ||
-        posed.size() != I.posed.size()) {
+        posed.size() != I.posed.size() || !I.Holds(posed, &reason)) {
         return false;
     }
     I.posed = std::move(posed);
@@ -693,7 +872,8 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
     _Impl &I = *_impl;
     RigExecPosedResidual out;
     if (I.inverses.empty()) {
-        out.reason = "no pose is measured";
+        out.reason = "no pose is measured, or the rig changed since; measure "
+                     "it again";
         return out;
     }
     if (posedDeltas.indices.size() != posedDeltas.offsets.size()) {
@@ -701,6 +881,27 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
         return out;
     }
     const size_t count = I.posed.size();
+    if (I.touched) {
+        // The sculpt was drawn over the mesh as it stood when measured.
+        std::vector<GfVec3f> now;
+        if (!I.Restore() || !I.Evaluate(&now, &out.reason)) {
+            I.inverses.clear();
+            return out;
+        }
+        bool same = now.size() == count;
+        for (size_t i = 0; same && i < count; ++i) {
+            same = GfIsClose(now[i], I.posed[i], 0.01 * I.step);
+        }
+        if (!same) {
+            I.inverses.clear();
+            out.reason = "the rig changed since this pose was measured; "
+                         "measure it again";
+            return out;
+        }
+        if (!I.Holds(now, &out.reason)) {
+            return out;
+        }
+    }
     std::vector<GfVec3f> values;
     std::vector<char> listed;
     if (!I.ReadSample(count, &values, &listed, &out.reason)) {
@@ -710,6 +911,10 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
     // What Solve can move, and where the sculpt wants it.
     RigExecPointOffsets offsets;
     std::vector<GfVec3f> goals;
+    /// The held back ones, which keep the first offset: correcting it would
+    /// add up to the offset they are held back from.
+    std::vector<char> held;
+    std::vector<int> singular;
     std::vector<char> edited(count, 0);
     for (size_t k = 0; k < posedDeltas.indices.size(); ++k) {
         const int point = posedDeltas.indices[k];
@@ -726,13 +931,17 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
         GfVec3f offset;
         if (!Solve(point, delta, &offset)) {
             ++out.skipped;
+            singular.push_back(point);
             continue;
         }
         offsets.indices.push_back(point);
         offsets.offsets.push_back(offset);
         goals.push_back(I.posed[size_t(point)] + delta);
+        held.push_back(I.Limited(I.Slot(point)));
     }
     if (offsets.indices.empty()) {
+        out.unreached = std::move(singular);
+        std::sort(out.unreached.begin(), out.unreached.end());
         out.reason = "no edited point can be sculpted in this pose";
         return out;
     }
@@ -755,10 +964,23 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
         }
         double worst = 0.0, sum = 0.0;
         std::vector<GfVec3f> corrections(goals.size(), GfVec3f(0.0f));
+        std::vector<int> unreached = singular;
+        size_t followed = 0;
         for (size_t k = 0; k < goals.size(); ++k) {
             const int point = offsets.indices[k];
             const GfVec3f error = goals[k] - posed[size_t(point)];
             const double length = error.GetLength();
+            if (held[k]) {
+                const double move =
+                    (goals[k] - I.posed[size_t(point)]).GetLength();
+                // Damping alone leaves a hundredth of a move it could make.
+                if (!(length <=
+                      std::max(double(options.tolerance), 0.01 * move))) {
+                    unreached.push_back(point);
+                }
+                continue;
+            }
+            ++followed;
             worst = std::max(worst, length);
             sum += length * length;
             Solve(point, error, &corrections[k]);
@@ -771,8 +993,11 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
         }
         if (pass == 0 || worst < double(out.maxError)) {
             out.maxError = float(worst);
-            out.rmsError = float(std::sqrt(sum / double(goals.size())));
+            out.rmsError =
+                float(std::sqrt(sum / double(std::max(followed, size_t(1)))));
             out.offsets = offsets;
+            std::sort(unreached.begin(), unreached.end());
+            out.unreached = std::move(unreached);
             out.spill = 0.0f;
             for (size_t i = 0; i < count; ++i) {
                 if (!edited[i]) {

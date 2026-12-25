@@ -56,7 +56,9 @@ struct RigExecPosedMeasureOptions {
     /// Points to measure, or every point when empty.
     std::vector<int> points;
     /// Refuse when less than this share of an offset reaches the mesh: the
-    /// shape would need offsets that many times larger than the sculpt.
+    /// shape would need offsets that many times larger than the sculpt. A
+    /// point that answers less than this share of the median one in some
+    /// direction has its offsets held back there.
     float minimumEffect = 0.05f;
     /// A point is singular when its weakest direction answers less than this
     /// share of its strongest.
@@ -67,11 +69,15 @@ struct RigExecPosedMeasure {
     bool ok = false;
     /// Why the pose cannot be sculpted; empty when ok.
     std::string reason;
-    /// The share of an offset that reaches the mesh, at the median point.
+    /// The share of an offset that reaches the mesh, at the median of the
+    /// points that answer at all: a weight may mask the others.
     float effect = 0.0f;
     size_t pointCount = 0;
     /// Measured points no offset can move as asked, in point order.
     std::vector<int> singular;
+    /// Measured points whose offsets are held back, in point order: following
+    /// the sculpt all the way would take offsets out of all proportion.
+    std::vector<int> limited;
     /// Memory the measurement holds until the next one.
     size_t bytes = 0;
     /// How long it took.
@@ -89,7 +95,11 @@ struct RigExecPosedResidual {
     std::string reason;
     /// The offsets to add to the sample, from the closest iteration.
     RigExecPointOffsets offsets;
-    /// Distance from the sculpt over the edited points that are not singular.
+    /// Edited points that could not follow, in point order: the singular ones,
+    /// and those held back that stay short of the sculpt.
+    std::vector<int> unreached;
+    /// Distance from the sculpt over the edited points that are neither
+    /// singular nor held back.
     float maxError = 0.0f;
     float rmsError = 0.0f;
     /// maxError of the offsets Solve gives, before any correction.
@@ -128,8 +138,9 @@ public:
 
     /// Evaluates the measured pose again once an edit to the shape is authored
     /// on the source stage. Keeps the measurement, so the next stroke in the
-    /// same pose needs no Measure. False when nothing is measured or the rig
-    /// no longer evaluates to the same points.
+    /// same pose needs no Measure. False when nothing is measured, the rig no
+    /// longer evaluates to the same points, or another edit changed how they
+    /// answer an offset: then Measure again.
     bool Update();
 
     /// The deformed mesh at the measured pose, as the rig publishes it.
@@ -143,7 +154,8 @@ public:
     RigExecPointOffsets Solve(const RigExecPointOffsets &posedDeltas) const;
 
     /// Solves \p posedDeltas, evaluates the sample with the result added and
-    /// corrects it. Nothing is authored on the source stage.
+    /// corrects it. Nothing is authored on the source stage. Refused when an
+    /// edit since the measurement changed the pose: then Measure again.
     RigExecPosedResidual Refine(const RigExecPointOffsets &posedDeltas,
                                 const RigExecPosedRefineOptions &options = {});
 
