@@ -442,6 +442,34 @@ TestFrozenCopies()
     CheckSame("frozen before the edit", old, warm(before));
 }
 
+// An edit whose arrays cannot all be placed leaves the program with part of
+// it: the program is rebuilt, whatever came before the failure.
+void
+TestAFailedReplacementRebuilds()
+{
+    Session s;
+    // The skin's weights are no longer where the program filed them.
+    const std::shared_ptr<const RigExecBakedOpProgram> program =
+        RigExecBakedProgramAccess::StepGraph(*s.evaluator.GetBakedProgram())
+            .opProgram;
+    auto &constants =
+        const_cast<RigExecBakedOpProgram &>(*program).layout.constants;
+    for (auto &constant : constants)
+        constant.port = kRigExecInvalidIndex;
+    const size_t builds = s.evaluator.GetBakedProgramBuildCount();
+    {
+        SdfChangeBlock block;
+        Paint(s.rig, kBent, 400);
+        PaintMask(s.rig, 0.25f);
+        RigExecAddShapeDeltas(s.rig.stage, s.rig.sample, Dab(12400, 900, 0.2f));
+    }
+    CHECK(s.evaluator.GetLastNoticeDisposition() ==
+          RigExecNoticeDisposition::Stale);
+    CheckFresh("a replacement that failed", s.rig.stage,
+               s.evaluator.Evaluate(UsdTimeCode::Default()));
+    CHECK(s.evaluator.GetBakedProgramBuildCount() == builds + 1);
+}
+
 } // namespace
 
 int
@@ -460,6 +488,7 @@ main()
     TestInfluencesNewToAGroup(true);
     TestSlots();
     TestFrozenCopies();
+    TestAFailedReplacementRebuilds();
     std::printf("testRigExecPaintedEdits: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }
