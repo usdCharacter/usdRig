@@ -1,5 +1,6 @@
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecBuiltins/builtins.h"
 #include "rigExecEvalCore/opSteps.h"
@@ -443,6 +444,43 @@ ReplaceConstant(const eval::OpStepLayout &layout, RigExecNodeId node,
     return false;
 }
 
+/// The content hash of part \p part of \p owner: 0 its weights or offsets,
+/// 1 its indices, whose \p size of the row or shape counts too.
+template <class Array>
+uint64_t
+HashPart(const std::array<int, 6> &key, const Array &array, uint64_t size)
+{
+    const uint64_t shape[2] = {uint64_t(array.size()), size};
+    uint64_t hash = frozenDetail::_HashBytes(1469598103934665603ULL, key.data(),
+                                             sizeof(key));
+    hash = frozenDetail::_HashBytes(hash, shape, sizeof(shape));
+    return array.empty() ? hash
+                         : frozenDetail::_HashBytes(hash, &*array.begin(),
+                                                    array.size() *
+                                                        sizeof(*array.begin()));
+}
+
+/// Files that \p after stands where \p before did. The hashes combine by
+/// exclusive or, so an edit costs the arrays it changed and nothing else,
+/// and one that puts Build's array back leaves no trace.
+template <class Before, class After>
+void
+FilePart(const Pinned &owner, int part, const Before &before,
+         uint64_t beforeSize, const After &after, uint64_t afterSize,
+         RigExecBakedReplacedValues *replaced)
+{
+    const std::array<int, 6> key = {int(owner.kind), owner.chain,
+                                    owner.revision,  owner.channel,
+                                    owner.sample,    part};
+    auto held = replaced->content.find(key);
+    if (held == replaced->content.end())
+        held = replaced->content.emplace(key, HashPart(key, before, beforeSize))
+                   .first;
+    const uint64_t now = HashPart(key, after, afterSize);
+    replaced->digest ^= held->second ^ now;
+    held->second = now;
+}
+
 /// Has the next run run op step \p op whatever its keys say.
 void
 SeedOp(Baked *B, uint32_t op)
@@ -490,6 +528,13 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
                          repin.weights.cdata(), repin.weights.size(), replaced))
         return false;
     const bool moved = !repin.indices.IsIdentical(revision.partitionIndices);
+    const VtFloatArray &weights = revision.opSkinWeights;
+    if (!repin.weights.IsIdentical(weights))
+        FilePart(repin.owner, 0, weights, 0, repin.weights, 0, replaced);
+    if (moved || repin.elementSize != revision.partitionElementSize)
+        FilePart(repin.owner, 1, revision.partitionIndices,
+                 uint64_t(revision.partitionElementSize), repin.indices,
+                 uint64_t(repin.elementSize), replaced);
     if (repin.elementSize != revision.partitionElementSize) {
         revision.partitionElementSize = repin.elementSize;
         replaced->elementSizes[node] = repin.elementSize;
@@ -550,6 +595,12 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
         RigExecBakedOpBlendLayout(*repin.layout);
     replaced->blends[node] = std::move(payload);
     replaced->nodes.insert(node);
+    const RigExecBlendSampleLayout &standing =
+        *revision.opBlendSamples[c][size_t(s)].layout;
+    FilePart(repin.owner, 0, standing.offsets, 0, repin.layout->offsets, 0,
+             replaced);
+    FilePart(repin.owner, 1, standing.indices, 0, repin.layout->indices, 0,
+             replaced);
     revision.opBlendSamples[c][size_t(s)].layout = repin.layout;
     auto &sample =
         revision.blendChannels[c].samples[size_t(repin.owner.sample)];
@@ -589,9 +640,12 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
 }
 
 bool
-ApplyWeight(Baked *B, const RigExecBakedRepin &repin)
+ApplyWeight(Baked *B, const RigExecBakedRepin &repin,
+            RigExecBakedReplacedValues *replaced)
 {
     const int object = repin.owner.revision;
+    FilePart(repin.owner, 0, B->weightObjects[size_t(object)].values, 0,
+             repin.weights, 0, replaced);
     std::copy(repin.weights.cbegin(), repin.weights.cend(),
               B->weightObjects[size_t(object)].values.begin());
     if (size_t(object) < B->weightProgram.size())
@@ -839,12 +893,16 @@ RigExecBakedApplyRepins(Baked *program,
                         ? ApplySkin(&B, repin, replaced.get())
                     : repin.owner.kind == Pinned::Kind::BlendSample
                         ? ApplyBlend(&B, repin, replaced.get())
-                        : ApplyWeight(&B, repin));
-    B.replacedValues = std::move(replaced);
+                        : ApplyWeight(&B, repin, replaced.get()));
+    const auto before = B.replacedValues;
+    B.replacedValues = replaced;
     // A frozen snapshot taken before now owes the edit.
     ++B.valueEditSerial;
     B.anyEdited = true;
-    return ok && RigExecBakedBindRepins(B, B.opState->run.get());
+    ok = ok && RigExecBakedBindRepins(B, B.opState->run.get());
+    if (!ok)
+        replaced->before = before;
+    return ok;
 }
 
 bool

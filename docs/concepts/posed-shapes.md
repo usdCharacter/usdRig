@@ -76,7 +76,7 @@ interpolators.
 
 ## Values and structure
 
-An edit of a shape's `rigExec:pointOffsets` and `rigExec:pointIndices`, of a
+An edit of a shape's `offsets` and `pointIndices`, of a
 [static weight](../nodes/static_weight.md)'s values, or of a
 [skin mover](../nodes/skin_mover.md)'s indices, weights and element size is
 taken by a compiled rig as a value: nothing is compiled again, whether or not

@@ -321,8 +321,8 @@ RigExecFrameCacheCompiledRigSignature(const RigExecRigEvaluator &evaluator)
 uint64_t
 RigExecCompiledProgram::GetConstantDigest() const noexcept
 {
-    // Exactly the fields RigExecProgramAvarPatch writes, plus the table it
-    // keeps beside them: per-binding constants and varying flags, the
+    // The content RigExecBakedApplyRepins replaced, and exactly the fields
+    // RigExecProgramAvarPatch writes, plus the table it keeps beside them: per-binding constants and varying flags, the
     // promoted set, the varying count, and the constant table. Working
     // state (avars, lastAvars) is history, not region, and is excluded --
     // it converges on the next run whatever the snapshot holds.
@@ -342,7 +342,10 @@ RigExecCompiledProgram::GetConstantDigest() const noexcept
     for (size_t promoted : _compiled->promotedAvars) {
         h = _HashBytes(h, &promoted, sizeof(promoted));
     }
-    return h;
+    // The painted arrays edits replaced, which no sampled input holds.
+    const uint64_t replaced =
+        _compiled->replacedValues ? _compiled->replacedValues->digest : 0;
+    return _HashBytes(h, &replaced, sizeof(replaced));
 }
 
 uint64_t

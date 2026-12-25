@@ -1144,6 +1144,16 @@ struct RigExecBakedReplacedValues {
     /// Influence slots per point, by Skin node.
     std::map<RigExecNodeId, int32_t> elementSizes;
     std::set<RigExecNodeId> nodes;
+    /// What tells the arrays standing from the ones Build captured, by
+    /// content: 0 where they are the same, so an undone edit reads as none.
+    /// Frame cache keys fold it (GetConstantDigest).
+    uint64_t digest = 0;
+    /// The content hash of every array replaced so far, by owner and part
+    /// (0 weights or offsets, 1 indices).
+    std::map<std::array<int, 6>, uint64_t> content;
+    /// After a replacement that failed: what the run may still read until
+    /// the rebuild.
+    std::shared_ptr<const RigExecBakedReplacedValues> before;
 };
 
 enum class RigExecBakedOpFamily : uint8_t {

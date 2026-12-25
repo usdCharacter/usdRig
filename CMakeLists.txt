@@ -2990,6 +2990,14 @@ target_compile_definitions(testRigExecPaintedEdits PRIVATE
 rigexec_add_test(NAME testRigExecPaintedEdits COMMAND testRigExecPaintedEdits)
 rigexec_add_graph_test(testRigExecPaintedEdits CONE_VERIFY)
 
+add_executable(testRigExecPaintedEditsCache tests/testRigExecPaintedEditsCache.cpp)
+target_link_libraries(testRigExecPaintedEditsCache PRIVATE
+    rigExecAuthoring rigExecImaging rigExecBake)
+target_compile_definitions(testRigExecPaintedEditsCache PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPaintedEditsCache
+    COMMAND testRigExecPaintedEditsCache)
+
 # The engine authors nothing: asserted by whole-scene equality rather than by
 add_executable(testRigExecNoAuthoring tests/testRigExecNoAuthoring.cpp)
 target_link_libraries(testRigExecNoAuthoring PRIVATE rigExecImaging)
@@ -3840,7 +3848,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecOpSteps
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
-    testRigExecPaintedEdits
+    testRigExecPaintedEdits testRigExecPaintedEditsCache
     testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
     testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
