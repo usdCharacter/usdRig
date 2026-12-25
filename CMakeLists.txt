@@ -2970,7 +2970,8 @@ target_compile_definitions(testRigExecPosedShape PRIVATE
 rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
 
 add_executable(testRigExecWeightAuthoring tests/testRigExecWeightAuthoring.cpp)
-target_link_libraries(testRigExecWeightAuthoring PRIVATE rigExecAuthoring)
+target_link_libraries(testRigExecWeightAuthoring PRIVATE
+    rigExec rigExecAuthoring)
 target_compile_definitions(testRigExecWeightAuthoring PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecWeightAuthoring

@@ -19,8 +19,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,7 +36,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace {
 
 using Floats = py::array_t<float, py::array::c_style | py::array::forcecast>;
-using Ints = py::array_t<int, py::array::c_style | py::array::forcecast>;
+/// Whole numbers, checked by Whole: numpy would cut 9.9 down to 9, take a mask
+/// for the points 0 and 1, and wrap what does not fit.
+using Ints = py::object;
 using Paths = std::vector<std::string>;
 /// {property path: number}.
 using Values = std::map<std::string, double>;
@@ -45,10 +49,21 @@ UsdStageRefPtr
 ToStage(const py::object &object)
 {
     pxr_boost::python::extract<UsdStagePtr> stage(object.ptr());
-    if (!stage.check()) {
+    if (object.is_none() || !stage.check() || !stage()) {
         throw py::type_error("needs a pxr.Usd.Stage");
     }
     return UsdStageRefPtr(stage());
+}
+
+/// Runs \p call, which may take long, without the interpreter lock, and one
+/// at a time over what \p busy guards.
+template <class Call>
+auto
+Long(std::recursive_mutex &busy, Call &&call)
+{
+    py::gil_scoped_release release;
+    const std::lock_guard<std::recursive_mutex> lock(busy);
+    return call();
 }
 
 /// A path from its text, an Sdf.Path, or anything with a path.
@@ -106,12 +121,60 @@ Texts(const SdfPathVector &paths)
     return out;
 }
 
-std::vector<int>
-ToInts(const std::optional<Ints> &array)
+py::array_t<int, py::array::c_style>
+Whole(const Ints &object)
 {
-    return array
-               ? std::vector<int>(array->data(), array->data() + array->size())
-               : std::vector<int>();
+    using Cast = py::array_t<int, py::array::c_style | py::array::forcecast>;
+    const py::array array = py::array::ensure(object);
+    if (!array) {
+        throw py::type_error("needs an array of whole numbers");
+    }
+    const char kind = array.dtype().kind();
+    if (array.size() > 0 && kind != 'i' && kind != 'u') {
+        throw py::type_error(
+            "needs whole numbers, not " +
+            py::str(array.dtype()).cast<std::string>() +
+            (kind == 'b' ? "; np.flatnonzero makes points of a mask" : ""));
+    }
+    if (array.size() > 0) {
+        const auto fits = [](auto from) {
+            using T = typename decltype(from)::value_type;
+            const T *data = from.data();
+            return std::all_of(data, data + from.size(), [](T value) {
+                return (value < T(0) || std::uint64_t(value) <= 0x7fffffffu) &&
+                       std::int64_t(value) >= -std::int64_t(0x80000000u);
+            });
+        };
+        using Signed = py::array_t<std::int64_t,
+                                   py::array::c_style | py::array::forcecast>;
+        using Unsigned = py::array_t<std::uint64_t,
+                                     py::array::c_style | py::array::forcecast>;
+        if (!(kind == 'u' ? fits(Unsigned(array)) : fits(Signed(array)))) {
+            throw py::value_error("a number does not fit 32 bits");
+        }
+    }
+    return Cast(array);
+}
+
+std::vector<int>
+ToInts(const Ints &object)
+{
+    const auto array = Whole(object);
+    return std::vector<int>(array.data(), array.data() + array.size());
+}
+
+/// Every point for None, which the C++ side writes as an empty list.
+std::vector<int>
+ToInts(const std::optional<Ints> &object)
+{
+    return object ? ToInts(*object) : std::vector<int>();
+}
+
+/// Whether a selection was given and holds nothing, which is not every point.
+bool
+IsNothing(const std::optional<Ints> &object)
+{
+    return object && ToInts(*object).empty();
 }
 
 std::vector<float>
@@ -125,16 +188,19 @@ ToFloats(const std::optional<Floats> &array)
 /// \p Deltas is RigExecShapeDeltas or RigExecPointOffsets.
 template <class Deltas>
 Deltas
-ToDeltas(const Ints &indices, const Floats &offsets)
+ToDeltas(const Ints &points, const Floats &offsets)
 {
-    if (offsets.size() != indices.size() * 3) {
-        throw py::value_error("needs one offset for each of " +
-                              std::to_string(indices.size()) + " points");
-    }
     Deltas out;
-    out.indices.assign(indices.data(), indices.data() + indices.size());
+    out.indices = ToInts(points);
+    const size_t count = out.indices.size();
+    if (size_t(offsets.size()) != count * 3 ||
+        (count > 0 && offsets.ndim() > 1 &&
+         offsets.shape(offsets.ndim() - 1) != 3)) {
+        throw py::value_error("needs one offset for each of " +
+                              std::to_string(count) + " points");
+    }
     const auto *from = reinterpret_cast<const GfVec3f *>(offsets.data());
-    out.offsets.assign(from, from + indices.size());
+    out.offsets.assign(from, from + count);
     return out;
 }
 
@@ -222,7 +288,19 @@ FromAdded(const RigExecAddedPose &added)
                     "shape"_a = Text(added.shape),
                     "new_interpolator"_a = added.newInterpolator,
                     "rotation_radius"_a = added.rotationRadius,
-                    "translation_radius"_a = added.translationRadius);
+                    "translation_radius"_a = added.translationRadius,
+                    "largest_change"_a = added.largestChange,
+                    "most_changed"_a = Text(added.mostChanged));
+}
+
+std::vector<RigExecControlValue>
+ToControls(const Values &values)
+{
+    std::vector<RigExecControlValue> out;
+    for (const auto &[property, value] : values) {
+        out.push_back({SdfPath(property), value});
+    }
+    return out;
 }
 
 RigExecNewPose
@@ -235,9 +313,7 @@ ToNewPose(const py::object &driver, const std::array<float, 4> &rotation,
     pose.driver = ToPath(driver);
     pose.rotation = GfQuatf(rotation[0], rotation[1], rotation[2], rotation[3]);
     pose.translation = GfVec3f(translation[0], translation[1], translation[2]);
-    for (const auto &[property, value] : controls) {
-        pose.controls.push_back({SdfPath(property), value});
-    }
+    pose.controls = ToControls(controls);
     pose.name = name;
     pose.type = TfToken(type);
     pose.interpolator = ToPath(interpolator);
@@ -274,7 +350,7 @@ public:
         : _stage(ToStage(stage)), _rig(ToPath(rig)), _evaluator(_stage, _rig)
     {
         std::vector<std::string> errors;
-        if (!_evaluator.Compile(&errors)) {
+        if (!Long(_busy, [&] { return _evaluator.Compile(&errors); })) {
             throw std::runtime_error(
                 "the rig does not compile" +
                 (errors.empty() ? std::string() : ": " + errors[0]));
@@ -291,9 +367,12 @@ public:
             entry.value = value;
             overrides.push_back(std::move(entry));
         }
-        _evaluator.SetInteractiveOverrides(std::move(overrides));
-        RigExecRigPose result = _evaluator.Evaluate(pose.time);
-        _evaluator.ClearInteractiveOverrides();
+        const RigExecRigPose result = Long(_busy, [&] {
+            _evaluator.SetInteractiveOverrides(std::move(overrides));
+            RigExecRigPose evaluated = _evaluator.Evaluate(pose.time);
+            _evaluator.ClearInteractiveOverrides();
+            return evaluated;
+        });
         if (!result.valid) {
             throw std::runtime_error("the rig does not evaluate" +
                                      (result.diagnostics.empty()
@@ -327,6 +406,9 @@ public:
     {
         const RigExecSculptPose pose = ToPose(_stage, time, overrides);
         py::list out;
+        if (IsNothing(points)) {
+            return out;
+        }
         for (const RigExecFiringShape &firing :
              RigExecListFiringShapes(_stage, _rig, ToPath(mesh), Evaluate(pose),
                                      pose, ToInts(points), minimumWeight)) {
@@ -351,17 +433,58 @@ public:
             _stage, ToPath(driver), Evaluate(ToPose(_stage, time, overrides))));
     }
 
+    SdfPath Turned(const SdfPathVector &controls, const RigExecSculptPose &pose,
+                   const Values &rest)
+    {
+        const RigExecSculptPose rested = ToPose(_stage, std::nullopt, rest);
+        return Long(_busy, [&] {
+            return RigExecFindTurnedJoint(_evaluator, _stage, controls, pose,
+                                          rested);
+        });
+    }
+
     std::string TurnedJoint(const py::iterable &controls,
                             const std::optional<double> &time,
-                            const Values &overrides)
+                            const Values &overrides, const Values &rest)
     {
-        return Text(RigExecFindTurnedJoint(_evaluator, _stage,
-                                           ToPaths(controls),
-                                           ToPose(_stage, time, overrides)));
+        return Text(
+            Turned(ToPaths(controls), ToPose(_stage, time, overrides), rest));
+    }
+
+    /// What the pose's controls reach, authored when \p write.
+    py::dict Reach(const py::object &pose, const std::optional<double> &time,
+                   const Values &overrides, int maxSteps, bool write)
+    {
+        const SdfPath path = ToPath(pose);
+        const RigExecPoseGoal goal = RigExecReadPoseGoal(_stage, path);
+        if (!goal.refused.empty()) {
+            throw py::value_error(Text(goal.refused[0].first) + " " +
+                                  goal.refused[0].second);
+        }
+        std::vector<std::pair<SdfPath, double>> values;
+        for (const RigExecControlValue &control : goal.values) {
+            values.emplace_back(control.property, control.value);
+        }
+        const RigExecSculptPose at = ToPose(_stage, time, overrides);
+        const RigExecPoseReach reach = Long(_busy, [&] {
+            return RigExecReachPose(_evaluator, _stage, path, values, at,
+                                    maxSteps);
+        });
+        Values reached;
+        for (const auto &[property, value] : reach.values) {
+            reached[Text(property)] = value;
+        }
+        if (write) {
+            RigExecSetControls(_stage, ToControls(reached), at.time);
+        }
+        return py::dict("values"_a = reached, "weight"_a = reach.weight,
+                        "recorded_weight"_a = reach.givenWeight,
+                        "evaluations"_a = reach.evaluations);
     }
 
     std::vector<float> Along(const py::object &pose, int steps,
-                             const std::optional<double> &time)
+                             const std::optional<double> &time,
+                             const Values &rest)
     {
         if (steps < 1) {
             throw py::value_error("needs one step or more");
@@ -369,17 +492,19 @@ public:
         const SdfPath path = ToPath(pose);
         std::vector<RigExecSculptPose> poses;
         for (int i = 0; i <= steps; ++i) {
-            const RigExecPoseGoal goal =
-                RigExecReadPoseGoal(_stage, path, float(i) / float(steps));
+            const RigExecPoseGoal goal = RigExecReadPoseGoal(
+                _stage, path, float(i) / float(steps), ToControls(rest));
             if (!goal.refused.empty()) {
                 throw py::value_error(Text(goal.refused[0].first) + " " +
                                       goal.refused[0].second);
             }
             poses.push_back(ToPose(_stage, time, FromValues(goal.values)));
         }
-        return RigExecEvaluateAlong(
-            _evaluator, _stage, poses,
-            path.AppendProperty(TfToken("outputs:weight")));
+        return Long(_busy, [&] {
+            return RigExecEvaluateAlong(
+                _evaluator, _stage, poses,
+                path.AppendProperty(TfToken("outputs:weight")));
+        });
     }
 
     /// Adds a pose, and a shape where there is a mover, for where \p controls
@@ -389,15 +514,13 @@ public:
                          const std::string &type,
                          const py::object &interpolator, bool propose,
                          const std::optional<double> &time,
-                         const Values &overrides)
+                         const Values &overrides, const Values &rest)
     {
         const RigExecSculptPose pose = ToPose(_stage, time, overrides);
         const SdfPathVector properties = ToPaths(controls);
         RigExecNewPose next;
         next.driver =
-            driver.is_none()
-                ? RigExecFindTurnedJoint(_evaluator, _stage, properties, pose)
-                : ToPath(driver);
+            driver.is_none() ? Turned(properties, pose, rest) : ToPath(driver);
         if (next.driver.IsEmpty()) {
             throw py::value_error("no joint is turned by these controls; name "
                                   "the driver");
@@ -425,7 +548,7 @@ public:
         next.type = TfToken(type);
         next.interpolator = ToPath(interpolator);
         return FromAdded(
-            propose ? RigExecProposePose(_stage, _rig, next)
+            propose ? RigExecProposePose(_stage, _rig, next, ToPath(mover))
                     : RigExecAddPose(_stage, _rig, next, ToPath(mover)));
     }
 
@@ -433,12 +556,14 @@ private:
     UsdStageRefPtr _stage;
     SdfPath _rig;
     RigExecRigEvaluator _evaluator;
+    std::recursive_mutex _busy;
 };
 
 /// RigExecPosedShape with the stage its overrides are typed by.
 struct Sculpt {
     UsdStageRefPtr stage;
     std::unique_ptr<RigExecPosedShape> shape;
+    std::recursive_mutex busy;
 };
 
 void
@@ -454,8 +579,12 @@ BindSculpt(py::module_ &m)
                  auto out = std::make_unique<Sculpt>();
                  out->stage = ToStage(stage);
                  std::string reason;
-                 out->shape = RigExecPosedShape::Open(out->stage, ToPath(rig),
-                                                      ToPath(sample), &reason);
+                 const SdfPath rigPath = ToPath(rig);
+                 const SdfPath samplePath = ToPath(sample);
+                 out->shape = Long(out->busy, [&] {
+                     return RigExecPosedShape::Open(out->stage, rigPath,
+                                                    samplePath, &reason);
+                 });
                  if (!out->shape) {
                      throw py::value_error(reason);
                  }
@@ -471,21 +600,35 @@ BindSculpt(py::module_ &m)
                 options.points = ToInts(points);
                 options.minimumEffect = minimumEffect;
                 options.singularRatio = singularRatio;
-                const RigExecPosedMeasure m = self.shape->Measure(
-                    ToPose(self.stage, time, overrides), options);
+                const RigExecSculptPose pose =
+                    ToPose(self.stage, time, overrides);
+                RigExecPosedMeasure m;
+                if (IsNothing(points)) {
+                    m.reason = "no points to measure";
+                } else {
+                    m = Long(self.busy, [&] {
+                        return self.shape->Measure(pose, options);
+                    });
+                }
                 return py::dict(
                     "ok"_a = m.ok, "reason"_a = m.reason, "effect"_a = m.effect,
                     "point_count"_a = m.pointCount,
                     "singular"_a = Array(m.singular.data(), m.singular.size()),
+                    "limited"_a = Array(m.limited.data(), m.limited.size()),
                     "bytes"_a = m.bytes, "seconds"_a = m.seconds);
             },
             "points"_a = py::none(), "time"_a = py::none(),
             "overrides"_a = Values(), "minimum_effect"_a = 0.05f,
             "singular_ratio"_a = 1e-3f,
-            "Measures how each point answers an offset at a pose.")
+            "Measures how each point answers an offset at a pose. singular\n"
+            "points cannot be moved; limited ones have offsets held back.")
         .def(
-            "update", [](Sculpt &self) { return self.shape->Update(); },
-            "Evaluates the same pose again after an edit was authored.")
+            "update",
+            [](Sculpt &self) {
+                return Long(self.busy, [&] { return self.shape->Update(); });
+            },
+            "Evaluates the same pose again after an edit was authored. False\n"
+            "when the rig answers otherwise now: measure() again.")
         .def_property_readonly(
             "points",
             [](const Sculpt &self) {
@@ -507,8 +650,11 @@ BindSculpt(py::module_ &m)
                 RigExecPosedRefineOptions options;
                 options.maxIterations = maxIterations;
                 options.tolerance = tolerance;
-                const RigExecPosedResidual r = self.shape->Refine(
-                    ToDeltas<RigExecPointOffsets>(indices, moves), options);
+                const auto deltas =
+                    ToDeltas<RigExecPointOffsets>(indices, moves);
+                const RigExecPosedResidual r = Long(self.busy, [&] {
+                    return self.shape->Refine(deltas, options);
+                });
                 return py::dict(
                     "ok"_a = r.ok, "reason"_a = r.reason,
                     "indices"_a = Array(r.offsets.indices.data(),
@@ -516,11 +662,21 @@ BindSculpt(py::module_ &m)
                     "offsets"_a = Points(r.offsets.offsets),
                     "max_error"_a = r.maxError, "rms_error"_a = r.rmsError,
                     "first_max_error"_a = r.firstMaxError, "spill"_a = r.spill,
-                    "evaluations"_a = r.evaluations, "skipped"_a = r.skipped);
+                    "evaluations"_a = r.evaluations, "skipped"_a = r.skipped,
+                    "unreached"_a =
+                        Array(r.unreached.data(), r.unreached.size()));
             },
             "indices"_a, "moves"_a, "max_iterations"_a = 4,
             "tolerance"_a = 1e-4f,
             "solve(), corrected against the evaluated rig, with its errors.");
+}
+
+/// The points a sample moves.
+size_t
+CountDeltas(const py::object &stage, const py::object &sample)
+{
+    return RigExecReadShapeDeltas(ToStage(stage), ToPath(sample))
+        .indices.size();
 }
 
 void
@@ -650,6 +806,9 @@ BindShapes(py::module_ &m)
         "scale_deltas",
         [](const py::object &stage, const py::object &sample, float factor,
            const std::optional<Ints> &points) {
+            if (IsNothing(points)) {
+                return CountDeltas(stage, sample);
+            }
             return RigExecScaleShapeDeltas(ToStage(stage), ToPath(sample),
                                            factor, ToInts(points));
         },
@@ -676,6 +835,9 @@ BindShapes(py::module_ &m)
         "copy_deltas",
         [](const py::object &stage, const py::object &from,
            const py::object &to, bool add, const std::optional<Ints> &points) {
+            if (IsNothing(points)) {
+                return CountDeltas(stage, to);
+            }
             return RigExecCopyShapeDeltas(ToStage(stage), ToPath(from),
                                           ToPath(to), add, ToInts(points));
         },
@@ -735,26 +897,31 @@ BindPoses(py::module_ &m)
 {
     m.def(
         "read_pose_goal",
-        [](const py::object &stage, const py::object &pose, float amount) {
-            const RigExecPoseGoal goal =
-                RigExecReadPoseGoal(ToStage(stage), ToPath(pose), amount);
+        [](const py::object &stage, const py::object &pose, float amount,
+           const Values &rest) {
+            const RigExecPoseGoal goal = RigExecReadPoseGoal(
+                ToStage(stage), ToPath(pose), amount, ToControls(rest));
             std::map<std::string, std::string> refused;
             for (const auto &[path, why] : goal.refused) {
                 refused[Text(path)] = why;
             }
             return py::make_tuple(FromValues(goal.values), refused);
         },
-        "stage"_a, "pose"_a, "amount"_a = 1.0f,
-        "({control: value} that reaches the pose, {control: why it cannot}).");
+        "stage"_a, "pose"_a, "amount"_a = 1.0f, "rest"_a = Values(),
+        "({control: value} that reaches the pose, {control: why it cannot}).\n"
+        "amount goes from rest, or a control's schema default, to the pose.");
     m.def(
         "go_to_pose",
         [](const py::object &stage, const py::object &pose, float amount,
-           const std::optional<double> &time) {
+           const std::optional<double> &time, const Values &rest) {
             return FromValues(RigExecGoToPose(ToStage(stage), ToPath(pose),
-                                              amount, ToTime(time)));
+                                              amount, ToTime(time),
+                                              ToControls(rest)));
         },
         "stage"_a, "pose"_a, "amount"_a = 1.0f, "time"_a = py::none(),
-        "Sets the controls that reach the pose. Returns {control: value}.");
+        "rest"_a = Values(),
+        "Sets the controls to what the pose recorded. Returns {control:\n"
+        "value}. RigWatcher.go_to_pose() checks that it is reached.");
     m.def(
         "find_interpolator",
         [](const py::object &stage, const py::object &rig,
@@ -776,10 +943,10 @@ BindPoses(py::module_ &m)
                     ToNewPose(driver, rotation, translation, controls, poseName,
                               type, interpolator);
                 return FromAdded(
-                    propose
-                        ? RigExecProposePose(ToStage(stage), ToPath(rig), pose)
-                        : RigExecAddPose(ToStage(stage), ToPath(rig), pose,
-                                         ToPath(mover)));
+                    propose ? RigExecProposePose(ToStage(stage), ToPath(rig),
+                                                 pose, ToPath(mover))
+                            : RigExecAddPose(ToStage(stage), ToPath(rig), pose,
+                                             ToPath(mover)));
             },
             "stage"_a, "rig"_a, "driver"_a, "rotation"_a,
             "translation"_a = std::array<float, 3>{0, 0, 0},
@@ -827,14 +994,36 @@ BindPoses(py::module_ &m)
              "Where a joint or control stands from its rest.")
         .def("find_turned_joint", &Watcher::TurnedJoint, "controls"_a,
              "time"_a = py::none(), "overrides"_a = Values(),
-             "The joint the controls turn most, or ''.")
+             "rest"_a = Values(), "The joint the controls turn most, or ''.")
+        .def(
+            "reach_pose",
+            [](Watcher &self, const py::object &pose,
+               const std::optional<double> &time, const Values &overrides,
+               int maxSteps) {
+                return self.Reach(pose, time, overrides, maxSteps, false);
+            },
+            "pose"_a, "time"_a = py::none(), "overrides"_a = Values(),
+            "max_steps"_a = 8,
+            "The weight a pose's recorded controls reach and, where it is\n"
+            "not 1, the values that bring it nearest. Authors nothing.")
+        .def(
+            "go_to_pose",
+            [](Watcher &self, const py::object &pose,
+               const std::optional<double> &time, const Values &overrides,
+               int maxSteps) {
+                return self.Reach(pose, time, overrides, maxSteps, true);
+            },
+            "pose"_a, "time"_a = py::none(), "overrides"_a = Values(),
+            "max_steps"_a = 8,
+            "reach_pose(), with the values set on the controls.")
         .def("weight_along_pose", &Watcher::Along, "pose"_a, "steps"_a = 16,
-             "time"_a = py::none(),
+             "time"_a = py::none(), "rest"_a = Values(),
              "The pose's weight from the rest to the pose, steps + 1 of them.")
         .def("add_pose_here", &Watcher::AddPoseHere, "controls"_a,
              "mover"_a = py::none(), "driver"_a = py::none(), "name"_a = "",
              "type"_a = "", "interpolator"_a = py::none(), "propose"_a = false,
              "time"_a = py::none(), "overrides"_a = Values(),
+             "rest"_a = Values(),
              "Adds a pose, and with a mover a shape it drives, where controls\n"
              "have put the rig. propose says what it would add.");
 }
@@ -928,8 +1117,9 @@ BindWeights(py::module_ &m)
         "(joint indices, joint weights), one row a point.");
     m.def(
         "write_skin_weights",
-        [](const py::object &stage, const py::object &mover,
-           const Ints &indices, const Floats &weights) {
+        [](const py::object &stage, const py::object &mover, const Ints &joints,
+           const Floats &weights) {
+            const auto indices = Whole(joints);
             if (indices.ndim() != 2 || weights.ndim() != 2 ||
                 indices.shape(0) != weights.shape(0) ||
                 indices.shape(1) != weights.shape(1)) {

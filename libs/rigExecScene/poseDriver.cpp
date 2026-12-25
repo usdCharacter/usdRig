@@ -14,6 +14,7 @@
 #include "pxr/usd/usd/relationship.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -21,6 +22,32 @@
 namespace rigExec {
 
 namespace {
+
+const TfToken _tPoseType(SchemaAttrText::rigExecPoseType);
+const TfToken _tTwistAxis(SchemaAttrText::rigExecTwistAxis);
+const TfToken _tRotation(SchemaAttrText::rigExecRotation);
+const TfToken _tTranslation(SchemaAttrText::rigExecTranslation);
+const TfToken _tEnableRotation(SchemaAttrText::rigExecEnableRotation);
+const TfToken _tEnableTranslation(SchemaAttrText::rigExecEnableTranslation);
+const TfToken _tDriver(SchemaAttrText::rigExecDriver);
+const TfToken _tDriverAttributes(SchemaAttrText::rigExecDriverAttributes);
+const TfToken _tWeight(SchemaAttrText::outputsWeight);
+const std::array<TfToken, 3> _tTurns = {TfToken(SchemaAttrText::avarsRx),
+                                        TfToken(SchemaAttrText::avarsRy),
+                                        TfToken(SchemaAttrText::avarsRz)};
+const std::array<TfToken, 3> _tMoves = {TfToken(SchemaAttrText::avarsTx),
+                                        TfToken(SchemaAttrText::avarsTy),
+                                        TfToken(SchemaAttrText::avarsTz)};
+const TfToken _tHardMinimum("limits:hard:minimum");
+const TfToken _tHardMaximum("limits:hard:maximum");
+const TfToken _tSwing("swing");
+const TfToken _tX("X");
+
+bool
+_Has(const std::array<TfToken, 3> &names, const TfToken &name)
+{
+    return std::find(names.begin(), names.end(), name) != names.end();
+}
 
 /// Sets \p pose's overrides on an evaluator and puts back what stood.
 class _Overrides {
@@ -53,9 +80,9 @@ private:
 
 template <class T>
 T
-_Value(const UsdPrim &prim, const char *name, T fallback)
+_Value(const UsdPrim &prim, const TfToken &name, T fallback)
 {
-    if (const UsdAttribute attribute = prim.GetAttribute(TfToken(name))) {
+    if (const UsdAttribute attribute = prim.GetAttribute(name)) {
         attribute.Get(&fallback);
     }
     return fallback;
@@ -111,22 +138,32 @@ _Length(const std::vector<double> &v)
 std::pair<double, double>
 _Limits(const UsdAttribute &attribute)
 {
-    const auto read = [&](const char *key, double fallback) {
-        VtValue value = attribute.GetCustomDataByKey(TfToken(key));
+    const auto read = [&](const TfToken &key, double fallback) {
+        VtValue value = attribute.GetCustomDataByKey(key);
         return value.CanCast<double>()
                    ? value.Cast<double>().UncheckedGet<double>()
                    : fallback;
     };
     constexpr double kNone = std::numeric_limits<double>::infinity();
-    return {read("limits:hard:minimum", -kNone),
-            read("limits:hard:maximum", kNone)};
+    return {read(_tHardMinimum, -kNone), read(_tHardMaximum, kNone)};
 }
 
+/// How hard, in radians a unit, a search holds on to the recorded values: too
+/// little to keep it from the target, enough to choose between ways there.
+constexpr double _kPull = 1e-4;
+/// The farthest from 0 a turn is left as it is, unless recorded farther: half a
+/// turn, and a little more so that one recorded there does not flip its sign.
+constexpr double _kTurn = 190.0;
+/// The farthest a control goes in one step, in its units.
+constexpr double _kStride = 40.0;
+
 /// The x of least length for which \p jacobian x is nearest -\p error, with
-/// \p damping on its diagonal. \p jacobian has a column a control.
+/// \p damping on its diagonal, and _kPull on x with its slope so far, \p pull.
+/// \p jacobian has a column a control.
 std::vector<double>
 _Step(const std::vector<std::vector<double>> &jacobian,
-      const std::vector<double> &error, double damping)
+      const std::vector<double> &error, const std::vector<double> &pull,
+      double damping)
 {
     const size_t n = jacobian.size();
     std::vector<std::vector<double>> m(n, std::vector<double>(n + 1, 0.0));
@@ -139,6 +176,8 @@ _Step(const std::vector<std::vector<double>> &jacobian,
             m[r][n] -= jacobian[r][k] * error[k];
         }
         trace += m[r][r];
+        m[r][r] += _kPull * _kPull;
+        m[r][n] -= pull[r];
     }
     std::vector<double> x(n, 0.0);
     if (!(trace > 0.0)) {
@@ -335,20 +374,18 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
         return next;
     };
     const auto weigh = [&](const std::vector<double> &x) {
-        return RigExecEvaluateAlong(
-            evaluator, stage, {posed(x)},
-            pose.AppendProperty(TfToken(SchemaAttrText::outputsWeight)))[0];
+        return RigExecEvaluateAlong(evaluator, stage, {posed(x)},
+                                    pose.AppendProperty(_tWeight))[0];
     };
     out.values = values;
     out.weight = out.givenWeight = weigh(given);
     const UsdPrim interpolator = prim.GetParent();
     SdfPathVector drivers, numbers;
-    if (const UsdRelationship rel = interpolator.GetRelationship(
-            TfToken(SchemaAttrText::rigExecDriver))) {
+    if (const UsdRelationship rel = interpolator.GetRelationship(_tDriver)) {
         rel.GetTargets(&drivers);
     }
-    if (const UsdRelationship rel = interpolator.GetRelationship(
-            TfToken(SchemaAttrText::rigExecDriverAttributes))) {
+    if (const UsdRelationship rel =
+            interpolator.GetRelationship(_tDriverAttributes)) {
         rel.GetTargets(&numbers);
     }
     constexpr float kReached = 1e-3f;
@@ -358,69 +395,95 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
     }
 
     _Target target;
-    target.type =
-        _Value(prim, SchemaAttrText::rigExecPoseType, TfToken("swing"));
-    const TfToken axis =
-        _Value(interpolator, SchemaAttrText::rigExecTwistAxis, TfToken("X"));
+    target.type = _Value(prim, _tPoseType, _tSwing);
+    const TfToken axis = _Value(interpolator, _tTwistAxis, _tX);
     target.axis = axis == "Y"   ? GfVec3d(0, 1, 0)
                   : axis == "Z" ? GfVec3d(0, 0, 1)
                                 : GfVec3d(1, 0, 0);
     target.rotation =
-        GfQuatd(_Value(prim, SchemaAttrText::rigExecRotation, GfQuatf(1.0f)))
-            .GetNormalized();
-    target.translation = GfVec3d(
-        _Value(prim, SchemaAttrText::rigExecTranslation, GfVec3f(0.0f)));
-    target.turns =
-        _Value(interpolator, SchemaAttrText::rigExecEnableRotation, true);
-    target.moves =
-        _Value(interpolator, SchemaAttrText::rigExecEnableTranslation, false);
+        GfQuatd(_Value(prim, _tRotation, GfQuatf(1.0f))).GetNormalized();
+    target.translation = GfVec3d(_Value(prim, _tTranslation, GfVec3f(0.0f)));
+    target.turns = _Value(interpolator, _tEnableRotation, true);
+    target.moves = _Value(interpolator, _tEnableTranslation, false);
 
-    std::vector<double> x = given;
-    {
-        _Overrides overrides(evaluator);
-        const auto measure = [&](const std::vector<double> &tried,
-                                 std::vector<double> *error) {
-            overrides.Set(posed(tried));
-            const RigExecDriverReading reading = RigExecMeasureDriver(
-                stage, drivers[0], evaluator.Evaluate(at.time));
-            *error = target.Error(reading);
-            return reading.ok;
-        };
-        std::vector<std::pair<double, double>> limits;
-        for (const UsdAttribute &control : controls) {
-            limits.push_back(_Limits(control));
+    // Only the channels of the kind the pose measures: the others it records,
+    // such as an IK switch, say how the rig is worked and not where it stands.
+    std::vector<size_t> free;
+    std::vector<std::pair<double, double>> limits;
+    for (size_t i = 0; i < controls.size(); ++i) {
+        limits.push_back(_Limits(controls[i]));
+        const TfToken &name = controls[i].GetName();
+        if ((target.turns && _Has(_tTurns, name)) ||
+            (target.moves && _Has(_tMoves, name))) {
+            free.push_back(i);
         }
+    }
+    if (free.empty()) {
+        return out;
+    }
+    _Overrides overrides(evaluator);
+    const auto measure = [&](const std::vector<double> &tried,
+                             std::vector<double> *error) {
+        overrides.Set(posed(tried));
+        const RigExecDriverReading reading = RigExecMeasureDriver(
+            stage, drivers[0], evaluator.Evaluate(at.time));
+        *error = target.Error(reading);
+        return reading.ok;
+    };
+    // Turns the controls from \p x until the driver stands on the target. Of
+    // the ways there it takes one near the recorded values.
+    const auto solve = [&](std::vector<double> x) {
+        const auto cost = [&](const std::vector<double> &tried,
+                              const std::vector<double> &error) {
+            double sum = 0.0;
+            for (size_t i : free) {
+                sum += std::pow(_kPull * (tried[i] - given[i]), 2);
+            }
+            return sum + std::pow(_Length(error), 2);
+        };
         std::vector<double> error;
-        bool ok = measure(x, &error);
+        if (!measure(x, &error)) {
+            return given;
+        }
         std::vector<std::vector<double>> jacobian;
         double damping = 1e-6;
-        for (int step = 0; ok && step < maxSteps && _Length(error) > 1e-5;
-             ++step) {
-            if (jacobian.empty()) {
-                for (size_t i = 0; ok && i < x.size(); ++i) {
-                    std::vector<double> nudged = x, moved;
-                    double nudge = 0.01 * std::max(1.0, std::abs(x[i]));
-                    if (x[i] + nudge > limits[i].second) {
-                        nudge = -nudge;
-                    }
-                    nudged[i] += nudge;
-                    ok = measure(nudged, &moved);
-                    for (size_t k = 0; k < moved.size(); ++k) {
-                        moved[k] = (moved[k] - error[k]) / nudge;
-                    }
-                    jacobian.push_back(std::move(moved));
+        for (int step = 0; step < maxSteps && _Length(error) > 1e-3; ++step) {
+            for (size_t f = jacobian.size(); f < free.size(); ++f) {
+                const size_t i = free[f];
+                double nudge = 0.01 * std::max(1.0, std::abs(x[i]));
+                if (x[i] + nudge > limits[i].second) {
+                    nudge = -nudge;
                 }
+                std::vector<double> nudged = x, moved;
+                nudged[i] += nudge;
+                if (!measure(nudged, &moved)) {
+                    return x;
+                }
+                for (size_t k = 0; k < moved.size(); ++k) {
+                    moved[k] = (moved[k] - error[k]) / nudge;
+                }
+                jacobian.push_back(std::move(moved));
             }
-            const std::vector<double> dx = _Step(jacobian, error, damping);
+            std::vector<double> pull;
+            for (size_t i : free) {
+                pull.push_back(_kPull * _kPull * (x[i] - given[i]));
+            }
+            std::vector<double> dx = _Step(jacobian, error, pull, damping);
+            double most = 0.0;
+            for (double d : dx) {
+                most = std::max(most, std::abs(d));
+            }
             std::vector<double> next = x, nextError;
-            for (size_t i = 0; i < x.size(); ++i) {
+            for (size_t f = 0; f < free.size(); ++f) {
+                const size_t i = free[f];
                 // A recorded value past a limit is left where it is.
                 const double low = std::min(limits[i].first, x[i]);
                 const double high = std::max(limits[i].second, x[i]);
-                next[i] = std::min(std::max(x[i] + dx[i], low), high);
+                next[i] = x[i] + dx[f] * std::min(1.0, _kStride / most);
+                next[i] = std::min(std::max(next[i], low), high);
             }
-            ok = ok && measure(next, &nextError);
-            if (ok && _Length(nextError) < _Length(error)) {
+            if (measure(next, &nextError) &&
+                cost(next, nextError) < cost(x, error)) {
                 x = next;
                 error = nextError;
                 jacobian.clear();
@@ -429,14 +492,70 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
                 damping *= 100.0;
             }
         }
+        // The same turn without the full ones in it, and rounding is no reason
+        // to move a channel.
+        for (size_t i : free) {
+            if (std::abs(x[i] - given[i]) < 1e-3) {
+                x[i] = given[i];
+            }
+            const double turned = std::remainder(x[i], 360.0);
+            if (_Has(_tTurns, controls[i].GetName()) &&
+                std::abs(x[i]) > std::max(_kTurn, std::abs(given[i])) &&
+                turned >= limits[i].first && turned <= limits[i].second) {
+                x[i] = turned;
+            }
+        }
+        return x;
+    };
+    const auto off = [](float weight) { return std::abs(weight - 1.0f); };
+    // A rig that was mirrored or zeroed anew since stands right with the signs
+    // turned, or with only the channel that moved most; a search from the
+    // recorded values may not get around to those.
+    double most = 0.0;
+    for (size_t i : free) {
+        most = std::max(most, std::abs(given[i]));
     }
-    if (x != given) {
-        const float weight = weigh(x);
-        if (std::abs(weight - 1.0f) < std::abs(out.weight - 1.0f)) {
+    std::vector<std::vector<double>> starts;
+    for (const bool alone : {false, true}) {
+        for (const double sign : {1.0, -1.0}) {
+            std::vector<double> start = given;
+            for (size_t i : free) {
+                const double value =
+                    alone && std::abs(given[i]) < most ? 0.0 : sign * given[i];
+                start[i] = value == given[i]
+                               ? value
+                               : std::max(std::min(value, limits[i].second),
+                                          limits[i].first);
+            }
+            if (std::find(starts.begin(), starts.end(), start) ==
+                starts.end()) {
+                starts.push_back(std::move(start));
+            }
+        }
+    }
+    for (const std::vector<double> &start : starts) {
+        const std::vector<double> x = solve(start);
+        bool sane = x != given;
+        for (size_t i : free) {
+            // Past 75 degrees from the recorded value, and from its
+            // mirror, it is another way to stand there and not the pose's.
+            const double from = std::remainder(x[i] - given[i], 360.0);
+            const double mirror = std::remainder(x[i] + given[i], 360.0);
+            sane =
+                sane &&
+                std::abs(x[i]) <= std::max(_kTurn, std::abs(given[i])) + 1e-9 &&
+                std::min(std::abs(from), std::abs(mirror)) <= 75.0;
+        }
+        const float weight = sane ? weigh(x) : out.weight;
+        // Values that do not get there either are no better than the pose's.
+        if (off(weight) < off(out.weight) && off(weight) <= 0.1f) {
             out.weight = weight;
             for (size_t i = 0; i < x.size(); ++i) {
                 out.values[i].second = x[i];
             }
+        }
+        if (off(out.weight) <= 0.01f) {
+            break;
         }
     }
     return out;

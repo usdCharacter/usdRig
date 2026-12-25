@@ -495,16 +495,29 @@ TestReach()
     CHECK(Near(reach.values[0].second, 70.0, 0.1) &&
           Near(reach.values[1].second, 20.0, 0.1));
     CHECK(eval.evaluator.GetInteractiveOverrides().empty());
-    // Within the control's limits it gets as near as it can.
-    stage->GetAttributeAtPath(kElbowRz).SetCustomDataByKey(
-        TfToken("limits:hard:maximum"), VtValue(60.0));
+    // Mirrored since, it is found with the signs turned. A channel of another
+    // kind that the pose records is not touched.
+    const SdfPath tx = kShapeElbow.AppendProperty(TfToken("avars:tx"));
+    reach = RigExecReachPose(eval.evaluator, stage, bent.pose,
+                             {{kElbowRz, -70.0}, {ry, -20.0}, {tx, 0.5}});
+    CHECK(Near(reach.weight, 1.0, 1e-3) &&
+          Near(reach.values[0].second, 70.0, 0.1) &&
+          reach.values[2].second == 0.5);
+    // Within the control's limits it gets near, or the values stay as given.
+    const UsdAttribute rz = stage->GetAttributeAtPath(kElbowRz);
+    const TfToken maximum("limits:hard:maximum");
+    rz.SetCustomDataByKey(maximum, VtValue(69.0));
     reach = RigExecReachPose(eval.evaluator, stage, bent.pose, off);
-    CHECK(reach.values[0].second <= 60.0 && reach.weight > reach.givenWeight &&
-          reach.weight < 0.999f);
-    RigExecSetControls(stage, {{kElbowRz, reach.values[0].second}});
+    CHECK(reach.values[0].second <= 69.0 && reach.weight > 0.9f &&
+          reach.weight < 0.9999f);
+    RigExecPoseReach stuck;
+    rz.SetCustomDataByKey(maximum, VtValue(46.0));
+    stuck = RigExecReachPose(eval.evaluator, stage, bent.pose, off);
+    CHECK(stuck.values == off && stuck.weight == stuck.givenWeight &&
+          stuck.weight < 0.9f);
+    RigExecSetControls(stage, {{kElbowRz, 50.5}, {ry, 7.0}});
     double value = 0.0;
-    CHECK(stage->GetAttributeAtPath(kElbowRz).Get(&value) &&
-          value == reach.values[0].second);
+    CHECK(stage->GetAttributeAtPath(kElbowRz).Get(&value) && value == 50.5);
 }
 
 void

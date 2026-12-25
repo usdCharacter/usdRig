@@ -93,7 +93,10 @@ std::vector<float> RigExecReadStaticWeight(const UsdStagePtr &stage,
 enum class RigExecWeightOp {
     /// A new object named by text, painted, sphere or plane, after the node:
     /// in the node's combine, or in a new one over the object that stood
-    /// alone. It leaves the weight as it is until it is edited.
+    /// alone. It leaves the weight as it is until it is edited: it starts at
+    /// 1 in a multiply or minimum, at 0.5 in an overlay and at 0 in the rest,
+    /// a volume by its strength. Nothing leaves an average as it is, so there
+    /// it goes in a new multiply over the average.
     Add = 0,
     /// Puts the node in a combine of its own.
     Wrap = 1,

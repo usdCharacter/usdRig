@@ -41,21 +41,33 @@ and the root mean square error, and how far points outside the stroke moved.
 
 Measuring refuses a pose where the shape is off or nearly so: no offset could
 answer there. A point whose matrix is close to singular, such as one skinned
-flat, is listed in `singular` and left alone.
+flat or masked, is listed in `singular` and left alone. One that hardly
+answers in some direction is listed in `limited`: its offset is held back
+there, since following the stroke would take one many times its size.
+`refine` names the edited points that stayed short in `unreached`.
+
+A measurement holds until something other than the sample's own offsets
+changes how the points answer. `update` then returns false and `refine`
+refuses: measure again.
 
 ## Poses
 
 | Call | Use |
 | --- | --- |
 | `go_to_pose(stage, pose, amount)` | Authors the values of `rigExec:poseControls` that reach a [pose](../nodes/pose_interpolator.md), or part of the way there. Refuses, with the reason, a pose with no values and a control that is animated, connected or missing. `read_pose_goal` returns the values and the reasons and authors nothing. |
-| `RigWatcher.add_pose_here(controls, mover)` | Adds a pose where the controls have put the rig, to the interpolator of the joint they turn, and a shape it drives. `propose=True` says what it would add. |
+| `RigWatcher.go_to_pose(pose)` | The same, evaluated: returns the weight the pose reaches and, where the recorded values fall short of 1, turns the controls that the pose names until it reads 1. When it finds no such values it sets the recorded ones. `reach_pose` authors nothing. |
+| `RigWatcher.add_pose_here(controls, mover)` | Adds a pose where the controls have put the rig, to the interpolator of the joint they turn, and a shape it drives. Its width stays within half the distance to the nearest pose, and `largest_change` says how much another pose's weight changes. A pose within a degree of another is refused. `propose=True` says what it would add. |
 | `RigWatcher.firing(mesh, points)` | The shapes that are on at a pose, heaviest first, with the pose and the samples behind each. |
 | `RigWatcher.weight_along_pose(pose)` | The pose's weight from the rest to the pose. |
 
 The values are the pose's own record, which evaluation never reads, so
-nothing keeps them right when the controls change under it. Look at the
-pose's weight after going there: on the shipped biped several shoulder poses
-stay well short of 1.
+nothing keeps them right when the controls change under it: on the shipped
+biped several shoulder poses stay well short of 1. `RigWatcher.go_to_pose`
+corrects most of them and reports the weight of the rest.
+
+Part of the way to a pose is measured from the controls' schema defaults,
+which need not be how the rig stands: the biped's are its T pose. Pass
+`rest={control: value}` to start from its own.
 
 ## Muting
 
