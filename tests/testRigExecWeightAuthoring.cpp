@@ -2,6 +2,7 @@
 // edit, what it leaves behind, and what it refuses.
 #include "rigExecAuthoring/weightAuthoring.h"
 
+#include "rigExec/api/rigEvaluator.h"
 #include "rigExecShapeStage.h"
 
 #include "pxr/base/plug/registry.h"
@@ -65,6 +66,7 @@ Refuses(const UsdStageRefPtr &stage, const std::string &why,
 
 struct Tree {
     UsdStageRefPtr stage = ShapeStage();
+    double radius = 2.0;
 
     std::vector<RigExecWeightNode> Read() const
     {
@@ -79,7 +81,7 @@ struct Tree {
         edit.text = text;
         edit.values = values;
         edit.pointCount = kPoints;
-        edit.radius = 2.0;
+        edit.radius = radius;
         RigExecApplyWeightEdit(stage, kShapeRig, kSkin, node, edit);
     }
 };
@@ -188,6 +190,165 @@ TestTree()
               .empty());
 }
 
+/// The mesh with the mover's weights as they stand.
+VtVec3fArray
+Posed(const UsdStageRefPtr &stage)
+{
+    RigExecRigEvaluator evaluator(stage, kShapeRig);
+    std::vector<std::string> errors;
+    CHECK(evaluator.Compile(&errors));
+    const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
+    CHECK(pose.valid);
+    for (const std::string &line : pose.diagnostics) {
+        ++failures;
+        std::printf("FAIL %s\n", line.c_str());
+    }
+    return pose.movedProperties.at(kShapeMeshPoints).Get<VtVec3fArray>();
+}
+
+// A new weight leaves the mesh where it is in every mode, and is still there
+// to edit.
+void
+TestAddIsNeutral()
+{
+    using Op = RigExecWeightOp;
+    for (const char *mode :
+         {"multiply", "add", "subtract", "max", "min", "average", "overlay"}) {
+        for (const char *kind : {"painted", "sphere", "plane"}) {
+            Tree tree;
+            // As far as the mesh reaches.
+            tree.radius = 4.5;
+            PoseShapeStage(tree.stage, 70.0, 0.0);
+            tree.Edit(Op::Add, SdfPath(), "painted");
+            const SdfPath first = tree.Read()[0].path;
+            std::vector<double> ramp;
+            for (size_t i = 0; i < kPoints; ++i) {
+                ramp.push_back(0.1 + 0.8 * double(i % 33) / 32.0);
+            }
+            tree.Edit(Op::Values, first, "", ramp);
+            tree.Edit(Op::Wrap, first);
+            tree.Edit(Op::Mode, tree.Read()[0].path, mode);
+            const VtVec3fArray before = Posed(tree.stage);
+            tree.Edit(Op::Add, first, kind);
+            const std::vector<RigExecWeightNode> nodes = tree.Read();
+            CHECK(nodes.size() == (std::string(mode) == "average" ? 4 : 3));
+            const VtVec3fArray after = Posed(tree.stage);
+            float apart = 0.0f;
+            for (size_t i = 0; i < before.size(); ++i) {
+                apart = std::max(apart, (before[i] - after[i]).GetLength());
+            }
+            if (!(apart < 1e-5f)) {
+                ++failures;
+                std::printf("FAIL %s in %s moves the mesh %g\n", kind, mode,
+                            apart);
+            }
+        }
+    }
+}
+
+// What a dynamic weight modulates is wrapped where it is bound.
+void
+TestDynamicBase()
+{
+    using Op = RigExecWeightOp;
+    using Kind = RigExecWeightKind;
+    Tree tree;
+    tree.Edit(Op::Add, SdfPath(), "painted");
+    const SdfPath painted = tree.Read()[0].path;
+    const SdfPath dynamic("/Char/Rig/Weights/Dynamic");
+    const UsdPrim prim =
+        tree.stage->DefinePrim(dynamic, TfToken("RigExecDynamicWeight"));
+    prim.CreateRelationship(TfToken("rigExec:baseWeight"), false)
+        .SetTargets({painted});
+    prim.CreateRelationship(TfToken("rigExec:weightTarget"), false)
+        .SetTargets({kShapeMeshPoints});
+    tree.stage->GetPrimAtPath(kSkin)
+        .GetRelationship(TfToken("rigExec:weightObject"))
+        .SetTargets({dynamic});
+    tree.Edit(Op::Wrap, painted);
+    std::vector<RigExecWeightNode> nodes = tree.Read();
+    CHECK(nodes.size() == 3 && nodes[1].kind == Kind::Combine &&
+          nodes[1].parent == 0 && nodes[2].path == painted &&
+          nodes[2].parent == 1);
+    tree.Edit(Op::Add, painted, "sphere");
+    CHECK(Refuses(tree.stage, "modulates one weight",
+                  [&] { tree.Edit(Op::Unwrap, nodes[1].path); }));
+    tree.Edit(Op::Remove, tree.Read()[3].path);
+    tree.Edit(Op::Unwrap, nodes[1].path);
+    nodes = tree.Read();
+    CHECK(nodes.size() == 2 && nodes[1].path == painted &&
+          !prim.GetRelationship(TfToken("rigExec:inputWeights"))
+               .HasAuthoredTargets());
+}
+
+// A weight another rig binds outlives its removal from this one.
+void
+TestSharedWeight()
+{
+    using Op = RigExecWeightOp;
+    Tree tree;
+    tree.Edit(Op::Add, SdfPath(), "painted");
+    const SdfPath painted = tree.Read()[0].path;
+    const SdfPath other("/Char/Other/Skin");
+    RigExecRigBuilder::Create(tree.stage, other.GetParentPath());
+    const UsdRelationship bound =
+        tree.stage->DefinePrim(other, TfToken("RigExecSkinMover"))
+            .CreateRelationship(TfToken("rigExec:weightObject"), false);
+    bound.SetTargets({painted});
+    tree.Edit(Op::Remove, painted);
+    CHECK(tree.Read().empty() && tree.stage->GetPrimAtPath(painted));
+}
+
+// An edit a stronger layer hides changes nothing and says so.
+void
+TestHidden()
+{
+    using Op = RigExecWeightOp;
+    Tree tree;
+    tree.Edit(Op::Add, SdfPath(), "painted");
+    const SdfPath painted = tree.Read()[0].path;
+    tree.Edit(Op::Add, painted, "sphere");
+    const std::vector<RigExecWeightNode> nodes = tree.Read();
+    const SdfPath fold = nodes[0].path, sphere = nodes[2].path;
+    const auto held = [&](const SdfPath &property, const VtValue &value,
+                          const std::function<void()> &edit) {
+        const UsdAttribute attribute = tree.stage->GetAttributeAtPath(property);
+        {
+            const UsdEditContext session(tree.stage,
+                                         tree.stage->GetSessionLayer());
+            attribute.Set(value);
+        }
+        CHECK(Refuses(tree.stage, "a stronger layer", edit));
+        const UsdEditContext session(tree.stage, tree.stage->GetSessionLayer());
+        attribute.Clear();
+    };
+    const std::vector<double> half(kPoints, 0.5);
+    held(fold.AppendProperty(TfToken("rigExec:combineMode")),
+         VtValue(TfToken("min")), [&] { tree.Edit(Op::Mode, fold, "add"); });
+    held(sphere.AppendProperty(TfToken("inputs:strength")), VtValue(0.75f),
+         [&] { tree.Edit(Op::Strength, sphere, "", {0.5}); });
+    held(sphere.AppendProperty(TfToken("inputs:falloffMax")), VtValue(9.0f),
+         [&] { tree.Edit(Op::Falloff, sphere, "", {0.5, 1.0}); });
+    const SdfPath values = painted.AppendProperty(TfToken("rigExec:values"));
+    held(values, VtValue(VtFloatArray(kPoints, 0.25f)),
+         [&] { tree.Edit(Op::Values, painted, "", half); });
+    held(values, VtValue(VtFloatArray(kPoints, 0.25f)),
+         [&] { tree.Edit(Op::SparseValues, painted, "", {3, 0.5, 0.0}); });
+    {
+        const UsdEditContext session(tree.stage, tree.stage->GetSessionLayer());
+        tree.stage->GetPrimAtPath(fold)
+            .GetRelationship(TfToken("rigExec:inputWeights"))
+            .SetTargets({painted, sphere});
+    }
+    CHECK(Refuses(tree.stage, "a stronger layer",
+                  [&] { tree.Edit(Op::Remove, sphere); }));
+    // One sample stands for every time.
+    tree.stage->GetAttributeAtPath(values).Set(VtFloatArray(kPoints, 0.25f),
+                                               UsdTimeCode(1.0));
+    CHECK(Refuses(tree.stage, "is animated",
+                  [&] { tree.Edit(Op::Values, painted, "", half); }));
+}
+
 float
 WeightOf(const UsdStageRefPtr &stage, int point, int influence)
 {
@@ -284,6 +445,27 @@ TestSkin()
     CHECK(Refuses(stage, "a stronger layer",
                   [&] { RigExecApplySkinEdit(stage, kSkin, edit); }));
 
+    // One sample stands for every time, so a default would show nowhere.
+    const UsdStageRefPtr keyed = ShapeStage();
+    keyed
+        ->GetAttributeAtPath(
+            kSkin.AppendProperty(TfToken("rigExec:jointWeights")))
+        .Set(table.weights, UsdTimeCode(1.0));
+    CHECK(Refuses(keyed, "animated or wired",
+                  [&] { RigExecApplySkinEdit(keyed, kSkin, edit); }));
+
+    // Without weights the size means nothing, whatever it says.
+    const UsdStageRefPtr none = ShapeStage();
+    for (const char *name : {"rigExec:jointWeights", "rigExec:jointIndices"}) {
+        none->GetAttributeAtPath(kSkin.AppendProperty(TfToken(name))).Block();
+    }
+    none->GetAttributeAtPath(
+            kSkin.AppendProperty(TfToken("rigExec:elementSize")))
+        .Set(0);
+    CHECK(RigExecReadSkinWeights(none, kSkin).elementSize == 1);
+    CHECK(Refuses(none, "has no point 0",
+                  [&] { RigExecFindPointInfluences(none, kSkin, 0); }));
+
     // A mover without weights gets a row for every point.
     const UsdStageRefPtr bare = ShapeStage();
     for (const char *name : {"rigExec:jointWeights", "rigExec:jointIndices"}) {
@@ -309,6 +491,10 @@ main()
         return 2;
     }
     TestTree();
+    TestAddIsNeutral();
+    TestDynamicBase();
+    TestSharedWeight();
+    TestHidden();
     TestSkin();
     std::printf("testRigExecWeightAuthoring: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;

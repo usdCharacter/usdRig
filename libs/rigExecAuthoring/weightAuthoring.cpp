@@ -252,21 +252,63 @@ _NewPath(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
     }
 }
 
+[[noreturn]] void
+_Hidden(const UsdPrim &prim, const TfToken &name)
+{
+    _Refuse(prim.GetPath().AppendProperty(name),
+            "a stronger layer than the edit target's holds it");
+}
+
 bool
 _SetTargets(const UsdPrim &prim, const TfToken &name, const SdfPathVector &to)
 {
     const UsdRelationship rel = prim.CreateRelationship(name, false);
-    return rel && rel.SetTargets(to);
+    if (!rel || !rel.SetTargets(to)) {
+        return false;
+    }
+    if (_Targets(prim, name) != to) {
+        _Hidden(prim, name);
+    }
+    return true;
 }
 
+template <class V>
+bool
+_Author(const UsdPrim &prim, const TfToken &name, const SdfValueTypeName &type,
+        SdfVariability variability, const V &value)
+{
+    const UsdAttribute attr =
+        prim.CreateAttribute(name, type, false, variability);
+    return attr && attr.Set(value);
+}
+
+/// Refuses an edit the stage does not show: a stronger layer's value, or
+/// samples, which a default never replaces.
+template <class V>
+void
+_RequireValue(const UsdPrim &prim, const TfToken &name, const V &value)
+{
+    V held;
+    const UsdAttribute attr = prim.GetAttribute(name);
+    if (attr && attr.GetNumTimeSamples() > 0) {
+        _Refuse(attr.GetPath(), "is animated");
+    }
+    if (!attr || !attr.Get(&held) || !(held == value)) {
+        _Hidden(prim, name);
+    }
+}
+
+/// Not for use inside a change block, where the stage does not show it yet.
 template <class V>
 bool
 _Set(const UsdPrim &prim, const TfToken &name, const SdfValueTypeName &type,
      SdfVariability variability, const V &value)
 {
-    const UsdAttribute attr =
-        prim.CreateAttribute(name, type, false, variability);
-    return attr && attr.Set(value);
+    if (!_Author(prim, name, type, variability, value)) {
+        return false;
+    }
+    _RequireValue(prim, name, value);
+    return true;
 }
 
 bool
@@ -279,18 +321,27 @@ _SetFloat(const UsdPrim &prim, const TfToken &name, double value)
 bool
 _SetDense(const UsdPrim &prim, const VtFloatArray &values)
 {
-    SdfChangeBlock block;
-    bool ok = _Set(prim, _tRepresentation, SdfValueTypeNames->Token,
-                   SdfVariabilityUniform, _tDense) &&
-              _Set(prim, _tValues, SdfValueTypeNames->FloatArray,
-                   SdfVariabilityUniform, values) &&
-              _Set(prim, _tDefaultWeight, SdfValueTypeNames->Float,
-                   SdfVariabilityUniform, 0.0f);
     const UsdAttribute indices = prim.GetAttribute(_tIndices);
-    if (ok && indices && indices.HasAuthoredValue()) {
-        ok = indices.Set(VtIntArray());
+    const bool indexed = indices && indices.HasAuthoredValue();
+    {
+        SdfChangeBlock block;
+        if (!_Author(prim, _tRepresentation, SdfValueTypeNames->Token,
+                     SdfVariabilityUniform, _tDense) ||
+            !_Author(prim, _tValues, SdfValueTypeNames->FloatArray,
+                     SdfVariabilityUniform, values) ||
+            !_Author(prim, _tDefaultWeight, SdfValueTypeNames->Float,
+                     SdfVariabilityUniform, 0.0f) ||
+            (indexed && !indices.Set(VtIntArray()))) {
+            return false;
+        }
     }
-    return ok;
+    _RequireValue(prim, _tRepresentation, _tDense);
+    _RequireValue(prim, _tValues, values);
+    _RequireValue(prim, _tDefaultWeight, 0.0f);
+    if (indexed) {
+        _RequireValue(prim, _tIndices, VtIntArray());
+    }
+    return true;
 }
 
 UsdPrim
@@ -304,11 +355,14 @@ _Define(const UsdStagePtr &stage, const SdfPath &path, const TfToken &type,
     return prim;
 }
 
-// Whether any weight binding under the rig still names the object.
+// Whether any weight binding on the stage still names the object: another rig
+// may share it.
 bool
-_Used(const UsdPrim &rig, const SdfPath &path)
+_Used(const UsdStagePtr &stage, const SdfPath &path)
 {
-    for (const UsdPrim &prim : UsdPrimRange::AllPrims(rig)) {
+    for (const UsdPrim &prim :
+         UsdPrimRange(stage->GetPseudoRoot(),
+                      UsdTraverseInstanceProxies(UsdPrimAllPrimsPredicate))) {
         for (const TfToken *name :
              {&_tWeightObject, &_tInputWeights, &_tBaseWeight}) {
             for (const SdfPath &target : _Targets(prim, *name)) {
@@ -324,9 +378,10 @@ _Used(const UsdPrim &rig, const SdfPath &path)
 // Removes an object nothing binds any more, and its inputs likewise. One
 // with prims inside it is left: they are not this edit's to remove.
 void
-_Discard(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &prim)
+_Discard(const UsdStagePtr &stage, const UsdPrim &prim)
 {
-    if (!prim || _Used(rig, prim.GetPath()) || !prim.GetAllChildren().empty()) {
+    if (!prim || _Used(stage, prim.GetPath()) ||
+        !prim.GetAllChildren().empty()) {
         return;
     }
     SdfPathVector inputs;
@@ -339,12 +394,12 @@ _Discard(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &prim)
         return;
     }
     for (const SdfPath &input : inputs) {
-        _Discard(stage, rig, stage->GetPrimAtPath(input.GetPrimPath()));
+        _Discard(stage, stage->GetPrimAtPath(input.GetPrimPath()));
     }
 }
 
-// Puts `with` where `node` is bound: in its combine's inputs, or on the
-// mover.
+// Puts `with` where `node` is bound: in its combine's inputs, as what a
+// dynamic weight modulates, or on the mover.
 bool
 _Replace(const UsdPrim &mover, const std::vector<RigExecWeightNode> &tree,
          int index, const SdfPathVector &with)
@@ -355,6 +410,13 @@ _Replace(const UsdPrim &mover, const std::vector<RigExecWeightNode> &tree,
     }
     const UsdPrim parent =
         mover.GetStage()->GetPrimAtPath(tree[size_t(node.parent)].path);
+    if (tree[size_t(node.parent)].kind == RigExecWeightKind::Dynamic) {
+        if (with.size() != 1) {
+            _Refuse(parent.GetPath(),
+                    "modulates one weight, not " + std::to_string(with.size()));
+        }
+        return _SetTargets(parent, _tBaseWeight, with);
+    }
     SdfPathVector inputs;
     for (const SdfPath &input : _Targets(parent, _tInputWeights)) {
         if (input.GetPrimPath() == node.path) {
@@ -401,17 +463,26 @@ _Add(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
     }
     const std::string mode =
         combine >= 0 ? tree[size_t(combine)].mode : "multiply";
+    // The value that leaves the fold it joins as it is. An average has none:
+    // the new object gets a multiply over it instead. One that folds nothing
+    // yet is 0, but for a multiply or a minimum, which are 1.
+    const bool empty =
+        combine >= 0 &&
+        _Targets(stage->GetPrimAtPath(tree[size_t(combine)].path),
+                 _tInputWeights)
+            .empty();
+    const bool over = mode == "average" && !empty;
+    const float neutral = mode == "multiply" || mode == "min" || over ? 1.0f
+                          : mode == "overlay" && !empty               ? 0.5f
+                                                                      : 0.0f;
     UsdPrim made;
     if (edit.text == "painted") {
         made = _Define(stage, _NewPath(stage, rig, mover, "painted"),
                        _tStaticType, target);
-        // Where the fold it joins leaves the others as they are.
-        const bool zero = mode == "add" || mode == "subtract" || mode == "max";
         if (!made ||
             !_Set(made, _tRangePolicy, SdfValueTypeNames->Token,
                   SdfVariabilityUniform, _tStrict) ||
-            !_SetDense(made,
-                       VtFloatArray(edit.pointCount, zero ? 0.0f : 1.0f))) {
+            !_SetDense(made, VtFloatArray(edit.pointCount, neutral))) {
             throw std::runtime_error("could not make a painted weight");
         }
     } else if (edit.text == "sphere" || edit.text == "plane") {
@@ -420,11 +491,12 @@ _Add(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
                        sphere ? _tSphereType : _tPlaneType, target);
         GfMatrix4d rest(1.0);
         rest.SetTranslateOnly(edit.center);
-        // Fully on out to the mesh's farthest point: the field is 1 on
-        // all of it until the band is pulled in.
+        // Fully on out to the mesh's farthest point, so the field is its
+        // strength on all of it until the band is pulled in.
         if (!made ||
             !_Set(made, _tRestSpace, SdfValueTypeNames->Matrix4d,
                   SdfVariabilityVarying, rest) ||
+            !_SetFloat(made, _tStrength, neutral) ||
             !_SetFloat(made, _tFalloffMin, edit.radius) ||
             !_SetFloat(made, _tFalloffMax, edit.radius * 1.5)) {
             throw std::runtime_error("could not make a " + edit.text +
@@ -438,13 +510,15 @@ _Add(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
     if (tree.empty()) {
         return _SetTargets(mover, _tWeightObject, {path});
     }
-    if (combine < 0) {
+    if (combine < 0 || over) {
+        const int under = std::max(combine, 0);
         const UsdPrim group =
             _Define(stage, _NewPath(stage, rig, mover, "combine"),
                     _tCombineType, target);
         return group &&
-               _SetTargets(group, _tInputWeights, {tree[0].path, path}) &&
-               _SetTargets(mover, _tWeightObject, {group.GetPath()});
+               _SetTargets(group, _tInputWeights,
+                           {tree[size_t(under)].path, path}) &&
+               _Replace(mover, tree, under, {group.GetPath()});
     }
     const UsdPrim group = stage->GetPrimAtPath(tree[size_t(combine)].path);
     SdfPathVector inputs;
@@ -597,6 +671,7 @@ _RequireEditableSkin(const UsdPrim &mover)
     for (const TfToken &name : {_tJointIndices, _tJointWeights}) {
         const UsdAttribute attribute = mover.GetAttribute(name);
         if (attribute && (attribute.ValueMightBeTimeVarying() ||
+                          attribute.GetNumTimeSamples() > 0 ||
                           attribute.HasAuthoredConnections())) {
             _Refuse(mover.GetPath(), "its joint weights are animated or wired");
         }
@@ -614,15 +689,15 @@ _WriteSkin(const UsdStagePtr &stage, const UsdPrim &mover,
     bool ok = true;
     {
         SdfChangeBlock block;
-        ok = _Set(mover, _tJointWeights, SdfValueTypeNames->FloatArray,
-                  SdfVariabilityVarying, next.weights);
+        ok = _Author(mover, _tJointWeights, SdfValueTypeNames->FloatArray,
+                     SdfVariabilityVarying, next.weights);
         if (ok && (!before || next.indices != before->indices)) {
-            ok = _Set(mover, _tJointIndices, SdfValueTypeNames->IntArray,
-                      SdfVariabilityVarying, next.indices);
+            ok = _Author(mover, _tJointIndices, SdfValueTypeNames->IntArray,
+                         SdfVariabilityVarying, next.indices);
         }
         if (ok && (!before || next.elementSize != before->elementSize)) {
-            ok = _Set(mover, _tElementSize, SdfValueTypeNames->Int,
-                      SdfVariabilityUniform, next.elementSize);
+            ok = _Author(mover, _tElementSize, SdfValueTypeNames->Int,
+                         SdfVariabilityUniform, next.elementSize);
         }
     }
     if (!ok) {
@@ -690,7 +765,7 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
         if (!_Replace(mover, tree, at, inputs)) {
             throw std::runtime_error("could not unwrap " + name);
         }
-        if (!_Used(rig, node.GetPath()) && node.GetAllChildren().empty()) {
+        if (!_Used(stage, node.GetPath()) && node.GetAllChildren().empty()) {
             stage->RemovePrim(node.GetPath());
         }
         return true;
@@ -715,7 +790,7 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
         if (!_Replace(mover, tree, gone, {})) {
             throw std::runtime_error("could not remove " + name);
         }
-        _Discard(stage, rig, stage->GetPrimAtPath(tree[size_t(gone)].path));
+        _Discard(stage, stage->GetPrimAtPath(tree[size_t(gone)].path));
         return true;
     }
     case RigExecWeightOp::Mode: {
@@ -793,15 +868,25 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
             indices.push_back(pair.first);
             values.push_back(pair.second);
         }
-        SdfChangeBlock block;
-        return _Set(node, _tRepresentation, SdfValueTypeNames->Token,
-                    SdfVariabilityUniform, _tSparse) &&
-               _Set(node, _tValues, SdfValueTypeNames->FloatArray,
-                    SdfVariabilityUniform, values) &&
-               _Set(node, _tIndices, SdfValueTypeNames->IntArray,
-                    SdfVariabilityUniform, indices) &&
-               _Set(node, _tDefaultWeight, SdfValueTypeNames->Float,
-                    SdfVariabilityUniform, _Unit(edit.values.back()));
+        const float rest = _Unit(edit.values.back());
+        {
+            SdfChangeBlock block;
+            if (!_Author(node, _tRepresentation, SdfValueTypeNames->Token,
+                         SdfVariabilityUniform, _tSparse) ||
+                !_Author(node, _tValues, SdfValueTypeNames->FloatArray,
+                         SdfVariabilityUniform, values) ||
+                !_Author(node, _tIndices, SdfValueTypeNames->IntArray,
+                         SdfVariabilityUniform, indices) ||
+                !_Author(node, _tDefaultWeight, SdfValueTypeNames->Float,
+                         SdfVariabilityUniform, rest)) {
+                return false;
+            }
+        }
+        _RequireValue(node, _tRepresentation, _tSparse);
+        _RequireValue(node, _tValues, values);
+        _RequireValue(node, _tIndices, indices);
+        _RequireValue(node, _tDefaultWeight, rest);
+        return true;
     }
     default:
         throw std::invalid_argument("unknown weight edit");
@@ -886,6 +971,15 @@ RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
     const UsdPrim root = _Prim(stage, rig);
     const UsdPrim moverPrim = _Prim(stage, mover);
     const UsdPrim nodePrim = node.IsEmpty() ? UsdPrim() : _Prim(stage, node);
+    if (_KindOf(nodePrim) == RigExecWeightKind::Static &&
+        edit.op >= RigExecWeightOp::Values) {
+        for (const TfToken &name : {_tValues, _tIndices}) {
+            const UsdAttribute attr = nodePrim.GetAttribute(name);
+            if (attr && attr.GetNumTimeSamples() > 0) {
+                _Refuse(attr.GetPath(), "is animated");
+            }
+        }
+    }
     // From Mode on, an edit changes nothing but the object's own values.
     const bool local = nodePrim && edit.op >= RigExecWeightOp::Mode;
     if (local && nodePrim.IsInstanceProxy()) {
@@ -907,6 +1001,8 @@ RigExecReadSkinWeights(const UsdStagePtr &stage, const SdfPath &mover)
         !(out.indices.empty() && out.weights.empty())) {
         _Refuse(mover, "its joint weights do not fit its joint indices");
     }
+    // Callers divide by it, and a mover without weights may say anything.
+    out.elementSize = std::max(out.elementSize, 1);
     return out;
 }
 
