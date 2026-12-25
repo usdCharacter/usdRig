@@ -45,15 +45,33 @@ struct RigExecPoseGoal {
 /// \p pose, 1. They are what a preview overrides. Throws when the pose does
 /// not say how it is reached. An animated control is no reason to refuse: an
 /// override stands in for its animation.
-RigExecPoseGoal RigExecReadPoseGoal(const UsdStagePtr &stage,
-                                    const SdfPath &pose, float amount = 1.0f);
+///
+/// The rest of a control is its value in \p rest, or else its schema's
+/// default. That default is often not how the rig stands by itself: a biped
+/// whose limbs are zeroed in the T pose may rest with its arms down. Pass the
+/// rig's own values to scrub from there.
+///
+/// The values are those the pose recorded, which a later change to the rig may
+/// have left short of it: RigExecReachPose (rigExecScene/poseDriver.h) reads
+/// the weight they reach and corrects them.
+RigExecPoseGoal
+RigExecReadPoseGoal(const UsdStagePtr &stage, const SdfPath &pose,
+                    float amount = 1.0f,
+                    const std::vector<RigExecControlValue> &rest = {});
 
-/// Sets the controls to RigExecReadPoseGoal's values and returns them, or
-/// changes nothing and throws when one of them cannot be set. A control with
-/// time samples gets one at \p time; other controls get a default value.
+/// Sets controls to numbers, or changes nothing and throws when one of them
+/// cannot be set. A control with time samples gets one at \p time, and the
+/// samples of weaker layers with it, which it would hide; other controls get a
+/// default value.
+void RigExecSetControls(const UsdStagePtr &stage,
+                        const std::vector<RigExecControlValue> &values,
+                        UsdTimeCode time = UsdTimeCode::Default());
+
+/// RigExecSetControls with RigExecReadPoseGoal's values, which it returns.
 std::vector<RigExecControlValue>
 RigExecGoToPose(const UsdStagePtr &stage, const SdfPath &pose,
-                float amount = 1.0f, UsdTimeCode time = UsdTimeCode::Default());
+                float amount = 1.0f, UsdTimeCode time = UsdTimeCode::Default(),
+                const std::vector<RigExecControlValue> &rest = {});
 
 /// A pose to add.
 struct RigExecNewPose {
@@ -81,11 +99,18 @@ struct RigExecAddedPose {
     bool newInterpolator = false;
     /// rigExec:rotationRadius (radians) and rigExec:translationRadius: from
     /// the falloff where the interpolator reads its widths from it, and else
-    /// fitted to the poses with RigExecRbfFitWidth. The other poses of an
-    /// existing interpolator keep theirs. 0 where a RigLogic solve, whose
-    /// width is on the interpolator, does not read them.
+    /// fitted to the poses with RigExecRbfFitWidth, and no more than half the
+    /// distance to the nearest pose. The other poses of an existing
+    /// interpolator keep theirs. 0 where a RigLogic solve, whose width is on
+    /// the interpolator, does not read them.
     float rotationRadius = 0.0f;
     float translationRadius = 0.0f;
+    /// The most the new pose changes the weight of an existing one, and which
+    /// one, sampled on the ways between the poses and the rest. Places nearer
+    /// the new pose than its nearest neighbor stands are its own to take and
+    /// do not count. Negative where it is not known, for a RigLogic solve.
+    float largestChange = 0.0f;
+    SdfPath mostChanged;
 };
 
 /// The interpolator under \p rig that measures \p driver and nothing else, or
@@ -96,10 +121,12 @@ SdfPath RigExecFindPoseInterpolator(const UsdStagePtr &stage,
 /// What RigExecAddPose would add. Authors nothing.
 RigExecAddedPose RigExecProposePose(const UsdStagePtr &stage,
                                     const SdfPath &rig,
-                                    const RigExecNewPose &pose);
+                                    const RigExecNewPose &pose,
+                                    const SdfPath &mover = SdfPath());
 
 /// Adds a pose and, with a blend-shape \p mover, an empty shape of the same
-/// name that the pose drives. Refused where a pose already stands.
+/// name that the pose drives. Refused within a degree of a pose that already
+/// stands there, which could hardly be told from it.
 RigExecAddedPose RigExecAddPose(const UsdStagePtr &stage, const SdfPath &rig,
                                 const RigExecNewPose &pose,
                                 const SdfPath &mover = SdfPath());
