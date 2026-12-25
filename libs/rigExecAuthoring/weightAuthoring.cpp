@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -305,8 +306,12 @@ bool
 _Set(const UsdPrim &prim, const TfToken &name, const SdfValueTypeName &type,
      SdfVariability variability, const V &value)
 {
-    if (!_Author(prim, name, type, variability, value)) {
-        return false;
+    {
+        // The attribute and its value: one change.
+        SdfChangeBlock block;
+        if (!_Author(prim, name, type, variability, value)) {
+            return false;
+        }
     }
     _RequireValue(prim, name, value);
     return true;
@@ -839,8 +844,18 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
         }
         const double lo = std::max(value(0), 0.0);
         const double hi = std::max(value(1), lo);
-        return _SetFloat(node, _tFalloffMin, lo) &&
-               _SetFloat(node, _tFalloffMax, hi);
+        {
+            SdfChangeBlock block;
+            if (!_Author(node, _tFalloffMin, SdfValueTypeNames->Float,
+                         SdfVariabilityVarying, float(lo)) ||
+                !_Author(node, _tFalloffMax, SdfValueTypeNames->Float,
+                         SdfVariabilityVarying, float(hi))) {
+                return false;
+            }
+        }
+        _RequireValue(node, _tFalloffMin, float(lo));
+        _RequireValue(node, _tFalloffMax, float(hi));
+        return true;
     }
     case RigExecWeightOp::Values: {
         if (entry.kind != RigExecWeightKind::Static ||
@@ -979,7 +994,14 @@ RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
                        const SdfPath &mover, const SdfPath &node,
                        const RigExecWeightEdit &edit)
 {
-    const UsdStageRefPtr stage = _Stage(stagePtr);
+    // From Mode on, an edit changes nothing but the object's own values, in
+    // one change block of its own.
+    const bool local = !node.IsEmpty() && edit.op >= RigExecWeightOp::Mode;
+    std::optional<RigExecOneEdit> once;
+    if (!local) {
+        once.emplace(stagePtr);
+    }
+    const UsdStageRefPtr stage = _Stage(once ? once->GetStage() : stagePtr);
     const UsdPrim root = _Prim(stage, rig);
     const UsdPrim moverPrim = _Prim(stage, mover);
     const UsdPrim nodePrim = node.IsEmpty() ? UsdPrim() : _Prim(stage, node);
@@ -992,8 +1014,6 @@ RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
             }
         }
     }
-    // From Mode on, an edit changes nothing but the object's own values.
-    const bool local = nodePrim && edit.op >= RigExecWeightOp::Mode;
     if (local && nodePrim.IsInstanceProxy()) {
         _Refuse(node, "is inside an instance");
     }
@@ -1003,6 +1023,9 @@ RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
                                  mover.GetString());
     }
     undo.Keep();
+    if (once) {
+        once->Commit();
+    }
 }
 
 RigExecSkinWeights

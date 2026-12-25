@@ -764,7 +764,9 @@ RigExecAddPose(const UsdStagePtr &stagePtr, const SdfPath &rig,
         throw std::invalid_argument("adding a pose needs a stage whose edit "
                                     "target can be written");
     }
-    const UsdStageRefPtr stage = TfCreateRefPtrFromProtectedWeakPtr(stagePtr);
+    RigExecOneEdit once(stagePtr);
+    const UsdStageRefPtr stage =
+        TfCreateRefPtrFromProtectedWeakPtr(once.GetStage());
     _Plan plan = _PlanPose(stage, rig, pose, mover);
     RigExecAddedPose &added = plan.added;
     RigExecStageEdit edit(stage, {rig});
@@ -801,6 +803,7 @@ RigExecAddPose(const UsdStagePtr &stagePtr, const SdfPath &rig,
         RigExecDriveShape(stage, added.shape, handle.GetWeightOutput());
     }
     edit.Keep();
+    once.Commit();
     return added;
 }
 

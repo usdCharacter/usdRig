@@ -1016,7 +1016,8 @@ SdfPath
 RigExecEnsureBlendShapeMover(const UsdStagePtr &stagePtr, const SdfPath &rig,
                              const SdfPath &mesh, const std::string &name)
 {
-    const UsdStageRefPtr stage = _Stage(stagePtr);
+    RigExecOneEdit once(stagePtr);
+    const UsdStageRefPtr stage = _Stage(once.GetStage());
     const SdfPath found = RigExecFindBlendShapeMover(stage, rig, mesh);
     if (!found.IsEmpty()) {
         return found;
@@ -1040,6 +1041,7 @@ RigExecEnsureBlendShapeMover(const UsdStagePtr &stagePtr, const SdfPath &rig,
                                  .AddBlendShapeMover(name)
                                  .GetPath();
         undo.Keep();
+        once.Commit();
         return path;
     }
     // A layer weaker than the one that lists the siblings cannot put another
@@ -1055,6 +1057,7 @@ RigExecEnsureBlendShapeMover(const UsdStagePtr &stagePtr, const SdfPath &rig,
         mover.SetRelationship(_tMoves, {points});
         if (first() == path) {
             undo.Keep();
+            once.Commit();
             return path;
         }
     }
@@ -1066,7 +1069,8 @@ SdfPath
 RigExecCreateShape(const UsdStagePtr &stagePtr, const SdfPath &mover,
                    const std::string &name)
 {
-    const UsdStageRefPtr stage = _Stage(stagePtr);
+    RigExecOneEdit once(stagePtr);
+    const UsdStageRefPtr stage = _Stage(once.GetStage());
     const UsdPrim prim = _Typed(stage, mover, _tMover);
     _RequireName(name);
     if (stage->GetPrimAtPath(mover.AppendChild(TfToken(name)))) {
@@ -1080,6 +1084,7 @@ RigExecCreateShape(const UsdStagePtr &stagePtr, const SdfPath &mover,
         _Hidden(mover.AppendProperty(_tBlendInputs));
     }
     undo.Keep();
+    once.Commit();
     return shape.GetPath();
 }
 
@@ -1162,7 +1167,8 @@ SdfPath
 RigExecDuplicateShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
                       const std::string &name)
 {
-    const _Owner owner = _OwnerOfShape(stagePtr, shape);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     const UsdStageRefPtr &stage = owner.stage;
     const SdfPath mover = owner.mover.GetPath();
     _RequireName(name);
@@ -1193,13 +1199,15 @@ RigExecDuplicateShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
         _Hidden(mover.AppendProperty(_tBlendInputs));
     }
     undo.Keep();
+    once.Commit();
     return path;
 }
 
 void
 RigExecRemoveShape(const UsdStagePtr &stagePtr, const SdfPath &shape)
 {
-    const _Owner owner = _OwnerOfShape(stagePtr, shape);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     const std::vector<UsdPrim> combination = _CombinationOf(owner.rig, shape);
     for (const _Referrer &referrer : _ReferrersOf(owner.stage, shape)) {
         const SdfPath prim = referrer.property.GetPrimPath();
@@ -1223,13 +1231,15 @@ RigExecRemoveShape(const UsdStagePtr &stagePtr, const SdfPath &shape)
     _SetTargets(owner.stage, owner.mover, _tBlendInputs, inputs);
     _RemovePrim(owner.stage, owner.shape);
     undo.Keep();
+    once.Commit();
 }
 
 SdfPath
 RigExecAddInBetween(const UsdStagePtr &stagePtr, const SdfPath &shape,
                     float activation, const std::string &name)
 {
-    const _Owner owner = _OwnerOfShape(stagePtr, shape);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     if (!std::isfinite(activation) || activation <= 0.0f) {
         _Refuse(shape, "an in-between needs an activation above 0");
     }
@@ -1278,13 +1288,15 @@ RigExecAddInBetween(const UsdStagePtr &stagePtr, const SdfPath &shape,
     const SdfPath path = _AddSparseSample(owner.stage, shape, unique,
                                           activation, deltas, owner.pointCount);
     undo.Keep();
+    once.Commit();
     return path;
 }
 
 void
 RigExecRemoveInBetween(const UsdStagePtr &stagePtr, const SdfPath &sample)
 {
-    const _Owner owner = _OwnerOfSample(stagePtr, sample);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfSample(once.GetStage(), sample);
     SdfPathVector samples = _Targets(owner.shape, _tSamples);
     samples.erase(std::remove(samples.begin(), samples.end(), sample),
                   samples.end());
@@ -1304,6 +1316,7 @@ RigExecRemoveInBetween(const UsdStagePtr &stagePtr, const SdfPath &sample)
     _SetTargets(owner.stage, owner.shape, _tSamples, samples);
     _RemovePrim(owner.stage, owner.sample);
     undo.Keep();
+    once.Commit();
 }
 
 RigExecShapeDeltas
@@ -1531,10 +1544,11 @@ RigExecPruneShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
 }
 
 size_t
-RigExecMakeShapeSparse(const UsdStagePtr &stage, const SdfPath &sample,
+RigExecMakeShapeSparse(const UsdStagePtr &stagePtr, const SdfPath &sample,
                        float tolerance)
 {
-    const _Owner owner = _OwnerOfSample(stage, sample);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfSample(once.GetStage(), sample);
     if (!std::isfinite(tolerance) || tolerance < 0.0f) {
         throw std::invalid_argument("the prune tolerance must be 0 or more");
     }
@@ -1553,6 +1567,7 @@ RigExecMakeShapeSparse(const UsdStagePtr &stage, const SdfPath &sample,
     _SetTargets(owner.stage, owner.sample, _tTargetPoints, {});
     _SetTargets(owner.stage, owner.sample, _tBlendShape, {path});
     undo.Keep();
+    once.Commit();
     return deltas.indices.size();
 }
 
@@ -1560,7 +1575,8 @@ void
 RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
                   const SdfPath &source)
 {
-    const _Owner owner = _OwnerOfShape(stagePtr, shape);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     const UsdStageRefPtr &stage = owner.stage;
     const SdfPath weight = shape.AppendProperty(_tWeight);
     if (!source.IsEmpty()) {
@@ -1589,13 +1605,15 @@ RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
         _Hidden(weight);
     }
     undo.Keep();
+    once.Commit();
 }
 
 void
 RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
                      const SdfPathVector &shapes, RigExecShapeCombine mode)
 {
-    const _Owner owner = _OwnerOfShape(stagePtr, shape);
+    RigExecOneEdit once(stagePtr);
+    const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     const UsdStageRefPtr &stage = owner.stage;
     const SdfPath weight = shape.AppendProperty(_tWeight);
     if (shapes.size() < 2) {
@@ -1662,6 +1680,7 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
         }
     }
     undo.Keep();
+    once.Commit();
 }
 
 } // namespace rigExec

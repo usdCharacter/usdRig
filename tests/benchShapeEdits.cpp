@@ -7,9 +7,16 @@
 // Prints numbers and asserts nothing, so it is not registered with ctest.
 //   benchShapeEdits [--points N] [--rounds N] [--threads N] [--no-posed]
 //                   [--save FILE]
+//   benchShapeEdits --stage FILE --rig PATH --mesh PATH [--rounds N]
 // --save writes the stage and stops, for benchEditLatency --stage FILE, which
 // splits an edit's cost by phase.
+// --stage adds shapes, combinations and poses to a rig instead, in the session
+// layer, and splits each into opening the private stage it is made on, making
+// it there, committing it (what recomposes the stage and tells its listeners),
+// the compile it asks for, by region, and the evaluation.
+#include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
+#include "rigExecAuthoring/stageEdit.h"
 #ifndef RIGEXEC_BENCH_NO_POSED
 #include "rigExec/api/posedShape.h"
 #endif
@@ -19,12 +26,15 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/base/work/threadLimits.h"
+#include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usd/relationship.h"
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <string>
 
 using namespace rigExec;
@@ -92,6 +102,119 @@ Row(const char *name, RigExecRigEvaluator &evaluator, int rounds,
                 valid ? "" : "  INVALID");
 }
 
+/// Adds to the rig of a stage, for --stage.
+int
+AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
+         int rounds)
+{
+    const UsdStageRefPtr stage = UsdStage::Open(file);
+    if (!stage) {
+        return 1;
+    }
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const SdfPath mover = RigExecEnsureBlendShapeMover(stage, rig, mesh);
+    const std::vector<RigExecShapeInfo> shapes =
+        RigExecListShapes(stage, mover);
+    // A joint the rig reads poses of already, so a pose joins its reader.
+    SdfPath driver;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        SdfPathVector joints;
+        if (prim.GetTypeName() == "RigExecPoseInterpolator" &&
+            prim.GetRelationship(TfToken("rigExec:driver"))
+                .GetTargets(&joints) &&
+            !joints.empty()) {
+            driver = joints[0];
+            break;
+        }
+    }
+    if (shapes.size() < 2 || driver.IsEmpty()) {
+        std::printf("needs two shapes and a pose of a joint\n");
+        return 1;
+    }
+    RigExecRigEvaluator evaluator(stage, rig);
+    const UsdTimeCode time = UsdTimeCode::Default();
+    if (!evaluator.Compile() || !evaluator.Evaluate(time).valid) {
+        std::printf("the rig does not evaluate\n");
+        return 1;
+    }
+    evaluator.SetProfilingEnabled(true);
+    const std::vector<
+        std::pair<const char *, std::function<void(const UsdStagePtr &, int)>>>
+        edits = {{"shape",
+                  [&](const UsdStagePtr &on, int round) {
+                      RigExecCreateShape(on, mover,
+                                         "BenchShape" + std::to_string(round));
+                  }},
+                 {"combination",
+                  [&](const UsdStagePtr &on, int round) {
+                      RigExecCombineShapes(
+                          on,
+                          RigExecCreateShape(
+                              on, mover, "BenchMix" + std::to_string(round)),
+                          {shapes[0].path, shapes[1].path},
+                          RigExecShapeCombine::Product);
+                  }},
+                 {"pose", [&](const UsdStagePtr &on, int round) {
+                      RigExecNewPose pose;
+                      const float half = 0.3f + 0.05f * float(round);
+                      pose.driver = driver;
+                      pose.rotation =
+                          GfQuatf(std::cos(half),
+                                  GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
+                      pose.name = "BenchPose" + std::to_string(round);
+                      RigExecAddPose(on, rig, pose, mover);
+                  }}};
+    std::printf("%zu shapes, concurrency %u\n%-12s %8s %8s %8s %8s %8s %8s "
+                "%8s  (medians, ms)\n",
+                shapes.size(), WorkGetConcurrencyLimit(), "add", "open",
+                "author", "commit", "compile", "evaluate", "total", "builds");
+    for (const auto &[name, edit] : edits) {
+        std::vector<double> open, author, commit, compile, evaluate, total;
+        std::map<std::string, std::vector<double>> regions;
+        size_t builds = evaluator.GetBakedProgramBuildCount();
+        bool valid = true;
+        for (int round = 0; round < rounds; ++round) {
+            evaluator.ClearProfile();
+            std::unique_ptr<RigExecOneEdit> once;
+            open.push_back(Milliseconds(
+                [&] { once = std::make_unique<RigExecOneEdit>(stage); }));
+            author.push_back(
+                Milliseconds([&] { edit(once->GetStage(), round); }));
+            commit.push_back(Milliseconds([&] {
+                once->Commit();
+                once.reset();
+            }));
+            const double next = Milliseconds(
+                [&] { valid = evaluator.Evaluate(time).valid && valid; });
+            double built = 0.0;
+            for (const RigExecProfileSummaryRow &row :
+                 evaluator.GetProfiler().Summarize()) {
+                const double ms = double(row.totalUs) / 1000.0;
+                if (row.category == "compile") {
+                    regions[row.name].push_back(ms);
+                }
+                if (row.name == "Compile") {
+                    built = ms;
+                }
+            }
+            compile.push_back(built);
+            evaluate.push_back(next - built);
+            total.push_back(open.back() + author.back() + commit.back() + next);
+        }
+        builds = evaluator.GetBakedProgramBuildCount() - builds;
+        std::printf("%-12s %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8zu%s\n", name,
+                    Median(open), Median(author), Median(commit),
+                    Median(compile), Median(evaluate), Median(total), builds,
+                    valid ? "" : "  INVALID");
+        for (const auto &[region, ms] : regions) {
+            if (Median(ms) >= 50.0) {
+                std::printf("    %-52s %8.1f\n", region.c_str(), Median(ms));
+            }
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
 int
@@ -99,7 +222,7 @@ main(int argc, char **argv)
 {
     int points = 100000, rounds = 9, threads = 0;
     bool posed = true;
-    std::string save;
+    std::string save, file, rig, mesh;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&](const char *flag) {
             return !std::strcmp(argv[i], flag) && i + 1 < argc;
@@ -110,6 +233,12 @@ main(int argc, char **argv)
             rounds = std::max(1, std::atoi(argv[++i]));
         } else if (value("--threads")) {
             threads = std::atoi(argv[++i]);
+        } else if (value("--stage")) {
+            file = argv[++i];
+        } else if (value("--rig")) {
+            rig = argv[++i];
+        } else if (value("--mesh")) {
+            mesh = argv[++i];
         } else if (value("--save")) {
             save = argv[++i];
         } else if (!std::strcmp(argv[i], "--no-posed")) {
@@ -125,6 +254,9 @@ main(int argc, char **argv)
     }
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
+    if (!file.empty()) {
+        return AddToRig(file, SdfPath(rig), SdfPath(mesh), rounds);
+    }
 
     ShapeStageOptions options;
     options.columns = std::max(33, int(std::sqrt(double(points) * 4.0)));

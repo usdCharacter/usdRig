@@ -2984,6 +2984,12 @@ target_compile_definitions(testRigExecPoseAuthoring PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
 
+add_executable(testRigExecOneEdit tests/testRigExecOneEdit.cpp)
+target_link_libraries(testRigExecOneEdit PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecOneEdit PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecOneEdit COMMAND testRigExecOneEdit)
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE

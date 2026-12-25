@@ -7,6 +7,7 @@
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
+#include "rigExecAuthoring/stageEdit.h"
 #include "rigExecAuthoring/weightAuthoring.h"
 #include "rigExecScene/poseDriver.h"
 
@@ -922,6 +923,20 @@ BindShapes(py::module_ &m)
         },
         "stage"_a, "shape"_a, "shapes"_a, "mode"_a = "product",
         "Drives a shape's weight from the evaluated weights of others.");
+    m.def(
+        "one_edit",
+        [](const py::object &stage, const py::function &edit) {
+            RigExecOneEdit once(ToStage(stage));
+            const pxr_boost::python::object given(once.GetStage());
+            const py::object made =
+                edit(py::reinterpret_borrow<py::object>(given.ptr()));
+            once.Commit();
+            return made;
+        },
+        "stage"_a, "edit"_a,
+        "Calls edit with a private stage and makes what it wrote there one "
+        "change of the stage, or none when it raises. Returns what edit does. "
+        "Each operation here is one change already: this is for several.");
     m.def(
         "mute_shapes",
         [](const py::iterable &shapes) {

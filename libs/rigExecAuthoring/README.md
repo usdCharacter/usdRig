@@ -26,7 +26,7 @@ build entry point; [CMakeLists.txt](../../CMakeLists.txt) defines the target.
 | [shapeAuthoring.h](shapeAuthoring.h) | `RigExecListShapes`, `RigExecCreateShape`, `RigExecAddShapeDeltas`, `RigExecAddInBetween`, `RigExecCombineShapes` and the rest | Blend shapes on a character that has a rig: [shapes, their samples and offsets](../../docs/concepts/posed-shapes.md), and what drives them. |
 | [poseAuthoring.h](poseAuthoring.h) | `RigExecGoToPose`, `RigExecReadPoseGoal`, `RigExecProposePose`, `RigExecAddPose`, `RigExecFindJointControls`, `RigExecFindOtherSide` | Sets the controls that reach a pose, and adds a pose with the shape it drives. |
 | [weightAuthoring.h](weightAuthoring.h) | `RigExecReadWeightTree`, `RigExecApplyWeightEdit`, `RigExecReadSkinWeights`, `RigExecWriteSkinWeights`, `RigExecApplySkinEdit`, `RigExecFindPointInfluences` | Reads and edits a mover's weight objects and a skin mover's weights. |
-| [stageEdit.h](stageEdit.h) | `RigExecStageEdit` | Puts back what an edit wrote unless the edit keeps it. The three above use it: a request that throws leaves the stage as it was. |
+| [stageEdit.h](stageEdit.h) | `RigExecOneEdit`, `RigExecStageEdit` | `RigExecOneEdit` makes the writes of one operation on a private stage and then in the edit target's layer as one change, so a listener that compiles the rig does it once; a host can put several operations in one. `RigExecStageEdit` puts back what an edit wrote unless the edit keeps it. The three above use them: a request that throws leaves the stage as it was. |
 | [schemaAuthoring.h](schemaAuthoring.h) | `RigExecSchemaPrim` | Strict, schema-backed edits. `Define` or `Get` a prim of one exact registered schema type, then `SetAttribute`, `SetRelationship`, `ClearAttribute`, `ApplyAPI`, or `SetReadPhase`. Property types and variability come from the registered prim definition; an undeclared property or a value of the wrong type throws before anything is authored. |
 
 They throw `std::invalid_argument` for an invalid request and
@@ -45,7 +45,7 @@ compiler finds a prim by its schema and wiring wherever it sits under
 | --- | --- |
 | Python `_rigexec` module | `rigexec.Builder`, `rigexec.MoverChain`, `rigexec.SchemaPrim`, `rigexec.binding.generate_skin_weights`, `rigexec.set_limb_zero_pose`, `rigexec.mirror_control_frames`, `rigexec.shapes`, and `rigexec.schema.<Type>.define` in [python/rigexec](../../python/rigexec/__init__.py) |
 | [examples/python](../../examples/python) | Sample rigs generated with the Python builder |
-| `testRigExecRigBuilder`, `testRigExecSchemaAuthoring`, `testRigExecShapeAuthoring`, `testRigExecPoseAuthoring`, `testRigExecWeightAuthoring` | Tests of this library |
+| `testRigExecRigBuilder`, `testRigExecSchemaAuthoring`, `testRigExecShapeAuthoring`, `testRigExecPoseAuthoring`, `testRigExecWeightAuthoring`, `testRigExecOneEdit` | Tests of this library |
 | Other C++ tests | Building their test stages |
 
 For worked examples, read [testRigExecRigBuilder.cpp](../../tests/testRigExecRigBuilder.cpp)

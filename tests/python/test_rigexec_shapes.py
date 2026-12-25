@@ -12,7 +12,7 @@ from test_rigexec_python import _setup_environment
 _setup_environment()
 
 import numpy as np  # noqa: E402
-from pxr import Sdf, Usd  # noqa: E402
+from pxr import Sdf, Tf, Usd  # noqa: E402
 import rigexec  # noqa: E402
 from rigexec import shapes  # noqa: E402
 
@@ -113,6 +113,33 @@ def test_shapes():
     assert [s["path"].rpartition("/")[2] for s in
             shapes.list_shapes(stage, mover)][-1] == "Swell"
     shapes.remove_shape(stage, shape)
+
+
+def test_one_edit():
+    """Each operation is one change of the stage, and one_edit makes several
+    so; a call that raises is none."""
+    stage = character()
+    mover = shapes.find_mover(stage, RIG, MESH)
+    elbow, shoulder = (s["path"] for s in shapes.list_shapes(stage, mover))
+    rounds = []
+    key = Tf.Notice.Register(Usd.Notice.ObjectsChanged,
+                             lambda *args: rounds.append(1), stage)
+    shapes.create_shape(stage, mover, "Puff")
+    assert len(rounds) == 1
+
+    def both(private, others=(elbow, shoulder)):
+        made = shapes.create_shape(private, mover, "Both")
+        shapes.combine_shapes(private, made, others)
+        assert private.GetPrimAtPath(made) and not stage.GetPrimAtPath(made)
+        return made
+    before = stage.GetRootLayer().ExportToString()
+    assert raises(ValueError, shapes.one_edit, stage,
+                  lambda private: both(private, [elbow]))
+    assert len(rounds) == 1
+    assert stage.GetRootLayer().ExportToString() == before
+    made = shapes.one_edit(stage, both)
+    assert len(rounds) == 2 and stage.GetPrimAtPath(made)
+    key.Revoke()
 
 
 def test_poses():
@@ -273,6 +300,7 @@ def main():
     rigexec.load_schema_plugin(sys.argv[1] if len(sys.argv) > 1 else None)
     test_example()
     test_shapes()
+    test_one_edit()
     test_poses()
     test_sculpt()
     test_weights()

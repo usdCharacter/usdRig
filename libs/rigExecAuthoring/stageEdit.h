@@ -1,4 +1,5 @@
-// An edit of several prims that happens whole or not at all.
+// An edit of several prims that happens whole or not at all, and that a
+// stage's listeners see as one change.
 #ifndef RIGEXEC_AUTHORING_STAGE_EDIT_H
 #define RIGEXEC_AUTHORING_STAGE_EDIT_H
 
@@ -6,6 +7,8 @@
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/usd/stage.h"
+
+#include <memory>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -36,6 +39,43 @@ private:
     SdfLayerRefPtr _backup;
     SdfPathVector _kept, _absent;
     bool _done = false;
+};
+
+/// Makes the many writes of one operation reach the stage's listeners as one
+/// change: a listener that compiles the rig on each would compile it dozens
+/// of times.
+///
+/// The operation works on GetStage(), a private stage that composes the same
+/// layers but for a copy of the edit target's, so it reads what it has
+/// written so far. Commit then makes the same changes in the edit target's
+/// layer, in one change block. An operation that throws first has not touched
+/// the stage.
+///
+/// GetStage() is the stage itself inside another such operation, which is on
+/// its private stage already, and where no copy can stand in for the edit
+/// target's layer: one that a reference or payload brings in, or a muted one.
+/// Commit then has nothing to do, and RigExecStageEdit still undoes.
+///
+/// The private stage sends notices of its own: a listener to every stage's
+/// has to look at the sender.
+class RigExecOneEdit {
+public:
+    explicit RigExecOneEdit(const UsdStagePtr &stage);
+    ~RigExecOneEdit();
+
+    RigExecOneEdit(const RigExecOneEdit &) = delete;
+    RigExecOneEdit &operator=(const RigExecOneEdit &) = delete;
+
+    const UsdStagePtr &GetStage() const
+    {
+        return _stage;
+    }
+    void Commit();
+
+private:
+    struct _Private;
+    UsdStagePtr _stage;
+    std::unique_ptr<_Private> _private;
 };
 
 } // namespace rigExec

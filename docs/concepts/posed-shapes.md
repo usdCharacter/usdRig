@@ -102,6 +102,24 @@ weights of other shapes, through `RigExecFloatMathMover`s on its
 the combination never fires. The shapes may be driven by different
 interpolators.
 
+## One change at a time
+
+Each call that edits shapes, poses or weights reaches the stage's listeners as
+one change, however many prims it makes, so a viewport compiles the rig once.
+`one_edit(stage, edit)` does the same for several: it calls `edit` with a
+private stage and makes what was written there one change, or none when `edit`
+raises.
+
+```python
+def both(stage):
+    shape = shapes.create_shape(stage, mover, "Both")
+    shapes.combine_shapes(stage, shape, [elbow, shoulder])
+shapes.one_edit(stage, both)
+```
+
+An edit target inside a reference or payload is written directly, one change
+for each prim and value.
+
 ## In usdview
 
 **RigExec > Animation Editors > Shape Editor**, tab **Shapes**, does the above

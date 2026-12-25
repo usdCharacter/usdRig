@@ -10,6 +10,7 @@
 #include "pxr/base/gf/vec3i.h"
 #include "pxr/base/tf/weakPtr.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/usd/attribute.h"
@@ -2119,6 +2120,8 @@ RigExecSkinMoverHandle::SetJointInfluences(const std::vector<int> &indices,
                 "skin mover jointWeights must be finite and non-negative");
         }
     }
+    // One change: a reader between them would see sizes that do not fit.
+    SdfChangeBlock block;
     _AuthorAttr(GetPrim(), SchemaAttrText::rigExecElementSize,
                 SdfValueTypeNames->Int, VtValue(elementSize));
     _AuthorAttr(GetPrim(), SchemaAttrText::rigExecJointIndices,
