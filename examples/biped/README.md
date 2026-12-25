@@ -228,6 +228,14 @@ turned over, which also turns its `ry` and `rz` the other way.
 The right controls take the same numbers with Z negated, so equal values
 pose both sides as mirror images. `R_Eye` keeps its Z and turns its `ry` and
 `rz` over instead, so equal values turn both eyes the same way.
+`testBipedFaceMirror` checks every pair.
+
+Poses and keys saved before the sides mirrored need their sign flipped on
+these channels: `tz` of every right control above but `R_LoLid` and `R_Eye`,
+and of the right ear, socket, inner cheek and mask controls; `tz` of
+`L_LoLid`; `ry` and `rz` of `R_Eye`; and every rotation of
+`R_UpTeeth_molar` and `R_LoTeeth_molar`. `R_Nostril` also stands in a new
+frame, so pose it again.
 
 Rotations of the other controls, scale avars and the dials (`cornerPinch`,
 `face:jawCompression`, ...) keep their units. So do the nose, nostrils, ears,

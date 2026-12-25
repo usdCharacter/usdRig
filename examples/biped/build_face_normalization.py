@@ -103,7 +103,8 @@ SIDES = (("L_", "l"), ("R_", "r"))
 
 # The rig's frames mirror X and Y between the sides and not Z. These controls'
 # Z is turned over, so that equal values pose both sides as mirror images.
-# The lower lids share a frame turned the other way.
+# The lower lids share a frame turned the other way. A name added to SIDED or
+# RIG_UNITS joins them; testBipedFaceMirror fails if its frames do not agree.
 DEPTH_TURNED = {"R_" + name for name in SIDED if name != "Eye"}
 DEPTH_TURNED.update("R_" + name for name in RIG_UNITS)
 DEPTH_TURNED.update(("R_UpLid", "L_LoLid"))
