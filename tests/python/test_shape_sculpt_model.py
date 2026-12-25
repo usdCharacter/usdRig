@@ -164,7 +164,14 @@ def test_edits():
     _Bend(stage, 0.0)
 
     before = _Text(stage)
+    rounds = []
+    key = Tf.Notice.Register(Usd.Notice.ObjectsChanged,
+                             lambda *unused: rounds.append(1), stage)
     made = model.Combine(rigged, [elbow, shoulder], "Both", "product", undo)
+    key.Revoke()
+    _Check(len(rounds) == 1,
+           "a combination is one change, which a viewport compiles the rig "
+           "for once: %d" % len(rounds))
     _Undone(stage, undo, before, "a combination")
     _Bend(stage, 90.0, 60.0)
     both = next(s for s in rigged.Shapes() if s.path == made)

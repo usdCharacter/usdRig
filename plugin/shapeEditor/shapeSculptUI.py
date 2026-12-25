@@ -700,7 +700,7 @@ class ShapesTab(QtWidgets.QWidget):
         added = model.NewShapeHere(
             self.rigged, model.TurnedChannels(self._api.selectedPrims,
                                               self.Time()),
-            self.name.text(), self.undo, self.Time(), self._Around)
+            self.name.text(), self.undo, self.Time())
         self._Done("added %s, driven by %s" % (added["shape"], added["pose"]),
                    added["shape"])
 
@@ -725,15 +725,8 @@ class ShapesTab(QtWidgets.QWidget):
             if shape not in chosen:
                 chosen.append(shape)
         made = model.Combine(self.rigged, chosen, self.name.text(),
-                             self.mode.currentData(), self.undo,
-                             self._Around)
+                             self.mode.currentData(), self.undo)
         self._Done("added %s" % made, made)
-
-    def _Around(self, edit):
-        """Runs an edit of many changes with the viewport's evaluation let
-        go, so that the rig is compiled once, after it."""
-        container = _Container(self._api)
-        return edit() if container is None else container.MuteLayers(edit)
 
     def _Needs(self):
         if self.rigged is None:

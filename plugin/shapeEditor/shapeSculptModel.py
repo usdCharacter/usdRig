@@ -275,17 +275,10 @@ def Recorded(recorder, undo, label, call):
     return result
 
 
-def _Structural(rigged, undo, label, call, around=None):
-    """An edit that adds or removes prims of the rig.
-
-    `around`, when given, is called with the edit and calls it: adding a pose
-    or a combination is some fifty changes, and a viewport that evaluates the
-    rig would compile it after each one.
-    """
-    def edit(*unused):
-        recorder = rigExecUndo.SpecRecorder(rigged.stage, [rigged.rig])
-        return Recorded(recorder, undo, label, call)
-    return around(edit) if around is not None else edit()
+def _Structural(rigged, undo, label, call):
+    """An edit that adds or removes prims of the rig."""
+    recorder = rigExecUndo.SpecRecorder(rigged.stage, [rigged.rig])
+    return Recorded(recorder, undo, label, call)
 
 
 def GoToPose(rigged, shape, undo=None, time=None):
@@ -321,21 +314,17 @@ def TurnedChannels(prims, time=None):
     return [str(a.GetPath()) for a in turned or channels]
 
 
-def NewShapeHere(rigged, controls, name="", undo=None, time=None,
-                 around=None):
+def NewShapeHere(rigged, controls, name="", undo=None, time=None):
     """A pose where `controls` have put the rig and a shape it drives."""
     from rigexec import shapes
     if not controls:
         raise ValueError("select the control that was turned to get here")
-    given = dict(name=name, time=TimeValue(time))
-    # Refused here, nothing has to be put back.
-    rigged.watcher.add_pose_here(controls, rigged.Mover() or None,
-                                 propose=True, **given)
 
     def add():
         mover = shapes.ensure_mover(rigged.stage, rigged.rig, rigged.mesh)
-        return rigged.watcher.add_pose_here(controls, mover, **given)
-    return _Structural(rigged, undo, "New Shape", add, around)
+        return rigged.watcher.add_pose_here(controls, mover, name=name,
+                                            time=TimeValue(time))
+    return _Structural(rigged, undo, "New Shape", add)
 
 
 def AddInBetween(rigged, shape, name="", undo=None):
@@ -371,18 +360,20 @@ def Mirror(rigged, shape, sample, axis, how, undo=None):
     return moved, len(unmatched), to or sample
 
 
-def Combine(rigged, chosen, name="", mode="product", undo=None, around=None):
+def Combine(rigged, chosen, name="", mode="product", undo=None):
     """A new shape that fires when all of `chosen` do."""
     from rigexec import shapes
 
-    def add():
+    mover = rigged.Mover()
+
+    def add(stage):
         made = shapes.create_shape(
-            rigged.stage, rigged.Mover(),
-            name or "_".join(s.name for s in chosen))
-        shapes.combine_shapes(rigged.stage, made, [s.path for s in chosen],
-                              mode)
+            stage, mover, name or "_".join(s.name for s in chosen))
+        shapes.combine_shapes(stage, made, [s.path for s in chosen], mode)
         return made
-    return _Structural(rigged, undo, "Combine Shapes", add, around)
+    # One change, so that a viewport compiles the rig once.
+    return _Structural(rigged, undo, "Combine Shapes",
+                       lambda: shapes.one_edit(rigged.stage, add))
 
 
 # -- strokes -----------------------------------------------------------------
