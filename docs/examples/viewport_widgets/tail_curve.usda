@@ -1,0 +1,26 @@
+#usda 1.0
+(
+    defaultPrim = "TailCurve"
+    doc = "2D: a curve with one knot per joint. Dragging a knot bends its neighbors too."
+)
+
+def "TailCurve"
+{
+    def RigExecWidget "Curve"
+    {
+        uniform token rigExec:widget:kind = "curve"
+        color3f guide:displayColor = (0.92, 0.93, 0.95)
+        rel rigExec:widget:drives = [
+            </TailCurve.avars:curl1>,
+            </TailCurve.avars:curl2>,
+            </TailCurve.avars:curl3>,
+        ]
+        rel rigExec:widget:callbacks = </TailCurve/Curve/Pull>
+
+        def RigExecWidgetCallback "Pull"
+        {
+            uniform token[] rigExec:callback:ops = ["angleDelta", "falloff", "clamp"]
+            custom double inputs:falloff:width = 1.2
+        }
+    }
+}

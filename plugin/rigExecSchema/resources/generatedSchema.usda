@@ -4386,6 +4386,187 @@ class RigExecTouchRegion "RigExecTouchRegion" (
     )
 }
 
+class "RigExecWidgetAPI" (
+    customData = {
+        string userDocBrief = "What a drag on this prim does."
+    }
+)
+{
+    rel rigExec:widget:callbacks (
+        customData = {
+            string userDocBrief = """The RigExecWidgetCallback prims that answer gestures on this
+        prim, at most one per rigExec:callback:event."""
+        }
+    )
+    uniform double rigExec:widget:default (
+        customData = {
+            string userDocBrief = "Where the widget rests, as a value of rigExec:widget:range."
+        }
+    )
+    uniform double2[] rigExec:widget:driveRanges = [] (
+        customData = {
+            string userDocBrief = """How far each drive goes over the widget's own range: one
+        (low, high) for each rigExec:widget:drives target, in the same order."""
+        }
+    )
+    rel rigExec:widget:drives (
+        customData = {
+            string userDocBrief = "The avars this prim edits, in order."
+        }
+    )
+    uniform double2 rigExec:widget:range = (0, 1) (
+        customData = {
+            string userDocBrief = "The widget's own value at the two ends of its travel."
+        }
+    )
+}
+
+class RigExecWidget "RigExecWidget" (
+    apiSchemas = ["RigExecWidgetAPI"]
+    customData = {
+        string userDocBrief = "One handle drawn in the viewport."
+    }
+)
+{
+    int[] guide:curveVertexCounts = [] (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:curveVertexCounts."
+        }
+    )
+    color3f guide:displayColor = (1, 0.85, 0.2) (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:displayColor."
+        }
+    )
+    float guide:displayOpacity = 1 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:displayOpacity."
+        }
+    )
+    uniform bool guide:displayOpacityInvert = 0 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:displayOpacityInvert."
+        }
+    )
+    uniform float guide:displayOpacityMin = 0.15 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:displayOpacityMin."
+        }
+    )
+    uniform token guide:drawMode = "wire" (
+        allowedTokens = ["wire", "geometry"]
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:drawMode."
+        }
+    )
+    double3 guide:offset = (0, 0, 0) (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:offset, in the guide:source frame."
+        }
+    )
+    quatf guide:orient = (1, 0, 0, 0) (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:orient, in the guide:source frame."
+        }
+    )
+    uniform token guide:planeNormal = "Y" (
+        allowedTokens = ["X", "Y", "Z"]
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:planeNormal."
+        }
+    )
+    point3f[] guide:points = [] (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:points."
+        }
+    )
+    double guide:scaleX = 1 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:scaleX."
+        }
+    )
+    double guide:scaleY = 1 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:scaleY."
+        }
+    )
+    double guide:scaleZ = 1 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:scaleZ."
+        }
+    )
+    uniform token guide:shape = "circle" (
+        allowedTokens = ["sphere", "circle", "box", "cube", "diamond", "pyramid", "custom"]
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:shape."
+        }
+    )
+    rel guide:source (
+        customData = {
+            string userDocBrief = """The controls or joints whose evaluated frames place this
+        widget."""
+        }
+    )
+    double guide:wireWidth = 0.05 (
+        customData = {
+            string userDocBrief = "As RigExecControl's guide:wireWidth."
+        }
+    )
+    uniform token rigExec:widget:anchor = "bottomLeft" (
+        allowedTokens = ["topLeft", "top", "topRight", "left", "center", "right", "bottomLeft", "bottom", "bottomRight"]
+        customData = {
+            string userDocBrief = "The viewport corner or edge a screen widget is pinned to."
+        }
+    )
+    uniform token rigExec:widget:kind = "guide" (
+        customData = {
+            string userDocBrief = "What draws this widget."
+        }
+    )
+    uniform token rigExec:widget:space = "frame" (
+        allowedTokens = ["frame", "screen"]
+        customData = {
+            string userDocBrief = "What places the widget."
+        }
+    )
+    uniform float2 ui:position = (24, 24) (
+        customData = {
+            string userDocBrief = """Inset from rigExec:widget:anchor, in points, for a screen
+        widget."""
+        }
+    )
+    uniform float2 ui:size = (120, 24) (
+        customData = {
+            string userDocBrief = "Width and height in points, for a screen widget."
+        }
+    )
+    uniform string ui:text = "" (
+        customData = {
+            string userDocBrief = "Label drawn beside the widget."
+        }
+    )
+}
+
+class RigExecWidgetCallback "RigExecWidgetCallback" (
+    customData = {
+        string userDocBrief = """How one gesture becomes avar values: a list of registered ops,
+    run in order."""
+    }
+)
+{
+    uniform token rigExec:callback:event = "drag" (
+        allowedTokens = ["drag", "click"]
+        customData = {
+            string userDocBrief = "The gesture this callback answers."
+        }
+    )
+    uniform token[] rigExec:callback:ops = [] (
+        customData = {
+            string userDocBrief = "Registered op names, first to last."
+        }
+    )
+}
+
 class RigExecLayeredSkinMover "RigExecLayeredSkinMover" (
     customData = {
         string userDocBrief = "Masked linear or dual-quaternion skin revision."

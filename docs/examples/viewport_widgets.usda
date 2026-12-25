@@ -1,0 +1,273 @@
+#usda 1.0
+(
+    """
+    Docs example: RigExecWidget, a rig that brings its own viewport handles.
+
+    A ball with a three-joint tail. The rig poses through two controls, Ball
+    and Tail, and four payloads in viewport_widgets/ add what a host draws
+    and drags: a cage on the ball, one ring per tail joint, a curve through
+    the whole tail and a slider that curls it. Each payload says what its widgets look like,
+    which avars they drive and how a drag becomes values. This layer says what
+    each widget moves with, because a payload cannot name a joint outside its
+    own prim.
+
+    A host reads only the composed result, so references in place of the
+    payloads, or a flattened copy of this stage, give the same widgets.
+    """
+    defaultPrim = "BallTail"
+    metersPerUnit = 0.01
+    startTimeCode = 1001
+    endTimeCode = 1024
+    timeCodesPerSecond = 24
+    upAxis = "Y"
+)
+
+def Xform "BallTail"
+{
+    def RigExecRoot "Rig"
+    {
+        uniform token rigExec:partition = "BallTail"
+
+        def RigExecControl "Ball" (
+            prepend apiSchemas = ["RigExecControlAPI"]
+            prepend payload = @./viewport_widgets/ball_cage.usda@
+        )
+        {
+            def RigExecControl "Tail" (
+                prepend apiSchemas = ["RigExecControlAPI"]
+                prepend payload = [
+                    @./viewport_widgets/tail_rings.usda@,
+                    @./viewport_widgets/tail_curve.usda@,
+                    @./viewport_widgets/tail_curl.usda@,
+                ]
+            )
+            {
+                custom double avars:curl1 = 0 (
+                    customData = {
+                        dictionary limits = {
+                            dictionary soft = {
+                                double minimum = -75
+                                double maximum = 75
+                            }
+                        }
+                    }
+                )
+                double avars:curl1.spline = {
+                    1001: 0; pre (0, 0); post linear,
+                    1012: 20; post linear,
+                    1024: 0; post linear,
+                }
+                custom double avars:curl2 = 0 (
+                    customData = {
+                        dictionary limits = {
+                            dictionary soft = {
+                                double minimum = -75
+                                double maximum = 75
+                            }
+                        }
+                    }
+                )
+                double avars:curl2.spline = {
+                    1001: 0; pre (0, 0); post linear,
+                    1012: 30; post linear,
+                    1024: 0; post linear,
+                }
+                custom double avars:curl3 = 0 (
+                    customData = {
+                        dictionary limits = {
+                            dictionary soft = {
+                                double minimum = -75
+                                double maximum = 75
+                            }
+                        }
+                    }
+                )
+                double avars:curl3.spline = {
+                    1001: 0; pre (0, 0); post linear,
+                    1012: 35; post linear,
+                    1024: 0; post linear,
+                }
+                custom double avars:sway1 = 0 (
+                    customData = {
+                        dictionary limits = {
+                            dictionary soft = {
+                                double minimum = -75
+                                double maximum = 75
+                            }
+                        }
+                    }
+                )
+                custom double avars:sway2 = 0 (
+                    customData = {
+                        dictionary limits = {
+                            dictionary soft = {
+                                double minimum = -75
+                                double maximum = 75
+                            }
+                        }
+                    }
+                )
+                custom double avars:sway3 = 0 (
+                    customData = {
+                        dictionary limits = {
+                            dictionary soft = {
+                                double minimum = -75
+                                double maximum = 75
+                            }
+                        }
+                    }
+                )
+                double guide:scaleX = 0.5
+                double guide:scaleZ = 0.5
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )
+
+                over "Ring1"
+                {
+                    rel guide:source = </BallTail/Rig/Joints/Body/Tail1>
+                }
+
+                over "Ring2"
+                {
+                    rel guide:source = </BallTail/Rig/Joints/Body/Tail1/Tail2>
+                }
+
+                over "Ring3"
+                {
+                    rel guide:source = </BallTail/Rig/Joints/Body/Tail1/Tail2/Tail3>
+                }
+
+                over "Curve"
+                {
+                    rel guide:source = [
+                        </BallTail/Rig/Joints/Body/Tail1>,
+                        </BallTail/Rig/Joints/Body/Tail1/Tail2>,
+                        </BallTail/Rig/Joints/Body/Tail1/Tail2/Tail3>,
+                    ]
+                }
+            }
+        }
+
+        def Scope "Solvers"
+        {
+            def RigExecFkChain "BallChain"
+            {
+                rel rigExec:controls = </BallTail/Rig/Ball>
+                rel rigExec:joints = </BallTail/Rig/Joints/Body>
+            }
+        }
+
+        def Scope "Joints"
+        {
+            def RigExecJoint "Body"
+            {
+                matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )
+
+                def RigExecJoint "Tail1"
+                {
+                    double avars:rx.connect = </BallTail/Rig/Ball/Tail.avars:sway1>
+                    double avars:rz.connect = </BallTail/Rig/Ball/Tail.avars:curl1>
+                    matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )
+
+                    def RigExecJoint "Tail2"
+                    {
+                        double avars:rx.connect = </BallTail/Rig/Ball/Tail.avars:sway2>
+                        double avars:rz.connect = </BallTail/Rig/Ball/Tail.avars:curl2>
+                        matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0.66, 0, 1) )
+
+                        def RigExecJoint "Tail3"
+                        {
+                            double avars:rx.connect = </BallTail/Rig/Ball/Tail.avars:sway3>
+                            double avars:rz.connect = </BallTail/Rig/Ball/Tail.avars:curl3>
+                            matrix4d rest:space = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0.72, 0, 1) )
+                        }
+                    }
+                }
+            }
+        }
+
+        def Scope "Movers"
+        {
+            def RigExecMatrixMover "BallFollow" (
+                prepend apiSchemas = ["RigExecMoverAPI"]
+            )
+            {
+                rel rigExec:moves = </BallTail/Geom/Ball>
+                rel rigExec:transform = </BallTail/Rig/Joints/Body>
+            }
+
+            def RigExecMatrixMover "Tail1Follow" (
+                prepend apiSchemas = ["RigExecMoverAPI"]
+            )
+            {
+                rel rigExec:moves = </BallTail/Geom/Tail1>
+                rel rigExec:transform = </BallTail/Rig/Joints/Body/Tail1>
+            }
+
+            def RigExecMatrixMover "Tail2Follow" (
+                prepend apiSchemas = ["RigExecMoverAPI"]
+            )
+            {
+                rel rigExec:moves = </BallTail/Geom/Tail2>
+                rel rigExec:transform = </BallTail/Rig/Joints/Body/Tail1/Tail2>
+            }
+
+            def RigExecMatrixMover "Tail3Follow" (
+                prepend apiSchemas = ["RigExecMoverAPI"]
+            )
+            {
+                rel rigExec:moves = </BallTail/Geom/Tail3>
+                rel rigExec:transform = </BallTail/Rig/Joints/Body/Tail1/Tail2/Tail3>
+            }
+        }
+    }
+
+    def Scope "Geom"
+    {
+        def Sphere "Ball"
+        {
+            color3f[] primvars:displayColor = [(0.96, 0.55, 0.2)]
+            double radius = 1
+        }
+
+        def Capsule "Tail1"
+        {
+            uniform token axis = "Y"
+            double height = 0.66
+            color3f[] primvars:displayColor = [(0.96, 0.7, 0.3)]
+            double radius = 0.3
+            double3 xformOp:translate = (0, 1.33, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Capsule "Tail2"
+        {
+            uniform token axis = "Y"
+            double height = 0.72
+            color3f[] primvars:displayColor = [(0.96, 0.7, 0.3)]
+            double radius = 0.24
+            double3 xformOp:translate = (0, 2.02, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        def Capsule "Tail3"
+        {
+            uniform token axis = "Y"
+            double height = 0.7
+            color3f[] primvars:displayColor = [(0.96, 0.7, 0.3)]
+            double radius = 0.17
+            double3 xformOp:translate = (0, 2.73, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+    }
+
+    def Camera "MainCam"
+    {
+        float2 clippingRange = (0.1, 100)
+        float focalLength = 35
+        float horizontalAperture = 20.95
+        float verticalAperture = 11.79
+        double3 xformOp:rotateXYZ = (-12, 25, 0)
+        double3 xformOp:translate = (5.2, 3.7, 11)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+}

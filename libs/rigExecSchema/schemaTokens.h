@@ -146,6 +146,9 @@ inline const PXR_NS::TfToken
     RigExecVec3fMathMover(SchemaTypeName::RigExecVec3fMathMover);
 inline const PXR_NS::TfToken
     RigExecVolumeCorrectMover(SchemaTypeName::RigExecVolumeCorrectMover);
+inline const PXR_NS::TfToken RigExecWidget(SchemaTypeName::RigExecWidget);
+inline const PXR_NS::TfToken
+    RigExecWidgetCallback(SchemaTypeName::RigExecWidgetCallback);
 inline const PXR_NS::TfToken
     RigExecWrinkleMover(SchemaTypeName::RigExecWrinkleMover);
 } // namespace SchemaType

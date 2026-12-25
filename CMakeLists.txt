@@ -3127,6 +3127,12 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_wire_invariant.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    # A rig's own viewport handles: the composed stage is all a host needs,
+    # however it was composed, and no evaluated frame depends on one.
+    rigexec_add_test(NAME testRigExecViewportWidgetsPython
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_viewport_widgets.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     # The deformation stack must keep running in its authored order: the head
     # wires are the first four deformers on the face and everything after
     # them is shaped by what they leave behind.

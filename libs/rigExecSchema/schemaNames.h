@@ -16,6 +16,7 @@ namespace rigExec {
 namespace SchemaNamePrefix {
 inline constexpr const char *const type = "RigExec";
 inline constexpr const char *const touchType = "RigExecTouch";
+inline constexpr const char *const widgetType = "RigExecWidget";
 inline constexpr const char *const attribute = "rigExec:";
 inline constexpr const char *const avars = "avars:";
 inline constexpr const char *const rest = "rest:";
@@ -188,6 +189,10 @@ inline constexpr const char *const RigExecVolumeWeight = "RigExecVolumeWeight";
 inline constexpr const char *const RigExecVisibilityAPI =
     "RigExecVisibilityAPI";
 inline constexpr const char *const RigExecWeightObject = "RigExecWeightObject";
+inline constexpr const char *const RigExecWidget = "RigExecWidget";
+inline constexpr const char *const RigExecWidgetAPI = "RigExecWidgetAPI";
+inline constexpr const char *const RigExecWidgetCallback =
+    "RigExecWidgetCallback";
 inline constexpr const char *const RigExecWrinkleMover = "RigExecWrinkleMover";
 inline constexpr const char *const RigExecXformable = "RigExecXformable";
 } // namespace SchemaTypeName

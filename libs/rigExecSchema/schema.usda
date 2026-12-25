@@ -4295,6 +4295,247 @@ class RigExecTouchRegion "RigExecTouchRegion" (
 }
 
 ################################################################
+# Viewport widgets. Handles a rig brings with it: what to draw,
+# what it moves with, which avars it drives, and how a drag becomes
+# their values. Host data like the picker: nothing here is
+# evaluated, and a rig gives the same frames with or without it.
+# See docs/specs/viewport-widgets.md.
+################################################################
+
+class "RigExecWidgetAPI" (
+    inherits = </APISchemaBase>
+    customData = {
+        string className = "WidgetAPI"
+        token apiSchemaType = "singleApply"
+    }
+    doc = """What a drag on this prim does. Built into RigExecWidget. Apply
+    it to a RigExecControl to give the control's own guide shape a drag of
+    its own, in place of only selecting the control.
+
+    Nothing here is inferred from a prim's name or position. A prim with no
+    rigExec:widget:drives target, or no live callback, cannot be dragged.
+
+    Read from the composed stage and nowhere else. Which layer or arc
+    brought an opinion makes no difference, so a payload, a reference and
+    a prim authored in place all give the same widget."""
+)
+{
+    rel rigExec:widget:drives (
+        doc = """The avars this prim edits, in order. Each target is an
+        `avars:` attribute on a RigExecControl or RigExecJoint of the same
+        RigExecRoot. A gesture writes these attributes and no others.
+
+        The order is the order of the values a callback produces. A target
+        that is a proxy avar edits the avar at the end of its connection
+        chain, as every other host edit does (docs/concepts/proxy-avars.md).
+        If any target is missing or is not an avar, the prim is drawn but
+        cannot be dragged, and the host reports it."""
+    )
+    uniform double2[] rigExec:widget:driveRanges = [] (
+        doc = """How far each drive goes over the widget's own range: one
+        (low, high) for each rigExec:widget:drives target, in the same order.
+        A drive is at low when the widget is at the low end of
+        rigExec:widget:range, at high when it is at the high end, and in
+        proportion between. Low may be the greater number, and the avar then
+        falls as the widget rises.
+
+        So one slider can turn three joints 25, 50 and 75 degrees. Empty uses
+        each avar's own limits, and any other count is an error the host
+        reports. The clamp op holds an avar to its range here, and to its own
+        limits where they are the narrower."""
+    )
+    uniform double2 rigExec:widget:range = (0, 1) (
+        doc = """The widget's own value at the two ends of its travel. This is
+        the number a host shows for the widget and the one
+        rigExec:widget:default is given in: (0, 1) and (-1, 1) are usual. The
+        low end must be the smaller.
+
+        The value is never stored. A host works it out from where the drives
+        are in their ranges, so moving an avar some other way moves the
+        widget too. When the drives disagree it is the value that fits them
+        best, and a drag moves them all from where they are."""
+    )
+    uniform double rigExec:widget:default (
+        doc = """Where the widget rests, as a value of rigExec:widget:range.
+        The reset op puts each drive where this value puts it, and a track
+        fills from here. It has no fallback: unauthored, the widget rests
+        where its avars' own defaults put it, and reset returns each avar to
+        its own default."""
+    )
+    rel rigExec:widget:callbacks (
+        doc = """The RigExecWidgetCallback prims that answer gestures on this
+        prim, at most one per rigExec:callback:event. Several widgets may
+        share one callback: it holds no state and names no widget."""
+    )
+}
+
+class RigExecWidget "RigExecWidget" (
+    inherits = </Typed>
+    prepend apiSchemas = ["RigExecWidgetAPI"]
+    customData = {
+        dictionary extraPlugInfo = {
+            bool nodeGraphCreatable = 0
+        }
+        string className = "Widget"
+    }
+    doc = """One handle drawn in the viewport. rigExec:widget:kind says how it
+    is drawn, guide:source says what it moves with, and the built-in
+    RigExecWidgetAPI says what it drives.
+
+    Found BY TYPE, anywhere under a RigExecRoot. Picking or dragging one
+    selects its owner, the nearest RigExecControl above it, so a widget needs
+    no selection of its own. A widget with no such control is not drawn.
+
+    The guide: attributes have the names, types, defaults and meaning they
+    have on RigExecControl, so one drawing routine serves both. The control
+    keeps its own single shape; a widget is how it gets more than one."""
+)
+{
+    uniform token rigExec:widget:kind = "guide" (
+        doc = """What draws this widget. An OPEN set, so it has no
+        allowedTokens: a host registers kinds by name, and registration is the
+        only way to add one. A host that does not know a kind draws nothing
+        for it and reports it once.
+
+        guide draws guide:shape in the scene, hidden by whatever is in front
+        of it. The rest draw over the scene: curve is a line with one knot per
+        guide:source frame, dial an arc about one frame, slider a track for
+        one avar, and faders one track per avar."""
+    )
+    uniform token rigExec:widget:space = "frame" (
+        allowedTokens = ["frame", "screen"]
+        doc = """What places the widget. frame draws it in the guide:source
+        frame. screen pins it to the viewport at rigExec:widget:anchor and
+        ignores guide:source. The guide kind is always in a frame."""
+    )
+    uniform token rigExec:widget:anchor = "bottomLeft" (
+        allowedTokens = ["topLeft", "top", "topRight", "left", "center",
+                         "right", "bottomLeft", "bottom", "bottomRight"]
+        doc = "The viewport corner or edge a screen widget is pinned to."
+    )
+    uniform float2 ui:position = (24, 24) (
+        doc = """Inset from rigExec:widget:anchor, in points, for a screen
+        widget."""
+    )
+    uniform float2 ui:size = (120, 24) (
+        doc = """Width and height in points, for a screen widget. Hit targets
+        may be larger than this, so a finger can grab a small widget."""
+    )
+    uniform string ui:text = "" (
+        doc = "Label drawn beside the widget. Empty draws none."
+    )
+
+    rel guide:source (
+        doc = """The controls or joints whose evaluated frames place this
+        widget. guide and dial read the first target; curve reads them all, in
+        order. With no target the widget uses its owner control's frame.
+
+        Read every time the rig is evaluated, so the widget goes where the
+        joint goes."""
+    )
+    uniform token guide:shape = "circle" (
+        allowedTokens = ["sphere", "circle", "box", "cube", "diamond", "pyramid", "custom"]
+        doc = "As RigExecControl's guide:shape."
+    )
+    point3f[] guide:points = [] (
+        doc = "As RigExecControl's guide:points."
+    )
+    int[] guide:curveVertexCounts = [] (
+        doc = "As RigExecControl's guide:curveVertexCounts."
+    )
+    uniform token guide:planeNormal = "Y" (
+        allowedTokens = ["X", "Y", "Z"]
+        doc = "As RigExecControl's guide:planeNormal."
+    )
+    uniform token guide:drawMode = "wire" (
+        allowedTokens = ["wire", "geometry"]
+        doc = "As RigExecControl's guide:drawMode."
+    )
+    double guide:wireWidth = 0.05 (
+        doc = "As RigExecControl's guide:wireWidth."
+    )
+    double guide:scaleX = 1.0 (
+        doc = "As RigExecControl's guide:scaleX."
+    )
+    double guide:scaleY = 1.0 (
+        doc = "As RigExecControl's guide:scaleY."
+    )
+    double guide:scaleZ = 1.0 (
+        doc = "As RigExecControl's guide:scaleZ."
+    )
+    double3 guide:offset = (0, 0, 0) (
+        doc = "As RigExecControl's guide:offset, in the guide:source frame."
+    )
+    quatf guide:orient = (1, 0, 0, 0) (
+        doc = "As RigExecControl's guide:orient, in the guide:source frame."
+    )
+    color3f guide:displayColor = (1.0, 0.85, 0.2) (
+        doc = """As RigExecControl's guide:displayColor. Every kind draws in
+        this color, 2D ones included."""
+    )
+    float guide:displayOpacity = 1.0 (
+        doc = "As RigExecControl's guide:displayOpacity."
+    )
+    uniform bool guide:displayOpacityInvert = false (
+        doc = "As RigExecControl's guide:displayOpacityInvert."
+    )
+    uniform float guide:displayOpacityMin = 0.15 (
+        doc = "As RigExecControl's guide:displayOpacityMin."
+    )
+}
+
+class RigExecWidgetCallback "RigExecWidgetCallback" (
+    inherits = </Typed>
+    customData = {
+        dictionary extraPlugInfo = {
+            bool nodeGraphCreatable = 0
+        }
+        string className = "WidgetCallback"
+    }
+    doc = """How one gesture becomes avar values: a list of registered ops,
+    run in order. It is data, never a script, so opening a rig runs nobody's
+    code and every host that registers the ops gives the same result.
+
+    Runs only in a host, while someone is editing. A drag starts from the
+    avar values at the press. The host previews each result without authoring
+    it, and on release authors one edit that one undo removes. Cancelling
+    authors nothing.
+
+    An op reads its settings from this prim as inputs:<op>:<setting>, custom
+    attributes the op declares when it registers. An op may appear once."""
+)
+{
+    uniform token rigExec:callback:event = "drag" (
+        allowedTokens = ["drag", "click"]
+        doc = """The gesture this callback answers. click is a press and
+        release that never became a drag."""
+    )
+    uniform token[] rigExec:callback:ops = [] (
+        doc = """Registered op names, first to last. The first op reads the
+        gesture and yields one value per rigExec:widget:drives target; each
+        later op maps those values to new ones. An op the host does not know
+        makes the callback dead: the host reports it and the widget cannot be
+        dragged, because running the rest would give a wrong value.
+
+        First version: grabPoint solves for the values that keep the grabbed
+        point under the pointer. angleDelta and slideDelta turn the drag into
+        one change of the grabbed handle's own value, which each drive it
+        holds takes over its range (rigExec:widget:driveRanges). falloff
+        spreads that change to its neighbors (inputs:falloff:width), ramp
+        weights it along the list (inputs:ramp:power), snap rounds
+        (inputs:snap:step), and clamp holds each value in range. reset puts
+        each avar where rigExec:widget:default puts it, or returns it to its
+        own default when the widget has none.
+
+        clamp has no range of its own. It reads rigExec:widget:driveRanges and
+        the `limits` customData the avar already carries, soft range first and
+        hard otherwise, so a range is stated once. It also stops the widget at
+        the ends of its own range. An avar with neither is not clamped, and a
+        handle that holds one has no end."""
+    )
+}
+
+################################################################
 # Affine frame computations and masked armature skin revisions
 ################################################################
 

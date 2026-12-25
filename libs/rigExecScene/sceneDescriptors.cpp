@@ -88,7 +88,8 @@ Domain(const TfToken &type)
         name == SchemaTypeName::RigExecMlOutput ||
         name == SchemaTypeName::RigExecAnimatedMap ||
         name.rfind(SchemaTypeName::RigExecPicker, 0) == 0 ||
-        name.rfind(SchemaNamePrefix::touchType, 0) == 0)
+        name.rfind(SchemaNamePrefix::touchType, 0) == 0 ||
+        name.rfind(SchemaNamePrefix::widgetType, 0) == 0)
         return RigExecSceneDomain::Data;
     for (const auto &handler : RigExecMoverHandlers())
         for (const auto &schema : handler.sceneDataSchemas)
