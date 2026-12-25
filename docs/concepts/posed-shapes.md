@@ -102,6 +102,60 @@ weights of other shapes, through `RigExecFloatMathMover`s on its
 the combination never fires. The shapes may be driven by different
 interpolators.
 
+## In usdview
+
+**RigExec > Animation Editors > Shape Editor**, tab **Shapes**, does the above
+by hand, to try a rig or look into a problem without another application:
+
+```bat
+bin\launch_usdview.bat examples\posed_shapes\PosedShapes.usda
+```
+
+It works on the selected mesh, or on the first one that has shapes, and lists
+the shapes with the weight each has now, heaviest first. Everything goes to
+usdview's edit target, the session layer unless you change it, as one step of
+the undo that Ctrl+Z walks in the viewport. What the engine refuses, it
+refuses in its own words at the bottom of the panel.
+
+| Button | What it does |
+| --- | --- |
+| Go to pose | Turns the controls until the picked shape's pose fires |
+| New shape here | Adds a pose where the controls selected in usdview have put the rig, and a shape it drives |
+| In-between | Adds one to the picked shape at the weight it has now |
+| Combine | Adds a shape that fires when every picked one does |
+| Mirror | Reflects the picked sample across the axis beside it: one half onto the other, both swapped, or into the shape named for the other side |
+| Paint | Gives the left mouse button in the viewport to the brush |
+
+The brush sculpts the picked sample (the last one of a picked shape) on the
+posed mesh, or paints the weights of one joint, drawn as dots from blue to
+red. Alt keeps the camera, Ctrl inverts the brush and Esc drops the stroke;
+one stroke is one undo step. A press beside the mesh goes to usdview.
+
+The panel's evaluators are its own and compile the rig when the tab is first
+shown and again after an edit that adds or removes something: a few seconds
+on a character the size of the biped.
+
+### A stroke as a file
+
+**Save stroke** writes the last stroke as JSON: the brush and every pointer
+sample, the mesh, the sample or joint, and the controls that were away from
+their defaults. **Replay** makes it again, and says whether the mesh stood
+where the stroke began and whether the brush did the same, to the bit. The
+same without a window, on any stage that has the mesh, after loading
+`bin/_env.sh` or `bin\_env.bat`:
+
+```sh
+python plugin/shapeEditor/shapeSculptModel.py stage.usda stroke.json out.usda
+```
+
+It prints the brush's report, exits with 1 when the result is another one than
+was recorded, and writes what was authored to `out.usda` when that is given.
+The `stroke` field of the file is the text `benchSculptBrushes` and
+`rigexec.sculpt` replay. The mesh itself is not in the file.
+
+`bin/test/run_testusdview_shapes.bat` (or `.sh`) checks the tab in a real
+usdview, with mouse events in the viewport.
+
 ## Values and structure
 
 An edit of a shape's `offsets` and `pointIndices`, of a

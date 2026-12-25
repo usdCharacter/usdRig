@@ -10,6 +10,7 @@ except ImportError:
 
 import shapeEditorModel as model
 import poseReaderModel as readerViz
+import shapeSculptUI
 
 # One panel per usdview session lives in rigExecUsdview's registry: the
 # Shape Editor reads rigExecImaging through rigExecUsdview already, so its
@@ -150,7 +151,11 @@ class ShapeEditorPanel(QtWidgets.QDialog):
 
         self.setWindowTitle("Shape Editor")
         self.resize(560, 720)
-        layout = QtWidgets.QVBoxLayout(self)
+        self._tabs = QtWidgets.QTabWidget()
+        QtWidgets.QVBoxLayout(self).addWidget(self._tabs)
+        poses = QtWidgets.QWidget()
+        self._tabs.addTab(poses, "Poses")
+        layout = QtWidgets.QVBoxLayout(poses)
 
         self._search = QtWidgets.QLineEdit()
         self._search.setPlaceholderText("find a pose or interpolator...")
@@ -176,6 +181,7 @@ class ShapeEditorPanel(QtWidgets.QDialog):
         reload_ = QtWidgets.QPushButton("Reload")
         reload_.setToolTip("Re-read the interpolators off the stage.")
         reload_.clicked.connect(self.Reload)
+        reload_.clicked.connect(lambda *unused: self.shapes.Reload())
         row.addWidget(reload_)
         layout.addLayout(row)
 
@@ -201,6 +207,13 @@ class ShapeEditorPanel(QtWidgets.QDialog):
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
 
+        # Shapes and the brush. Its evaluators are made when it is first
+        # shown, so a panel that stays on Poses never compiles a rig.
+        self.shapes = shapeSculptUI.ShapesTab(usdviewApi)
+        self._tabs.addTab(self.shapes, "Shapes")
+        self._tabs.currentChanged.connect(lambda *unused:
+                                          self.shapes.Refresh())
+
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(POLL_MS)
         self._timer.timeout.connect(self._Poll)
@@ -224,6 +237,8 @@ class ShapeEditorPanel(QtWidgets.QDialog):
         # with the panel tucked away, so it keeps its refresh.
         if not self._vizSettings.enabled:
             self._timer.stop()
+        # Nothing should take presses in the viewport for a closed panel.
+        self.shapes.paint.setChecked(False)
         return super(ShapeEditorPanel, self).hideEvent(event)
 
     def _Stage(self):
@@ -268,6 +283,7 @@ class ShapeEditorPanel(QtWidgets.QDialog):
             self._RefreshWeights()
         finally:
             self._RefreshViz()
+        self.shapes.Refresh()
 
     def _RefreshWeights(self):
         if self._ReadFromViewport():

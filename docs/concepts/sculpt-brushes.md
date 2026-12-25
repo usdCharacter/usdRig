@@ -122,7 +122,8 @@ or a lock held back, how many skin rows do not sum to 1, and the time spent.
 
 Set `inputs.record` to keep a stroke. `RigExecWriteStrokeRecord` makes text of
 it, `RigExecReplayStroke` plays it again to the same bits on the same mesh,
-and `benchSculptBrushes stroke.txt` times it.
+and `benchSculptBrushes stroke.txt` times it. The Shape Editor in usdview
+[saves and replays](posed-shapes.md#a-stroke-as-a-file) strokes made on a rig.
 
 ## From Python
 
