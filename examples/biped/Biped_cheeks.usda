@@ -537,8 +537,8 @@ def "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float2[] inputs:keys = [(-1, 0), (0, 0), (1, 0.6)]
-                    float2[] inputs:tangents = [(0, 0), (0, 0.6), (0.6, 0.6)]
+                    float2[] inputs:keys = [(-1, 0), (0, 0), (1, -0.6)]
+                    float2[] inputs:tangents = [(0, 0), (0, -0.6), (-0.6, -0.6)]
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/cheek_inner_r_auto.avars:tz>
                     uniform token rigExec:operation = "curve"
                 }
@@ -2566,7 +2566,7 @@ def "Biped"
                                                                                         double guide:scaleY = 0
                                                                                         double guide:scaleZ = 0
                                                                                         uniform token purpose = "default"
-                                                                                        matrix4d rest:space = ( (-0.9309446027520996, -0.3553875509890775, 0.08391564340885119, 0), (-0.35518145123082323, 0.9346263844278867, 0.017878988584999422, 0), (-0.08478374436353903, -0.013160932081052429, -0.9963124542825188, 0), (-0.5465999999999993, -0.6013400847449475, 1.3948666072695142, 1) )
+                                                                                        matrix4d rest:space = ( (-0.9309467848772814, 0.35538136564340855, -0.08391763032926221, 0), (0.3551755173710138, 0.9346286955246966, 0.017876055550280434, 0), (0.08478464239993815, -0.01316383132792394, -0.9963123395591789, 0), (-0.5465999999999996, -0.6013400847449475, 1.3948666072695142, 1) )
 
                                                                                         def RigExecControl "nostril_flare_r_ctl" (
                                                                                             prepend apiSchemas = ["RigExecControlAPI"]
@@ -2587,9 +2587,9 @@ def "Biped"
                                                                                                 custom double avars:rx = 0
                                                                                                 custom double avars:ry = 0
                                                                                                 custom double avars:rz = 0
+                                                                                                double3 avars:rotationSign = (-1, -1, 1)
                                                                                                 custom double avars:tx = 0
                                                                                                 custom double avars:ty = 0
-                                                                                                custom double avars:tz = 0
                                                                                                 custom color3f guide:displayColor = (1, 0.5, 0)
                                                                                                 custom double guide:scaleX = 0.33
                                                                                                 custom double guide:scaleY = 0.33
