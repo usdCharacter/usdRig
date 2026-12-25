@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -655,8 +656,9 @@ UsdPrim
 _SkinMover(const UsdStagePtr &stage, const SdfPath &mover)
 {
     const UsdPrim prim = _Prim(stage, mover);
-    if (prim.GetTypeName() != SchemaTypeName::RigExecSkinMover) {
-        _Refuse(mover, "is not a RigExecSkinMover");
+    if (prim.GetTypeName() != SchemaTypeName::RigExecSkinMover &&
+        prim.GetTypeName() != SchemaTypeName::RigExecLayeredSkinMover) {
+        _Refuse(mover, "is not a RigExecSkinMover or RigExecLayeredSkinMover");
     }
     return prim;
 }
@@ -676,6 +678,15 @@ _RequireEditableSkin(const UsdPrim &mover)
             _Refuse(mover.GetPath(), "its joint weights are animated or wired");
         }
     }
+}
+
+/// Equal to the bit, as an array read back is even where it is not a number.
+bool
+_SameBits(const VtFloatArray &a, const VtFloatArray &b)
+{
+    return a.size() == b.size() &&
+           (a.empty() ||
+            std::memcmp(a.cdata(), b.cdata(), a.size() * sizeof(float)) == 0);
 }
 
 /// Writes the arrays that differ from \p before, in one change block: a
@@ -706,7 +717,8 @@ _WriteSkin(const UsdStagePtr &stage, const UsdPrim &mover,
     }
     RigExecSkinWeights held;
     if (!_ReadSkin(mover, &held) || held.elementSize != next.elementSize ||
-        held.indices != next.indices || held.weights != next.weights) {
+        held.indices != next.indices ||
+        !_SameBits(held.weights, next.weights)) {
         _Refuse(path, "a stronger layer than the edit target's holds its "
                       "joint weights");
     }
@@ -1018,19 +1030,38 @@ RigExecWriteSkinWeights(const UsdStagePtr &stagePtr, const SdfPath &mover,
         weights.indices.size() % size_t(weights.elementSize) != 0) {
         _Refuse(mover, "the joint weights do not fit the joint indices");
     }
+    RigExecSkinWeights before;
+    const bool had = _ReadSkin(prim, &before);
+    // A slot the point has already, wrong or not, is not this edit's doing.
+    const auto held = [&](size_t point, int index, float weight) {
+        const size_t size = size_t(before.elementSize);
+        for (size_t k = point * size;
+             had && k < std::min((point + 1) * size, before.indices.size());
+             ++k) {
+            const float other = before.weights.AsConst()[k];
+            if (before.indices.AsConst()[k] == index &&
+                std::memcmp(&other, &weight, sizeof(float)) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
     const size_t influences = _Targets(prim, _tInfluences).size();
     for (size_t i = 0; i < weights.indices.size(); ++i) {
         const int index = weights.indices.AsConst()[i];
         const float weight = weights.weights.AsConst()[i];
+        if (index >= 0 && size_t(index) < influences && std::isfinite(weight) &&
+            weight >= 0.0f) {
+            continue;
+        }
+        if (held(i / size_t(weights.elementSize), index, weight)) {
+            continue;
+        }
         if (index < 0 || size_t(index) >= influences) {
             _Refuse(mover, "has no influence " + std::to_string(index));
         }
-        if (!std::isfinite(weight) || weight < 0.0f) {
-            _Refuse(mover, "a joint weight is negative or not a number");
-        }
+        _Refuse(mover, "a joint weight is negative or not a number");
     }
-    RigExecSkinWeights before;
-    const bool had = _ReadSkin(prim, &before);
     _WriteSkin(stage, prim, weights, had ? &before : nullptr);
 }
 

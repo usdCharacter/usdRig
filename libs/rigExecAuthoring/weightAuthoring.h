@@ -134,8 +134,9 @@ void RigExecApplyWeightEdit(const UsdStagePtr &stage, const SdfPath &rig,
                             const SdfPath &mover, const SdfPath &node,
                             const RigExecWeightEdit &edit);
 
-/// A skin mover's joint weights: elementSize influences a point, each an index
-/// into rigExec:influences and its weight.
+/// The joint weights of a RigExecSkinMover or RigExecLayeredSkinMover:
+/// elementSize influences a point, each an index into rigExec:influences and
+/// its weight.
 struct RigExecSkinWeights {
     VtIntArray indices;
     VtFloatArray weights;
@@ -148,7 +149,9 @@ RigExecSkinWeights RigExecReadSkinWeights(const UsdStagePtr &stage,
                                           const SdfPath &mover);
 
 /// Writes a whole table, such as a brush's, in one change block. An evaluator
-/// takes that as a change of values: it does not build the rig again.
+/// takes that as a change of values: it does not build the rig again. Refused
+/// for a weight or influence that cannot be, unless the point has it already:
+/// a rig with one bad point can still be edited at the others.
 void RigExecWriteSkinWeights(const UsdStagePtr &stage, const SdfPath &mover,
                              const RigExecSkinWeights &weights);
 
