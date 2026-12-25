@@ -53,7 +53,7 @@ def tube(stage):
             a = column * SIDES + side
             b = column * SIDES + (side + 1) % SIDES
             counts.append(4)
-            corners += [a, a + SIDES, b + SIDES, b]
+            corners += [a, b, b + SIDES, a + SIDES]
     mesh = UsdGeom.Mesh.Define(stage, MESH)
     mesh.CreatePointsAttr(points)
     mesh.CreateFaceVertexCountsAttr(counts)
