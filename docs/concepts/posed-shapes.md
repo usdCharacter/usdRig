@@ -46,6 +46,22 @@ answers in some direction is listed in `limited`: its offset is held back
 there, since following the stroke would take one many times its size.
 `refine` names the edited points that stayed short in `unreached`.
 
+Opening compiles the rig, seconds on a large one. To sculpt more than one
+sample, open the rig once and the samples on it:
+
+```python
+session = shapes.SculptSession(stage, rig)   # slow: warm it ahead of time
+posed = session.open(sample)                 # and any other sample, at once
+```
+
+The session shares the stage's layers, so edits reach it by themselves, and it
+follows layer mutes and load rules. New values, painted arrays among them, are
+taken as they are. An edit that adds, removes or renames a shape or an
+in-between compiles the rig again at the next use, or in `prepare`. A session
+takes as much memory as another evaluator of the rig. It may be opened and
+prepared on another thread, as long as nothing edits the stage or its layers
+until that call returns; reading and evaluating the stage meanwhile is fine.
+
 A measurement holds until something other than the sample's own offsets
 changes how the points answer. `update` then returns false and `refine`
 refuses: measure again.

@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <set>
 
 namespace rigExec {
 
@@ -54,10 +55,21 @@ _Targets(const UsdPrim &prim, const TfToken &name)
     return targets;
 }
 
-/// The first prim under \p rig whose relationship \p name holds \p target.
+/// The parent of \p target, else the first prim under \p rig, whose
+/// relationship \p name holds \p target.
 UsdPrim
 _Holder(const UsdPrim &rig, const TfToken &name, const SdfPath &target)
 {
+    const SdfPath parent = target.GetPrimPath().GetParentPath();
+    if (parent.HasPrefix(rig.GetPath())) {
+        const UsdPrim prim = rig.GetStage()->GetPrimAtPath(parent);
+        const SdfPathVector targets =
+            prim ? _Targets(prim, name) : SdfPathVector();
+        if (std::find(targets.begin(), targets.end(), target) !=
+            targets.end()) {
+            return prim;
+        }
+    }
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
         const SdfPathVector targets = _Targets(prim, name);
         if (std::find(targets.begin(), targets.end(), target) !=
@@ -242,20 +254,227 @@ private:
     std::vector<GfVec3f> _offsets, _correction;
 };
 
+bool
+_IsSample(const UsdPrim &prim)
+{
+    return prim && prim.GetTypeName() == SchemaTypeName::RigExecBlendSample;
+}
+
+std::string
+_NotItsOwn(const SdfPath &points)
+{
+    return points.GetString() + " is animated or made by the rig, so it has "
+                                "no points of its own to edit";
+}
+
 } // namespace
 
+struct RigExecSculptSession::_Impl {
+    UsdStageRefPtr source;
+    SdfPath rig;
+    /// Trial offsets go here, over the source's own session layer.
+    SdfLayerRefPtr layer;
+    UsdStageRefPtr stage;
+    std::unique_ptr<RigExecRigEvaluator> evaluator;
+    /// The properties with a spec on \a layer. One without a value says
+    /// nothing, and keeping it spares the next trial a change of structure.
+    std::set<SdfPath> specs;
+    /// The ones that have a value now.
+    std::set<SdfPath> held;
+    /// The shape whose pose stands on the evaluator.
+    const void *standing = nullptr;
+
+    /// Puts one value on the layer. The private stage has no other writer and
+    /// its edit target is never used, so nothing can reach the layers it
+    /// shares with the source stage.
+    bool Hold(const SdfPath &property, const VtValue &value);
+    /// Takes every value off it: the private stage is the source again.
+    void Release();
+    /// Gives the private stage what the source stage does not say in layers,
+    /// and forgets the specs of prims that are gone.
+    void Follow();
+};
+
+bool
+RigExecSculptSession::_Impl::Hold(const SdfPath &property, const VtValue &value)
+{
+    if (!layer->GetAttributeAtPath(property)) {
+        const UsdAttribute attribute = stage->GetAttributeAtPath(property);
+        if (!attribute || !SdfJustCreatePrimAttributeInLayer(
+                              layer, property, attribute.GetTypeName())) {
+            return false;
+        }
+        specs.insert(property);
+    }
+    held.insert(property);
+    return layer->GetAttributeAtPath(property)->SetDefaultValue(value);
+}
+
+void
+RigExecSculptSession::_Impl::Release()
+{
+    if (held.empty()) {
+        return;
+    }
+    SdfChangeBlock block;
+    for (const SdfPath &property : held) {
+        if (const SdfAttributeSpecHandle spec =
+                layer->GetAttributeAtPath(property)) {
+            spec->ClearDefaultValue();
+        }
+    }
+    held.clear();
+}
+
+void
+RigExecSculptSession::_Impl::Follow()
+{
+    Release();
+    const std::vector<std::string> &muted = source->GetMutedLayers();
+    const std::vector<std::string> mine = stage->GetMutedLayers();
+    if (muted != mine) {
+        const auto less = [](std::vector<std::string> from,
+                             const std::vector<std::string> &those) {
+            from.erase(std::remove_if(from.begin(), from.end(),
+                                      [&](const std::string &layer) {
+                                          return std::find(
+                                                     those.begin(), those.end(),
+                                                     layer) != those.end();
+                                      }),
+                       from.end());
+            return from;
+        };
+        stage->MuteAndUnmuteLayers(less(muted, mine), less(mine, muted));
+    }
+    if (stage->GetPopulationMask() != source->GetPopulationMask()) {
+        stage->SetPopulationMask(source->GetPopulationMask());
+    }
+    if (stage->GetLoadRules() != source->GetLoadRules()) {
+        stage->SetLoadRules(source->GetLoadRules());
+    }
+    if (stage->GetInterpolationType() != source->GetInterpolationType()) {
+        stage->SetInterpolationType(source->GetInterpolationType());
+    }
+    for (auto it = specs.begin(); it != specs.end();) {
+        if (source->GetPrimAtPath(it->GetPrimPath())) {
+            ++it;
+            continue;
+        }
+        // Left alone it would stand for the prim that was removed.
+        if (const SdfPrimSpecHandle prim =
+                layer->GetPrimAtPath(it->GetPrimPath())) {
+            if (const SdfAttributeSpecHandle spec =
+                    layer->GetAttributeAtPath(*it)) {
+                prim->RemoveProperty(spec);
+            }
+            layer->RemovePrimIfInert(prim);
+        }
+        it = specs.erase(it);
+    }
+}
+
+RigExecSculptSession::RigExecSculptSession(_Key, std::unique_ptr<_Impl> impl)
+    : _impl(std::move(impl))
+{
+}
+
+RigExecSculptSession::~RigExecSculptSession() = default;
+
+std::shared_ptr<RigExecSculptSession>
+RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
+                           std::string *reason)
+{
+    std::string unused;
+    std::string &why = reason ? *reason : unused;
+    why.clear();
+    const auto refuse = [&](const std::string &text) {
+        why = text;
+        return nullptr;
+    };
+    const UsdPrim root = stage ? stage->GetPrimAtPath(rig) : UsdPrim();
+    if (!root || root.GetTypeName() != SchemaTypeName::RigExecRoot) {
+        return refuse(rig.GetString() + " is not a RigExecRoot");
+    }
+    auto impl = std::make_unique<_Impl>();
+    impl->source = TfCreateRefPtrFromProtectedWeakPtr(stage);
+    impl->rig = rig;
+    impl->layer = SdfLayer::CreateAnonymous("posedShape");
+    // The strongest layer is the session layer where the stage has one.
+    const SdfLayerHandle strongest = stage->GetLayerStack().front();
+    if (strongest != stage->GetRootLayer()) {
+        impl->layer->SetSubLayerPaths({strongest->GetIdentifier()});
+    }
+    impl->stage = UsdStage::OpenMasked(
+        stage->GetRootLayer(), impl->layer, stage->GetPathResolverContext(),
+        stage->GetPopulationMask(), UsdStage::LoadNone);
+    if (!impl->stage) {
+        return refuse("could not open a private stage over " +
+                      stage->GetRootLayer()->GetIdentifier());
+    }
+    impl->Follow();
+    impl->evaluator = std::make_unique<RigExecRigEvaluator>(impl->stage, rig);
+    impl->evaluator->UseFromAnyThread();
+    std::vector<std::string> errors;
+    if (!impl->evaluator->Compile(&errors)) {
+        return refuse("the rig does not compile" +
+                      (errors.empty() ? std::string() : ": " + errors[0]));
+    }
+    // The first evaluation fills what later ones keep. A rig that does not
+    // evaluate yet may do so in the pose it is sculpted in.
+    impl->evaluator->Evaluate(UsdTimeCode::Default());
+    return std::make_shared<RigExecSculptSession>(_Key(0), std::move(impl));
+}
+
+bool
+RigExecSculptSession::Prepare(std::string *reason)
+{
+    _impl->Follow();
+    const RigExecRigPose pose =
+        _impl->evaluator->Evaluate(UsdTimeCode::Default());
+    if (!pose.valid && reason) {
+        *reason = "the rig does not evaluate";
+        if (!pose.diagnostics.empty()) {
+            *reason += ": " + pose.diagnostics[0];
+        }
+    }
+    return pose.valid;
+}
+
+UsdStagePtr
+RigExecSculptSession::GetStage() const
+{
+    return _impl->source;
+}
+
+const SdfPath &
+RigExecSculptSession::GetRigPath() const
+{
+    return _impl->rig;
+}
+
+size_t
+RigExecSculptSession::GetBuildCount() const
+{
+    return _impl->evaluator->GetBakedProgramBuildCount();
+}
+
 struct RigExecPosedShape::_Impl : public TfWeakBase {
+    explicit _Impl(std::shared_ptr<RigExecSculptSession> held)
+        : owner(std::move(held)), session(*owner->_impl), source(session.source)
+    {
+    }
     ~_Impl()
     {
         TfNotice::Revoke(notices);
+        if (session.standing == this) {
+            session.standing = nullptr;
+        }
     }
 
-    UsdStageRefPtr source;
-    /// Trial offsets go here, over the source's own session layer.
-    SdfLayerRefPtr session;
-    UsdStageRefPtr stage;
-    std::unique_ptr<RigExecRigEvaluator> evaluator;
-    SdfPath meshPoints, shape;
+    const std::shared_ptr<RigExecSculptSession> owner;
+    RigExecSculptSession::_Impl &session;
+    const UsdStageRefPtr source;
+    SdfPath sample, meshPoints, shape;
     float activation = 1.0f;
     /// Exactly one stands: the UsdSkelBlendShape, or the target points.
     SdfPath blendShape, targetPoints;
@@ -288,26 +507,26 @@ struct RigExecPosedShape::_Impl : public TfWeakBase {
         return std::binary_search(limited.begin(), limited.end(), slot);
     }
 
+    RigExecPosedResidual Refine(const RigExecPointOffsets &posedDeltas,
+                                const RigExecPosedRefineOptions &options);
+    bool Update();
+    bool Solve(int point, const GfVec3f &delta, GfVec3f *offset) const;
+
     /// The sample as the source stage holds it, one value a mesh point: its
     /// offset, or its target point. \p listed marks the points it names.
     bool ReadSample(size_t count, std::vector<GfVec3f> *values,
                     std::vector<char> *listed, std::string *reason) const;
     /// Gives the private stage's sample \p values at the \p listed points.
     bool WriteSample(const std::vector<GfVec3f> &values,
-                     const std::vector<char> &listed) const;
-    /// Puts one value on the session layer. The private stage has no other
-    /// writer and its edit target is never used, so nothing can reach the
-    /// layers it shares with the source stage.
-    bool Hold(const SdfPath &property, const VtValue &value) const;
-    /// Gives it the source's own sample back.
-    bool Restore() const;
+                     const std::vector<char> &listed);
+    /// Finds the sample's shape, mesh and offsets. Empty, or why it cannot.
+    std::string Resolve();
     bool Evaluate(std::vector<GfVec3f> *points, std::string *reason);
     void SetOverrides(const float *weight = nullptr);
     RigExecPosedMeasure Measure(const RigExecSculptPose &pose,
                                 const RigExecPosedMeasureOptions &options);
     /// The deformed move of an offset of \p step on every point, as a share.
-    bool Reach(const std::vector<GfVec3f> &values,
-               const std::vector<char> &listed, std::vector<float> *shares);
+    bool Reach(const std::vector<GfVec3f> &values, std::vector<float> *shares);
     int Slot(int point) const
     {
         if (point < 0 || size_t(point) >= posed.size()) {
@@ -361,11 +580,11 @@ RigExecPosedShape::_Impl::ReadSample(size_t count, std::vector<GfVec3f> *values,
 
 bool
 RigExecPosedShape::_Impl::WriteSample(const std::vector<GfVec3f> &values,
-                                      const std::vector<char> &listed) const
+                                      const std::vector<char> &listed)
 {
     if (!targetPoints.IsEmpty()) {
-        return Hold(targetPoints,
-                    VtValue(VtVec3fArray(values.begin(), values.end())));
+        return session.Hold(
+            targetPoints, VtValue(VtVec3fArray(values.begin(), values.end())));
     }
     const size_t count =
         size_t(std::count(listed.begin(), listed.end(), char(1)));
@@ -384,32 +603,10 @@ RigExecPosedShape::_Impl::WriteSample(const std::vector<GfVec3f> &values,
         }
     }
     SdfChangeBlock block;
-    return Hold(blendShape.AppendProperty(_tOffsets), VtValue(offsets)) &&
-           Hold(blendShape.AppendProperty(_tPointIndices), VtValue(indices));
-}
-
-bool
-RigExecPosedShape::_Impl::Hold(const SdfPath &property,
-                               const VtValue &value) const
-{
-    if (!session->GetAttributeAtPath(property)) {
-        const UsdAttribute attribute = stage->GetAttributeAtPath(property);
-        if (!attribute || !SdfJustCreatePrimAttributeInLayer(
-                              session, property, attribute.GetTypeName())) {
-            return false;
-        }
-    }
-    return session->GetAttributeAtPath(property)->SetDefaultValue(value);
-}
-
-bool
-RigExecPosedShape::_Impl::Restore() const
-{
-    std::vector<GfVec3f> values;
-    std::vector<char> listed;
-    std::string reason;
-    return ReadSample(posed.size(), &values, &listed, &reason) &&
-           WriteSample(values, listed);
+    return session.Hold(blendShape.AppendProperty(_tOffsets),
+                        VtValue(offsets)) &&
+           session.Hold(blendShape.AppendProperty(_tPointIndices),
+                        VtValue(indices));
 }
 
 bool
@@ -417,7 +614,10 @@ RigExecPosedShape::_Impl::Evaluate(std::vector<GfVec3f> *points,
                                    std::string *reason)
 {
     ++evaluations;
-    const RigExecRigPose result = evaluator->Evaluate(pose.time);
+    if (session.standing != this) {
+        SetOverrides();
+    }
+    const RigExecRigPose result = session.evaluator->Evaluate(pose.time);
     const auto it = result.movedProperties.find(meshPoints);
     if (!result.valid || it == result.movedProperties.end() ||
         !it->second.IsHolding<VtVec3fArray>()) {
@@ -451,12 +651,12 @@ RigExecPosedShape::_Impl::SetOverrides(const float *weight)
         value.value = VtValue(*weight);
         overrides.push_back(std::move(value));
     }
-    evaluator->SetInteractiveOverrides(std::move(overrides));
+    session.evaluator->SetInteractiveOverrides(std::move(overrides));
+    session.standing = this;
 }
 
 bool
 RigExecPosedShape::_Impl::Reach(const std::vector<GfVec3f> &values,
-                                const std::vector<char> &listed,
                                 std::vector<float> *shares)
 {
     std::vector<GfVec3f> before, after, moved = values;
@@ -464,7 +664,8 @@ RigExecPosedShape::_Impl::Reach(const std::vector<GfVec3f> &values,
         value += GfVec3f(step);
     }
     std::string reason;
-    if (!WriteSample(values, listed) || !Evaluate(&before, &reason) ||
+    session.Release();
+    if (!Evaluate(&before, &reason) ||
         !WriteSample(moved, std::vector<char>(values.size(), 1)) ||
         !Evaluate(&after, &reason) || before.size() != values.size() ||
         after.size() != values.size()) {
@@ -516,7 +717,7 @@ RigExecPosedShape::_Impl::Holds(const std::vector<GfVec3f> &posedNow,
     }
     holds = holds && WriteSample(trial, listed) && Evaluate(&moved, reason) &&
             moved.size() == posed.size();
-    holds = Restore() && holds;
+    session.Release();
     for (size_t i = 0; holds && i < trial.size(); ++i) {
         const int slot = Slot(int(i));
         if (slot < 0 || Limited(slot) || std::isnan(inverses[slot * 9])) {
@@ -558,83 +759,93 @@ std::unique_ptr<RigExecPosedShape>
 RigExecPosedShape::Open(const UsdStagePtr &stage, const SdfPath &rig,
                         const SdfPath &sample, std::string *reason)
 {
-    std::string unused;
-    std::string &why = reason ? *reason : unused;
-    why.clear();
-    const auto refuse = [&](const std::string &text) {
-        why = text;
-        return nullptr;
-    };
+    // Refused before the rig is compiled for nothing.
     const UsdPrim root = stage ? stage->GetPrimAtPath(rig) : UsdPrim();
     const UsdPrim prim = stage ? stage->GetPrimAtPath(sample) : UsdPrim();
+    if (root && !_IsSample(prim)) {
+        if (reason) {
+            *reason = sample.GetString() + " is not a RigExecBlendSample";
+        }
+        return nullptr;
+    }
+    const auto session = RigExecSculptSession::Open(stage, rig, reason);
+    return session ? Open(session, sample, reason) : nullptr;
+}
+
+std::unique_ptr<RigExecPosedShape>
+RigExecPosedShape::Open(const std::shared_ptr<RigExecSculptSession> &session,
+                        const SdfPath &sample, std::string *reason)
+{
+    std::string why;
+    std::unique_ptr<RigExecPosedShape> out;
+    if (!session) {
+        why = "no sculpting session is open";
+    } else {
+        auto impl = std::make_unique<_Impl>(session);
+        impl->sample = sample;
+        why = impl->Resolve();
+        if (why.empty() && !impl->targetPoints.IsEmpty() &&
+            _Holder(impl->source->GetPrimAtPath(session->GetRigPath()), _tMoves,
+                    impl->targetPoints)) {
+            why = _NotItsOwn(impl->targetPoints);
+        }
+        if (why.empty()) {
+            impl->notices =
+                TfNotice::Register(TfCreateWeakPtr(impl.get()),
+                                   &_Impl::OnChanged, session->GetStage());
+            out = std::make_unique<RigExecPosedShape>(_Key(0), std::move(impl));
+        }
+    }
+    if (reason) {
+        *reason = why;
+    }
+    return out;
+}
+
+std::string
+RigExecPosedShape::_Impl::Resolve()
+{
+    const UsdPrim root = source->GetPrimAtPath(session.rig);
     if (!root || root.GetTypeName() != SchemaTypeName::RigExecRoot) {
-        return refuse(rig.GetString() + " is not a RigExecRoot");
+        return session.rig.GetString() + " is not a RigExecRoot";
     }
-    if (!prim || prim.GetTypeName() != SchemaTypeName::RigExecBlendSample) {
-        return refuse(sample.GetString() + " is not a RigExecBlendSample");
+    const UsdPrim prim = source->GetPrimAtPath(sample);
+    if (!_IsSample(prim)) {
+        return sample.GetString() + " is not a RigExecBlendSample";
     }
-    auto impl = std::make_unique<_Impl>();
-    const UsdPrim shape = _Holder(root, _tSamples, sample);
+    const UsdPrim holder = _Holder(root, _tSamples, sample);
     const UsdPrim mover =
-        shape ? _Holder(root, _tBlendInputs, shape.GetPath()) : UsdPrim();
+        holder ? _Holder(root, _tBlendInputs, holder.GetPath()) : UsdPrim();
     const SdfPathVector moves =
         mover ? _Targets(mover, _tMoves) : SdfPathVector();
     if (moves.empty()) {
-        return refuse(sample.GetString() + " is on no blend shape mover that "
-                                           "moves a mesh");
+        return sample.GetString() + " is on no blend shape mover that moves a "
+                                    "mesh";
     }
-    impl->shape = shape.GetPath();
-    impl->meshPoints = _PointsPath(moves[0]);
-    if (const UsdAttribute activation = prim.GetAttribute(_tActivation)) {
-        activation.Get(&impl->activation);
+    shape = holder.GetPath();
+    meshPoints = _PointsPath(moves[0]);
+    activation = 1.0f;
+    if (const UsdAttribute attribute = prim.GetAttribute(_tActivation)) {
+        attribute.Get(&activation);
     }
     const SdfPathVector sparse = _Targets(prim, _tBlendShape);
     const SdfPathVector dense = _Targets(prim, _tTargetPoints);
     if (sparse.size() + dense.size() != 1) {
-        return refuse(sample.GetString() + " must name exactly one blend shape "
-                                           "or target points property");
+        return sample.GetString() + " must name exactly one blend shape or "
+                                    "target points property";
     }
+    blendShape = targetPoints = SdfPath();
     if (!sparse.empty()) {
-        impl->blendShape = sparse[0].GetPrimPath();
-    } else {
-        impl->targetPoints = _PointsPath(dense[0]);
-        const UsdAttribute points =
-            stage->GetAttributeAtPath(impl->targetPoints);
-        if (!points || points.ValueMightBeTimeVarying() ||
-            points.HasAuthoredConnections() ||
-            _Holder(root, _tMoves, impl->targetPoints)) {
-            return refuse(impl->targetPoints.GetString() +
-                          " is animated or made by the rig, so it has no "
-                          "points of its own to edit");
-        }
+        blendShape = sparse[0].GetPrimPath();
+        return std::string();
     }
-
-    impl->source = TfCreateRefPtrFromProtectedWeakPtr(stage);
-    impl->session = SdfLayer::CreateAnonymous("posedShape");
-    // The strongest layer is the session layer where the stage has one.
-    const SdfLayerHandle strongest = stage->GetLayerStack().front();
-    if (strongest != stage->GetRootLayer()) {
-        impl->session->SetSubLayerPaths({strongest->GetIdentifier()});
+    targetPoints = _PointsPath(dense[0]);
+    const UsdAttribute points = source->GetAttributeAtPath(targetPoints);
+    if (!points || points.ValueMightBeTimeVarying() ||
+        points.HasAuthoredConnections()) {
+        return _NotItsOwn(targetPoints);
     }
-    impl->stage = UsdStage::OpenMasked(
-        stage->GetRootLayer(), impl->session, stage->GetPathResolverContext(),
-        stage->GetPopulationMask(), UsdStage::LoadNone);
-    if (!impl->stage) {
-        return refuse("could not open a private stage over " +
-                      stage->GetRootLayer()->GetIdentifier());
-    }
-    impl->stage->MuteAndUnmuteLayers(stage->GetMutedLayers(), {});
-    impl->stage->SetLoadRules(stage->GetLoadRules());
-    impl->stage->SetInterpolationType(stage->GetInterpolationType());
-    impl->evaluator = std::make_unique<RigExecRigEvaluator>(impl->stage, rig);
-    std::vector<std::string> errors;
-    if (!impl->evaluator->Compile(&errors)) {
-        return refuse("the rig does not compile" +
-                      (errors.empty() ? std::string() : ": " + errors[0]));
-    }
-    impl->notices = TfNotice::Register(TfCreateWeakPtr(impl.get()),
-                                       &_Impl::OnChanged, stage);
-    return std::make_unique<RigExecPosedShape>(_Key(0), std::move(impl));
+    return std::string();
 }
 
 RigExecPosedMeasure
@@ -642,7 +853,9 @@ RigExecPosedShape::Measure(const RigExecSculptPose &pose,
                            const RigExecPosedMeasureOptions &options)
 {
     const auto start = std::chrono::steady_clock::now();
+    _impl->session.Follow();
     RigExecPosedMeasure out = _impl->Measure(pose, options);
+    _impl->session.Release();
     out.seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
@@ -661,6 +874,10 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
     I.inverses.clear();
     I.limited.clear();
     I.touched = false;
+    out.reason = I.Resolve();
+    if (!out.reason.empty()) {
+        return out;
+    }
     I.SetOverrides();
 
     // The mesh's size says how many offsets the sample may hold.
@@ -683,7 +900,7 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
         return out;
     }
     if (!I.ReadSample(count, &values, &listed, &out.reason) ||
-        !I.WriteSample(values, listed) || !I.Evaluate(&posed, &out.reason)) {
+        !I.Evaluate(&posed, &out.reason)) {
         return out;
     }
     if (posed.size() != count) {
@@ -718,7 +935,6 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
         if (!I.WriteSample(trial, trialListed) ||
             !I.Evaluate(&rows[axis], &out.reason) ||
             rows[axis].size() != count) {
-            I.WriteSample(values, listed);
             return out;
         }
         for (size_t s = 0; s < measured; ++s) {
@@ -762,7 +978,7 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
         // Weak because the shape is off, or because the rig is small?
         std::vector<float> fullShares;
         I.SetOverrides(&I.activation);
-        const bool reached = I.Reach(values, listed, &fullShares);
+        const bool reached = I.Reach(values, &fullShares);
         I.SetOverrides();
         for (size_t s = 0; reached && s < measured; ++s) {
             shares[s] = fullShares[pointOf(s)];
@@ -774,7 +990,6 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
             I.limited.clear();
             out.singular.clear();
             out.limited.clear();
-            I.WriteSample(values, listed);
             out.effect = share;
             // A rig that hides the shape at any weight answers nothing either
             // way.
@@ -790,7 +1005,6 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
         }
         out.effect = share;
     }
-    I.WriteSample(values, listed);
     if (!all) {
         I.slots.assign(count, -1);
         for (size_t s = 0; s < measured; ++s) {
@@ -810,14 +1024,23 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
 bool
 RigExecPosedShape::Update()
 {
-    _Impl &I = *_impl;
+    _impl->session.Follow();
+    const bool holds = _impl->Update();
+    _impl->session.Release();
+    return holds;
+}
+
+bool
+RigExecPosedShape::_Impl::Update()
+{
+    _Impl &I = *this;
     if (I.inverses.empty()) {
         return false;
     }
     std::vector<GfVec3f> posed;
     std::string reason;
-    if (!I.Restore() || !I.Evaluate(&posed, &reason) ||
-        posed.size() != I.posed.size() || !I.Holds(posed, &reason)) {
+    if (!I.Evaluate(&posed, &reason) || posed.size() != I.posed.size() ||
+        !I.Holds(posed, &reason)) {
         return false;
     }
     I.posed = std::move(posed);
@@ -833,11 +1056,18 @@ RigExecPosedShape::GetPosedPoints() const
 bool
 RigExecPosedShape::Solve(int point, const GfVec3f &delta, GfVec3f *offset) const
 {
-    const int slot = _impl->Slot(point);
+    return _impl->Solve(point, delta, offset);
+}
+
+bool
+RigExecPosedShape::_Impl::Solve(int point, const GfVec3f &delta,
+                                GfVec3f *offset) const
+{
+    const int slot = Slot(point);
     if (slot < 0) {
         return false;
     }
-    const float *m = &_impl->inverses[size_t(slot) * 9];
+    const float *m = &inverses[size_t(slot) * 9];
     if (std::isnan(m[0])) {
         return false;
     }
@@ -869,7 +1099,17 @@ RigExecPosedResidual
 RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
                           const RigExecPosedRefineOptions &options)
 {
-    _Impl &I = *_impl;
+    _impl->session.Follow();
+    RigExecPosedResidual out = _impl->Refine(posedDeltas, options);
+    _impl->session.Release();
+    return out;
+}
+
+RigExecPosedResidual
+RigExecPosedShape::_Impl::Refine(const RigExecPointOffsets &posedDeltas,
+                                 const RigExecPosedRefineOptions &options)
+{
+    _Impl &I = *this;
     RigExecPosedResidual out;
     if (I.inverses.empty()) {
         out.reason = "no pose is measured, or the rig changed since; measure "
@@ -884,7 +1124,7 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
     if (I.touched) {
         // The sculpt was drawn over the mesh as it stood when measured.
         std::vector<GfVec3f> now;
-        if (!I.Restore() || !I.Evaluate(&now, &out.reason)) {
+        if (!I.Evaluate(&now, &out.reason)) {
             I.inverses.clear();
             return out;
         }
@@ -959,7 +1199,6 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
         }
         if (!I.WriteSample(trial, listed) || !I.Evaluate(&posed, &out.reason) ||
             posed.size() != count) {
-            I.Restore();
             return out;
         }
         double worst = 0.0, sum = 0.0;
@@ -1012,10 +1251,6 @@ RigExecPosedShape::Refine(const RigExecPointOffsets &posedDeltas,
         accelerator.Advance(corrections, &offsets.offsets);
     }
     out.evaluations = I.evaluations - before;
-    if (!I.Restore()) {
-        out.reason = "the sample changed while it was being refined";
-        return out;
-    }
     out.ok = !out.offsets.indices.empty();
     if (!out.ok) {
         out.reason = "the rig's points are not finite with the sculpt applied";

@@ -328,6 +328,50 @@ TestKeepsTheProgram()
                s.evaluator.Evaluate(UsdTimeCode::Default()));
 }
 
+// The target points of a dense sample, alone and beside other edits.
+void
+TestDenseTarget()
+{
+    Session s;
+    const Rig &rig = s.rig;
+    const VtVec3fArray mesh =
+        Read<VtVec3fArray>(rig.stage->GetAttributeAtPath(kShapeMeshPoints));
+    const UsdAttribute target =
+        rig.stage->DefinePrim(SdfPath("/Char/Targets/T"), TfToken("Points"))
+            .GetAttribute(TfToken("points"));
+    const auto raise = [&](int first, int count, float height) {
+        VtVec3fArray points = Read<VtVec3fArray>(target);
+        for (int i = first; i < first + count; ++i)
+            points[size_t(i)][1] += height;
+        target.Set(points);
+    };
+    target.Set(mesh);
+    const UsdPrim sample = rig.stage->GetPrimAtPath(rig.other);
+    sample.GetRelationship(TfToken("rigExec:blendShape")).SetTargets({});
+    sample.GetRelationship(TfToken("rigExec:targetPoints"))
+        .SetTargets({target.GetPath()});
+    CheckFresh("a dense sample", rig.stage,
+               s.evaluator.Evaluate(UsdTimeCode::Default()));
+    s.Edit("target points", false, true, [&] { raise(12000, 300, 0.2f); });
+    s.Edit("target points again", false, true, [&] { raise(500, 50, 0.1f); });
+    s.Edit("the sparse shape beside it", false, true, [&] {
+        RigExecAddShapeDeltas(rig.stage, rig.sample, Dab(12000, 300, 0.2f));
+    });
+    s.Edit("both at once", false, true, [&] {
+        SdfChangeBlock block;
+        raise(12100, 300, 0.3f);
+        PaintMask(rig, 0.4f);
+    });
+    s.Edit("target points undone", false, true, [&] { target.Set(mesh); });
+    s.Edit("target points in time", true, true, [&] {
+        VtVec3fArray points = mesh;
+        points[12000][1] += 0.5f;
+        SdfChangeBlock block;
+        target.Set(points);
+        target.Set(mesh, UsdTimeCode(1.0));
+    });
+}
+
 // Influences new to a vertex group: its range gains their reads in the graph,
 // and follows them from then on.
 void
@@ -484,6 +528,7 @@ main()
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     TestKeepsTheProgram();
+    TestDenseTarget();
     TestInfluencesNewToAGroup(false);
     TestInfluencesNewToAGroup(true);
     TestSlots();

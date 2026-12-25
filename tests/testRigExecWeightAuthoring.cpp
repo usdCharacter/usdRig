@@ -431,6 +431,46 @@ TestSkin()
     bad.indices[0] = 9;
     CHECK(Refuses(stage, "has no influence 9",
                   [&] { RigExecWriteSkinWeights(stage, kSkin, bad); }));
+    // One that was there is no reason to refuse an edit elsewhere.
+    {
+        const UsdAttribute indices = stage->GetAttributeAtPath(
+            kSkin.AppendProperty(TfToken("rigExec:jointIndices")));
+        const UsdAttribute weights = stage->GetAttributeAtPath(
+            kSkin.AppendProperty(TfToken("rigExec:jointWeights")));
+        bad = grown;
+        bad.indices[0] = 9;
+        bad.weights[3] = std::numeric_limits<float>::quiet_NaN();
+        indices.Set(bad.indices);
+        weights.Set(bad.weights);
+        bad.weights[20] = 0.25f;
+        RigExecWriteSkinWeights(stage, kSkin, bad);
+        CHECK(RigExecReadSkinWeights(stage, kSkin).weights[20] == 0.25f);
+        bad.indices[4] = 9;
+        CHECK(Refuses(stage, "has no influence 9",
+                      [&] { RigExecWriteSkinWeights(stage, kSkin, bad); }));
+        RigExecWriteSkinWeights(stage, kSkin, grown);
+    }
+    // A layered skin has the same table.
+    {
+        const SdfPath layered =
+            kSkin.GetParentPath().AppendChild(TfToken("Layered"));
+        const UsdPrim prim =
+            stage->DefinePrim(layered, TfToken("RigExecLayeredSkinMover"));
+        SdfPathVector joints;
+        stage->GetPrimAtPath(kSkin)
+            .GetRelationship(TfToken("rigExec:influences"))
+            .GetTargets(&joints);
+        prim.GetRelationship(TfToken("rigExec:influences")).SetTargets(joints);
+        RigExecWriteSkinWeights(stage, layered, two);
+        RigExecSkinEdit third;
+        third.influence = 1;
+        third.points = {4};
+        third.weights = {0.5f};
+        RigExecApplySkinEdit(stage, layered, third);
+        CHECK(RigExecReadSkinWeights(stage, layered).elementSize == 2);
+        CHECK(RigExecFindPointInfluences(stage, layered, 4).size() == 2);
+        stage->RemovePrim(layered);
+    }
     CHECK(Refuses(stage, "is not a RigExecSkinMover",
                   [&] { RigExecReadSkinWeights(stage, kShapeMesh); }));
     // A stronger opinion would hide the edit.

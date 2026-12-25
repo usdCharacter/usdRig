@@ -2,8 +2,9 @@
 #define RIGEXEC_INTERNAL_BAKED_REPINS_H
 
 /// Painted arrays a program captured at Build and a value edit replaces in
-/// place: a skin's joint weights, indices and element size, a sparse blend shape's offsets
-/// and point indices, a static weight's values. The steps stand and gain at
+/// place: a skin's joint weights, indices and element size, a sparse blend
+/// shape's offsets and point indices, a dense one's target points, a static
+/// weight's values. The steps stand and gain at
 /// most the reads of influences new to a vertex group; an edit that would
 /// need other steps is not taken and rebuilds.
 
@@ -26,7 +27,9 @@ struct RigExecBakedRepin {
     /// The influences a skin's vertex groups read from now on, as (group,
     /// influence).
     std::vector<std::pair<int, int>> influences;
+    /// A sparse blend sample's, or a dense one's \a points.
     std::shared_ptr<const RigExecBlendSampleLayout> layout;
+    pxr::VtVec3fArray points;
 };
 
 /// Files, once the steps are in canonical order, every property whose

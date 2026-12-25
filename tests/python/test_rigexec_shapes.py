@@ -191,6 +191,25 @@ def test_sculpt():
     result = posed.refine([5], [[0.1, 0, 0]])
     assert result["ok"] and result["unreached"].size == 0
 
+    # One session for every sample, and it follows the edits.
+    session = shapes.SculptSession(stage, RIG)
+    first = session.open(sample)
+    assert (first.measure(overrides={ELBOW: 90})["ok"]
+            and (first.points == posed.points).all())
+    other = shapes.create_shape(stage, mover, "Second") + "/Full"
+    shapes.add_deltas(stage, other, [5], [0, 1, 0])
+    assert session.prepare()
+    builds = session.build_count
+    second = session.open(other)
+    on = {other.rsplit("/", 1)[0] + ".inputs:weight": 1.0}
+    assert second.measure(overrides=on)["ok"]
+    assert (second.points[5] != first.points[5]).any()
+    assert first.measure(overrides={ELBOW: 90})["ok"]
+    assert (first.points == posed.points).all()
+    assert raises(ValueError, session.open, mover)
+    assert raises(ValueError, shapes.SculptSession, stage, mover)
+    assert session.build_count >= builds
+
     # Other Python threads run while the rig evaluates. The interpreter would
     # not switch by itself for so long, only where the call lets go of it.
     ran = []

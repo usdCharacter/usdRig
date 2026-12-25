@@ -559,16 +559,72 @@ private:
     std::recursive_mutex _busy;
 };
 
-/// RigExecPosedShape with the stage its overrides are typed by.
-struct Sculpt {
+/// RigExecSculptSession, and what its shapes take turns by.
+struct Session {
     UsdStageRefPtr stage;
-    std::unique_ptr<RigExecPosedShape> shape;
+    std::shared_ptr<RigExecSculptSession> session;
     std::recursive_mutex busy;
 };
+
+/// RigExecPosedShape with the session it stands on.
+struct Sculpt {
+    std::shared_ptr<Session> on;
+    std::unique_ptr<RigExecPosedShape> shape;
+};
+
+std::shared_ptr<Session>
+OpenSession(const py::object &stage, const py::object &rig)
+{
+    auto out = std::make_shared<Session>();
+    out->stage = ToStage(stage);
+    const SdfPath path = ToPath(rig);
+    std::string reason;
+    out->session = Long(out->busy, [&] {
+        return RigExecSculptSession::Open(out->stage, path, &reason);
+    });
+    if (!out->session) {
+        throw py::value_error(reason);
+    }
+    return out;
+}
+
+std::unique_ptr<Sculpt>
+OpenShape(const std::shared_ptr<Session> &on, const py::object &sample)
+{
+    auto out = std::make_unique<Sculpt>();
+    out->on = on;
+    const SdfPath path = ToPath(sample);
+    std::string reason;
+    out->shape = Long(on->busy, [&] {
+        return RigExecPosedShape::Open(on->session, path, &reason);
+    });
+    if (!out->shape) {
+        throw py::value_error(reason);
+    }
+    return out;
+}
 
 void
 BindSculpt(py::module_ &m)
 {
+    py::class_<Session, std::shared_ptr<Session>>(
+        m, "SculptSession",
+        "A rig held open for sculpting. Opening compiles it, which is slow on\n"
+        "a large one and can be done on another thread while nothing edits\n"
+        "the stage; open() then finds any sample of any shape at once.")
+        .def(py::init(&OpenSession), "stage"_a, "rig"_a)
+        .def("open", &OpenShape, "sample"_a, "A PosedShape of the sample.")
+        .def(
+            "prepare",
+            [](Session &self) {
+                return Long(self.busy, [&] { return self.session->Prepare(); });
+            },
+            "Takes in the edits made since, ahead of the next use. False when\n"
+            "the rig does not evaluate.")
+        .def_property_readonly(
+            "build_count",
+            [](const Session &self) { return self.session->GetBuildCount(); },
+            "How many times the rig was compiled.");
     py::class_<Sculpt>(
         m, "PosedShape",
         "Sculpting one sample of a shape on the posed mesh. measure() at the\n"
@@ -576,19 +632,7 @@ BindSculpt(py::module_ &m)
         "author the offsets with add_deltas() and call update().")
         .def(py::init([](const py::object &stage, const py::object &rig,
                          const py::object &sample) {
-                 auto out = std::make_unique<Sculpt>();
-                 out->stage = ToStage(stage);
-                 std::string reason;
-                 const SdfPath rigPath = ToPath(rig);
-                 const SdfPath samplePath = ToPath(sample);
-                 out->shape = Long(out->busy, [&] {
-                     return RigExecPosedShape::Open(out->stage, rigPath,
-                                                    samplePath, &reason);
-                 });
-                 if (!out->shape) {
-                     throw py::value_error(reason);
-                 }
-                 return out;
+                 return OpenShape(OpenSession(stage, rig), sample);
              }),
              "stage"_a, "rig"_a, "sample"_a)
         .def(
@@ -601,12 +645,12 @@ BindSculpt(py::module_ &m)
                 options.minimumEffect = minimumEffect;
                 options.singularRatio = singularRatio;
                 const RigExecSculptPose pose =
-                    ToPose(self.stage, time, overrides);
+                    ToPose(self.on->stage, time, overrides);
                 RigExecPosedMeasure m;
                 if (IsNothing(points)) {
                     m.reason = "no points to measure";
                 } else {
-                    m = Long(self.busy, [&] {
+                    m = Long(self.on->busy, [&] {
                         return self.shape->Measure(pose, options);
                     });
                 }
@@ -625,7 +669,8 @@ BindSculpt(py::module_ &m)
         .def(
             "update",
             [](Sculpt &self) {
-                return Long(self.busy, [&] { return self.shape->Update(); });
+                return Long(self.on->busy,
+                            [&] { return self.shape->Update(); });
             },
             "Evaluates the same pose again after an edit was authored. False\n"
             "when the rig answers otherwise now: measure() again.")
@@ -652,7 +697,7 @@ BindSculpt(py::module_ &m)
                 options.tolerance = tolerance;
                 const auto deltas =
                     ToDeltas<RigExecPointOffsets>(indices, moves);
-                const RigExecPosedResidual r = Long(self.busy, [&] {
+                const RigExecPosedResidual r = Long(self.on->busy, [&] {
                     return self.shape->Refine(deltas, options);
                 });
                 return py::dict(
