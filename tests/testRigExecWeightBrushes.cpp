@@ -759,6 +759,75 @@ TestOps()
     CHECK(!RigExecSetSkinWeights(&small, 2, &beyond, &half, 1));
 }
 
+/// A brush smaller than the faces under it paints the nearest corner.
+static void
+TestTinyBrush()
+{
+    Scene scene(5, 5);
+    for (float &w : scene.skin.weights)
+        w += 0.0f; // Not -0, which a rewritten row does not keep.
+    const int corner = 2 * 5 + 3, partner = 2 * 5 + 1;
+    const RrVec3f near(0.6f, 0.08f, 0);
+    const auto samples = StrokeOnGrid(near, near + RrVec3f(0.004f, 0, 0), 2);
+    RigExecSculptSurface surface(scene.topology, scene.mesh.points.data());
+    RigExecWeightStroke stroke;
+    std::vector<float> mask(scene.field.size(), 0.0f);
+    mask[size_t(corner)] = 1.0f;
+    EachBrush([&](Kind kind) {
+        for (auto distance :
+             {RigExecSculptDistance::Surface, RigExecSculptDistance::Connected,
+              RigExecSculptDistance::Volume})
+            for (bool mirrored : {false, true})
+                for (bool masked : {false, true}) {
+                    RigExecWeightBrush brush = Brush(kind, 0.3f, 0.02f);
+                    brush.endValue = 0.2f;
+                    brush.tip.strength = 1.0f;
+                    brush.tip.distance = distance;
+                    RigExecWeightStrokeInputs inputs;
+                    inputs.sourceField = scene.source.data();
+                    inputs.sourceSkin = &scene.other;
+                    inputs.mask = masked ? mask.data() : nullptr;
+                    if (mirrored) {
+                        inputs.mirror = scene.mirror;
+                        inputs.mirrorInfluence = &scene.across;
+                    }
+                    std::vector<int> want;
+                    // The mean of one point is itself.
+                    if (kind != Kind::Average) {
+                        if (mirrored)
+                            want.push_back(partner);
+                        if (!masked)
+                            want.push_back(corner);
+                    }
+                    const auto changed = [&] {
+                        stroke.Dab(samples.data(), samples.size());
+                        const auto done = stroke.End();
+                        std::vector<int> out(done.indices.begin(),
+                                             done.indices.end());
+                        std::sort(out.begin(), out.end());
+                        return out;
+                    };
+                    std::vector<float> field;
+                    for (size_t p = 0; p < scene.field.size(); ++p)
+                        field.push_back(0.5f + 0.3f * Noise(int(p)));
+                    CHECK(stroke.Begin(&surface, field.data(), brush, inputs));
+                    CHECK(changed() == want);
+                    RigExecSkinTable skin = scene.skin;
+                    CHECK(stroke.Begin(&surface, &skin, 2, brush, inputs));
+                    CHECK(changed() == want);
+                    CHECK(RowsSumToOne(skin));
+                    // A locked influence keeps its weight here too.
+                    skin = scene.skin;
+                    skin.locked = {false, false, true, false, false};
+                    brush.allInfluences = false;
+                    CHECK(stroke.Begin(&surface, &skin, 2, brush, inputs));
+                    changed();
+                    CHECK(skin.Weight(size_t(corner), 2) ==
+                          scene.skin.Weight(size_t(corner), 2));
+                }
+    });
+}
+
 int
 main()
 {
@@ -766,6 +835,7 @@ main()
     TestEveryBrush();
     TestRowRules();
     TestStrokes();
+    TestTinyBrush();
     TestOps();
     std::printf("testRigExecWeightBrushes: %s\n",
                 failures ? "FAILED" : "PASSED");

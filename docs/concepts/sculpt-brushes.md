@@ -72,6 +72,12 @@ the mesh, so a brush on one lip leaves the other alone. `Connected` is
 straight distance over joined points, and cheaper. `Volume` takes everything
 in the ball and is the cheapest.
 
+A brush smaller than the faces under it still works: when no point is within
+the radius, the dab takes the nearest corner of the face it is on, at full
+influence. Flatten, fill and scrape (without `planeOffset`) and the weight
+kind `Average` compare a point with the others under the dab, so on a single
+point they change nothing.
+
 ## Weights
 
 A `RigExecSkinTable` is UsdSkel's `jointIndices` and `jointWeights`. Every

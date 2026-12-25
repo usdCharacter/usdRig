@@ -113,7 +113,14 @@ RigExecSculptRegion::Gather(const RigExecSculptSurface &surface,
     if (!(view.GetLengthSq() > 0.0f))
         view = -stamp->normal;
     view.Normalize();
-    bare.resize(points.size());
+    const auto inFront = [&](int p) {
+        // Fades over the last few degrees before the outline.
+        return tip.frontFacesOnly
+                   ? RigExecSculptUnit(-(surface.Normal(p) * view) * 5.0f)
+                   : 1.0f;
+    };
+    const size_t seen = points.size();
+    bare.resize(seen);
     RigExecRunSculptRange(
         surface.Ranges(), points.size(), 4096, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) {
@@ -128,13 +135,11 @@ RigExecSculptRegion::Gather(const RigExecSculptSurface &surface,
                         square > 0.0f ? along * along / square : 1.0f;
                     t *= std::sqrt(c / (stretch * stretch) + (1.0f - c));
                 }
+                _distances[i] = t;
                 float w =
                     t <= 1.0f ? RigExecEvaluateFalloffKernel(t, fade) : 0.0f;
-                if (tip.frontFacesOnly && w > 0.0f) {
-                    // Fades over the last few degrees before the outline.
-                    const float facing = -(surface.Normal(p) * view);
-                    w *= RigExecSculptUnit(facing * 5.0f);
-                }
+                if (w > 0.0f)
+                    w *= inFront(p);
                 bare[i] = w;
             }
         });
@@ -152,7 +157,13 @@ RigExecSculptRegion::Gather(const RigExecSculptSurface &surface,
     bare.resize(kept);
     across.assign(kept, 0.0f);
     ownCount = kept;
-    return kept > 0;
+    // Only where the radius is empty: a point in it that the falloff or the
+    // view rules out stays out, and no other takes its place.
+    if (kept == 0 && hit.point >= 0 &&
+        std::none_of(_distances.begin(), _distances.begin() + ptrdiff_t(seen),
+                     [](float t) { return t < 1.0f; }))
+        _TakeNearest(hit.point, inFront(hit.point), mask);
+    return ownCount > 0;
 }
 
 void
@@ -160,7 +171,8 @@ RigExecSculptRegion::GatherAlong(const RigExecSculptSurface &surface,
                                  const RigExecSculptTip &tip,
                                  RigExecBorrowedSpan<float> falloff,
                                  const float *mask, const RrVec3f &from,
-                                 const RrVec3f &to, float radius)
+                                 const RrVec3f &to, const RrVec3f &normal,
+                                 float radius)
 {
     Release();
     if (_slotOf.size() != surface.PointCount())
@@ -171,6 +183,7 @@ RigExecSculptRegion::GatherAlong(const RigExecSculptSurface &surface,
                                           1.0f,
                                           falloff.data(),
                                           falloff.size()};
+    bool empty = true;
     surface._VisitInRadius(
         (from + to) * 0.5f, 0.5f * (to - from).GetLength() + radius,
         [&](int p, float) {
@@ -179,6 +192,7 @@ RigExecSculptRegion::GatherAlong(const RigExecSculptSurface &surface,
                 radius;
             const float w =
                 t <= 1.0f ? RigExecEvaluateFalloffKernel(t, fade) : 0.0f;
+            empty = empty && !(t < 1.0f);
             if (!(w > 0.0f))
                 return;
             _slotOf[size_t(p)] = int(points.size());
@@ -188,6 +202,25 @@ RigExecSculptRegion::GatherAlong(const RigExecSculptSurface &surface,
         });
     across.assign(points.size(), 0.0f);
     ownCount = points.size();
+    if (empty && ownCount == 0) {
+        const int nearest = surface.ClosestPoint(to, radius, normal).point;
+        if (nearest >= 0)
+            _TakeNearest(nearest, 1.0f, mask);
+    }
+}
+
+void
+RigExecSculptRegion::_TakeNearest(int point, float influence, const float *mask)
+{
+    if (!(influence > 0.0f))
+        return;
+    tookNearest = true;
+    _slotOf[size_t(point)] = 0;
+    points.push_back(point);
+    bare.push_back(influence);
+    own.push_back(influence * _Free(point, mask));
+    across.push_back(0.0f);
+    ownCount = 1;
 }
 
 void
@@ -229,6 +262,7 @@ RigExecSculptRegion::Release()
     masked.clear();
     across.clear();
     ownCount = 0;
+    tookNearest = false;
 }
 
 size_t
