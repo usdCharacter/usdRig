@@ -333,6 +333,13 @@ public:
     /// _CompileUnlessKnownBroken) is forgotten, never replayed, here.
     bool Compile(std::vector<std::string> *errors = nullptr);
 
+    /// For an owner that serializes the calls and the stage's edits itself,
+    /// such as with a lock, and makes them from more than one thread.
+    void UseFromAnyThread()
+    {
+        _ownerThread = std::thread::id();
+    }
+
     /// Evaluates one complete generation at an explicit time.
     RigExecRigPose Evaluate(UsdTimeCode time);
 
@@ -1177,12 +1184,14 @@ private:
     };
     _NoticeVerdict
     _ClassifyNotice(const UsdNotice::ObjectsChanged &notice) const;
-    /// The thread that built the evaluator. Debug builds check that the
-    /// public entry points and the notice handler run on it.
+    /// The thread that built the evaluator, or none after UseFromAnyThread.
+    /// Debug builds check that the public entry points and the notice handler
+    /// run on it.
     std::thread::id _ownerThread = std::this_thread::get_id();
     void _AssertOwnerThread() const
     {
-        assert(std::this_thread::get_id() == _ownerThread);
+        assert(_ownerThread == std::thread::id() ||
+               std::this_thread::get_id() == _ownerThread);
     }
     void _OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                            const UsdStageWeakPtr &sender);

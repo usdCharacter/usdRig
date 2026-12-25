@@ -7,8 +7,9 @@
 // shape's weight, the envelope, surfaceFrame and every later mover, whichever
 // they are, so no mover's math is repeated here.
 //
-//   Open     once per sculpting session: a private stage over the same
-//            layers, with its own evaluator. Compiles the rig.
+//   Session  once per rig: a private stage over the same layers, with its own
+//            evaluator. Compiles the rig, which is all of its cost.
+//   Open     per sample, on a session: finds the sample and its mesh.
 //   Measure  at stroke begin: evaluates one pose four times.
 //   Solve    per dab: a 3x3 product per point, no evaluation.
 //   Refine   at stroke end: evaluates the edited shape, corrects it and
@@ -16,8 +17,15 @@
 //   Update   once the edit is authored: one evaluation, for the next stroke.
 //
 // The source stage is never authored: trial offsets live on the private
-// stage's session layer. Use one object from one thread, and not while another
-// thread edits the layers it shares with the source stage.
+// stage's session layer, and only while a call runs. Edits of the source stage
+// reach the private one by themselves, through the layers the two share.
+//
+// Threads: a session and the shapes on it take one call at a time, from any
+// thread. A call reads the layers it shares with the source stage, so no other
+// thread may edit those, or the source stage's mutes and load rules, while one
+// runs. Reading and evaluating the source stage meanwhile is fine. An edit of
+// the source stage sends notices to the session, on the editing thread: it
+// counts as a call. Only Solve and GetPosedPoints may run beside others.
 #ifndef RIGEXEC_POSED_SHAPE_H
 #define RIGEXEC_POSED_SHAPE_H
 
@@ -112,6 +120,41 @@ struct RigExecPosedResidual {
     size_t skipped = 0;
 };
 
+/// A rig held open to sculpt any sample of any shape of it.
+class RigExecSculptSession {
+    struct _Impl;
+    /// Only Open makes one.
+    struct _Key {
+        explicit _Key(int)
+        {
+        }
+    };
+
+public:
+    /// Opens \p rig, compiles it and evaluates it once. Null, with \p reason,
+    /// when it does not compile. Slow on a large rig: call it ahead of time,
+    /// on another thread, under the rules above.
+    static std::shared_ptr<RigExecSculptSession>
+    Open(const UsdStagePtr &stage, const SdfPath &rig, std::string *reason);
+    RigExecSculptSession(_Key, std::unique_ptr<_Impl> impl);
+    ~RigExecSculptSession();
+
+    /// Takes in what was edited since the last call. The shapes do so on their
+    /// own; this is to have it done ahead of time, as an edit that adds or
+    /// removes prims compiles the rig again. False, with \p reason, when the
+    /// rig does not evaluate.
+    bool Prepare(std::string *reason = nullptr);
+
+    UsdStagePtr GetStage() const;
+    const SdfPath &GetRigPath() const;
+    /// How many times the rig was compiled into a program.
+    size_t GetBuildCount() const;
+
+private:
+    friend class RigExecPosedShape;
+    std::unique_ptr<_Impl> _impl;
+};
+
 class RigExecPosedShape {
     struct _Impl;
     /// Only Open makes one.
@@ -122,9 +165,13 @@ class RigExecPosedShape {
     };
 
 public:
-    /// Opens \p sample, a RigExecBlendSample of a shape on a mover under
-    /// \p rig. Null, with \p reason, when it cannot be edited or the rig does
-    /// not compile.
+    /// Opens \p sample, a RigExecBlendSample of a shape on a mover under the
+    /// session's rig. Null, with \p reason, when it cannot be edited. Several
+    /// may stand on one session, each with its own measurement.
+    static std::unique_ptr<RigExecPosedShape>
+    Open(const std::shared_ptr<RigExecSculptSession> &session,
+         const SdfPath &sample, std::string *reason);
+    /// The same on a session of its own, which compiles the rig.
     static std::unique_ptr<RigExecPosedShape> Open(const UsdStagePtr &stage,
                                                    const SdfPath &rig,
                                                    const SdfPath &sample,
@@ -133,6 +180,7 @@ public:
     ~RigExecPosedShape();
 
     /// Measures the sample's effect at \p pose, in place of the last pose.
+    /// Finds the sample's shape and mesh again, as edits may have moved them.
     RigExecPosedMeasure Measure(const RigExecSculptPose &pose,
                                 const RigExecPosedMeasureOptions &options = {});
 

@@ -9,10 +9,16 @@
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/relationship.h"
 
 #include <cstdio>
+#include <memory>
+#include <random>
 #include <string>
+#include <thread>
+#include <vector>
 
 using namespace rigExec;
 using namespace rigExecTest;
@@ -395,6 +401,266 @@ TestStale()
     CHECK(edit->Measure({}).ok && edit->Refine(Dab()).ok);
 }
 
+bool
+Same(const RigExecPointOffsets &a, const RigExecPointOffsets &b)
+{
+    return a.indices == b.indices && a.offsets == b.offsets;
+}
+
+// Measures, solves and refines on both, and compares every bit.
+bool
+SameAnswers(RigExecPosedShape &kept, RigExecPosedShape &fresh,
+            const RigExecSculptPose &pose, const RigExecPointOffsets &dab)
+{
+    const RigExecPosedMeasure a = kept.Measure(pose), b = fresh.Measure(pose);
+    if (a.ok != b.ok || a.reason != b.reason || a.effect != b.effect ||
+        a.singular != b.singular || a.limited != b.limited ||
+        a.pointCount != b.pointCount ||
+        kept.GetPosedPoints() != fresh.GetPosedPoints() ||
+        !Same(kept.Solve(dab), fresh.Solve(dab))) {
+        float apart = 0.0f;
+        const size_t n = std::min(kept.GetPosedPoints().size(),
+                                  fresh.GetPosedPoints().size());
+        for (size_t i = 0; i < n; ++i) {
+            apart = std::max(
+                apart, (kept.GetPosedPoints()[i] - fresh.GetPosedPoints()[i])
+                           .GetLength());
+        }
+        std::printf("measure: ok %d %d '%s' '%s' effect %.9g %.9g points %zu "
+                    "%zu apart %g\n",
+                    a.ok, b.ok, a.reason.c_str(), b.reason.c_str(), a.effect,
+                    b.effect, kept.GetPosedPoints().size(),
+                    fresh.GetPosedPoints().size(), apart);
+        return false;
+    }
+    const RigExecPosedResidual x = kept.Refine(dab), y = fresh.Refine(dab);
+    return x.ok == y.ok && x.reason == y.reason && Same(x.offsets, y.offsets) &&
+           x.unreached == y.unreached && x.maxError == y.maxError &&
+           x.rmsError == y.rmsError && x.firstMaxError == y.firstMaxError &&
+           x.spill == y.spill && x.evaluations == y.evaluations;
+}
+
+// One session taken over many samples, poses and edits answers as sessions
+// opened for each.
+void
+TestSession(unsigned seed)
+{
+    std::mt19937 random(seed);
+    const auto pick = [&](size_t n) { return size_t(random()) % n; };
+    ShapeStageOptions options;
+    options.mush = seed % 2 == 1;
+    if (seed > 2) {
+        // Large enough for the program to take painted arrays as values.
+        options.columns = 129;
+        options.rows = 33;
+    }
+    const Rig rig = MakeRig(options, 0.7f);
+    const UsdStageRefPtr stage = rig.stage;
+    const SdfLayerRefPtr root = stage->GetRootLayer();
+    // Edits land in the root, the session, or a layer that comes and goes. That
+    // one is the stronger: a stage does not take the order of siblings from a
+    // weaker layer's new overs until it is opened again, and movers run in it.
+    const SdfLayerRefPtr over = SdfLayer::CreateAnonymous("over.usda");
+    stage->GetSessionLayer()->InsertSubLayerPath(over->GetIdentifier());
+    std::string reason;
+    const auto session = RigExecSculptSession::Open(stage, kShapeRig, &reason);
+    CHECK(session);
+    // One that stays while others are opened, measured and dropped.
+    const auto standing = RigExecPosedShape::Open(session, rig.sample, &reason);
+    CHECK(standing);
+    std::vector<SdfLayerRefPtr> undo;
+    std::vector<std::string> log;
+    int compared = 0, refused = 0;
+    for (int step = 0; step < 25; ++step) {
+        const std::vector<RigExecShapeInfo> shapes =
+            RigExecListShapes(stage, rig.mover);
+        const RigExecShapeInfo &shape = shapes[pick(shapes.size())];
+        const SdfPath sample = shape.samples[pick(shape.samples.size())].path;
+        size_t op = pick(13);
+        if (op == 2 && stage->IsLayerMuted(over->GetIdentifier())) {
+            op = 9;
+        }
+        const SdfLayerRefPtr before = SdfLayer::CreateAnonymous(".usda");
+        before->TransferContent(root);
+        const UsdEditContext target(stage, op == 1   ? stage->GetSessionLayer()
+                                           : op == 2 ? SdfLayerHandle(over)
+                                                     : SdfLayerHandle(root));
+        const std::string name = "S" + std::to_string(step);
+        std::string did = std::to_string(op);
+        try {
+            switch (op) {
+            case 0:
+            case 1:
+            case 2:
+                stage
+                    ->GetAttributeAtPath(
+                        shape.path.AppendProperty(TfToken("inputs:weight")))
+                    .Set(0.2f + 0.1f * float(pick(9)));
+                break;
+            case 3:
+                RigExecAddShapeDeltas(stage, sample,
+                                      {{int(pick(290)), 295},
+                                       {GfVec3f(0, 0.1f, 0), GfVec3f(0.1f)}});
+                break;
+            case 4: {
+                const UsdAttribute skin = stage->GetAttributeAtPath(
+                    SdfPath("/Char/Rig/Movers/Body/Skin.rigExec:jointWeights"));
+                VtFloatArray weights;
+                skin.Get(&weights);
+                const size_t at = 3 * pick(weights.size() / 3);
+                std::swap(weights[at], weights[at + 2]);
+                skin.Set(weights);
+                break;
+            }
+            case 5:
+                if (shapes.size() < 6) {
+                    RigExecDuplicateShape(stage, shape.path, name);
+                }
+                break;
+            case 6:
+                RigExecAddInBetween(stage, shape.path,
+                                    0.25f + 0.25f * float(pick(3)));
+                break;
+            case 7:
+                if (shapes.size() > 2 && shape.path != rig.shape) {
+                    RigExecRemoveShape(stage, shape.path);
+                }
+                break;
+            case 8:
+                if (shape.path != rig.shape) {
+                    RigExecRenameShape(stage, shape.path, name);
+                }
+                break;
+            case 9:
+                if (stage->IsLayerMuted(over->GetIdentifier())) {
+                    stage->UnmuteLayer(over->GetIdentifier());
+                } else {
+                    stage->MuteLayer(over->GetIdentifier());
+                }
+                break;
+            case 10:
+                PoseShapeStage(stage, double(pick(90)), double(pick(60)));
+                break;
+            default:
+                if (!undo.empty()) {
+                    root->TransferContent(undo.back());
+                    undo.pop_back();
+                }
+                did += "undo";
+            }
+        } catch (const std::exception &error) {
+            did += " refused";
+        }
+        log.push_back(did);
+        if (op < 11) {
+            undo.push_back(before);
+        }
+
+        const std::vector<RigExecShapeInfo> now =
+            RigExecListShapes(stage, rig.mover);
+        const RigExecShapeInfo &next = now[pick(now.size())];
+        const SdfPath chosen = next.samples[pick(next.samples.size())].path;
+        RigExecSculptPose pose;
+        if (pick(2)) {
+            pose.overrides.push_back(
+                {next.path.AppendProperty(TfToken("inputs:weight")),
+                 VtValue(1.0f)});
+        }
+        if (pick(2)) {
+            pose.overrides.push_back(
+                {kShapeElbow.AppendProperty(TfToken("avars:rz")),
+                 VtValue(double(pick(80)))});
+        }
+        std::string text, after;
+        root->ExportToString(&text);
+        std::string whyKept, whyFresh;
+        const auto kept = RigExecPosedShape::Open(session, chosen, &whyKept);
+        const auto fresh =
+            RigExecPosedShape::Open(stage, kShapeRig, chosen, &whyFresh);
+        bool same = bool(kept) == bool(fresh) && whyKept == whyFresh;
+        if (same && kept) {
+            same = SameAnswers(*kept, *fresh, pose, Dab());
+            ++compared;
+        } else {
+            ++refused;
+        }
+        const auto other =
+            RigExecPosedShape::Open(stage, kShapeRig, rig.sample, &whyFresh);
+        same = same && other && SameAnswers(*standing, *other, pose, Dab());
+        root->ExportToString(&after);
+        CHECK(text == after);
+        if (!same) {
+            ++failures;
+            std::printf("FAIL session seed %u step %d on %s:", seed, step,
+                        chosen.GetText());
+            for (const std::string &entry : log) {
+                std::printf(" %s", entry.c_str());
+            }
+            std::printf("\n");
+            return;
+        }
+    }
+    std::printf("session seed %u: %d samples the same, %d refused, %zu "
+                "builds\n",
+                seed, compared, refused, session->GetBuildCount());
+    CHECK(compared > 20);
+}
+
+// Neither another sample nor a value edit compiles the rig again. A session
+// opened and prepared on one thread is used on another.
+void
+TestSessionReuse()
+{
+    ShapeStageOptions options;
+    options.columns = 129;
+    options.rows = 33;
+    const Rig rig = MakeRig(options, 0.7f);
+    const SdfPath other =
+        rig.mover.AppendPath(SdfPath("Other")).AppendChild(TfToken("Full"));
+    const SdfPath weight = rig.shape.AppendProperty(TfToken("inputs:weight"));
+    std::shared_ptr<RigExecSculptSession> session;
+    std::string reason;
+    std::thread([&] {
+        session = RigExecSculptSession::Open(rig.stage, kShapeRig, &reason);
+    }).join();
+    CHECK(session && session->GetBuildCount() == 1);
+    const auto a = RigExecPosedShape::Open(session, rig.sample, &reason);
+    const auto b = RigExecPosedShape::Open(session, other, &reason);
+    CHECK(a && b && a->Measure({}).ok && b->Measure({}).ok);
+    // Each keeps its own measurement and pose.
+    RigExecSculptPose bent;
+    bent.overrides = {
+        {kShapeElbow.AppendProperty(TfToken("avars:rz")), VtValue(10.0)}};
+    CHECK(b->Measure(bent).ok);
+    CHECK(a->Refine(Dab()).maxError < 1e-5f);
+    CHECK(b->Refine(Dab()).maxError < 1e-5f);
+    CHECK(a->Update() && b->Update());
+
+    RigExecAddShapeDeltas(rig.stage, rig.sample, {{5}, {GfVec3f(0.1f)}});
+    CHECK(a->Update());
+    rig.stage->GetAttributeAtPath(weight).Set(0.5f);
+    CHECK(!a->Update());
+    CHECK(a->Measure({}).ok);
+    CHECK(session->GetBuildCount() == 1);
+
+    // A new sample does, ahead of time when asked.
+    const SdfPath between = RigExecAddInBetween(rig.stage, rig.shape, 0.5f);
+    std::thread([&] { CHECK(session->Prepare(&reason)); }).join();
+    const size_t builds = session->GetBuildCount();
+    const auto c = RigExecPosedShape::Open(session, between, &reason);
+    CHECK(c && c->Measure({}).ok && c->Refine(Dab()).maxError < 1e-5f);
+    CHECK(session->GetBuildCount() == builds);
+
+    // One whose sample is gone says so, and the session goes on.
+    RigExecRemoveShape(rig.stage, rig.shape);
+    const RigExecPosedMeasure gone = a->Measure({});
+    CHECK(!gone.ok &&
+          gone.reason.find("is not a RigExecBlendSample") != std::string::npos);
+    CHECK(b->Measure({}).ok);
+    CHECK(!RigExecSculptSession::Open(rig.stage, rig.mover, &reason));
+    CHECK(reason.find("is not a RigExecRoot") != std::string::npos);
+}
+
 } // namespace
 
 int
@@ -414,6 +680,10 @@ main()
     TestMasked();
     TestLimited();
     TestStale();
+    TestSessionReuse();
+    for (unsigned seed = 1; seed <= 4; ++seed) {
+        TestSession(seed);
+    }
     std::printf("testRigExecPosedShape: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }
