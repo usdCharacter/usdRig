@@ -420,11 +420,16 @@ struct RigExecPointStroke::_Impl {
         const double amount =
             double(sample.amount) * double(sign) * double(strength);
         const float size = 0.5f * hold.radius / kElasticReach;
+        // A point taken for want of any within the radius is pulled whole.
+        const auto offset = [&](size_t i) {
+            return region.tookNearest ? RrVec3f(0.0f)
+                                      : Began(region.points[i]) - hold.center;
+        };
         const auto push = [&](size_t i, float w) -> RrVec3f {
             const RrVec3f from = Began(region.points[i]) - hold.center;
             switch (kind) {
             case Kind::ElasticGrab:
-                return RigExecElasticGrabKernel(from, drag, size) * w;
+                return RigExecElasticGrabKernel(offset(i), drag, size) * w;
             case Kind::Twist:
                 return Turn(from, axis, amount * double(w)) - from;
             case Kind::Scale:
@@ -437,8 +442,8 @@ struct RigExecPointStroke::_Impl {
             if (kind != Kind::ElasticGrab)
                 return w;
             float influence = 0.0f;
-            RigExecElasticGrabKernel(Began(region.points[i]) - hold.center,
-                                     RrVec3f(0.0f), size, &influence);
+            RigExecElasticGrabKernel(offset(i), RrVec3f(0.0f), size,
+                                     &influence);
             return influence * w;
         });
         Commit();

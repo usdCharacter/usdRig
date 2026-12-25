@@ -25,7 +25,8 @@ enum class RigExecSculptDistance : uint8_t {
 
 /// The size, shape and feel of any brush.
 struct RigExecSculptTip {
-    /// In the units of the points.
+    /// In the units of the points. A dab on a face with no point within the
+    /// radius takes the face's corner nearest to it, at full influence.
     float radius = 1.0f;
     /// 0 to 1.
     float strength = 0.5f;

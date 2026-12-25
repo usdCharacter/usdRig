@@ -758,6 +758,116 @@ TestEventRate()
     });
 }
 
+/// A brush smaller than the faces under it works on the nearest corner.
+static void
+TestTinyBrush()
+{
+    using K = RigExecPointBrushKind;
+    // Points 0.5 apart, lifted so that every ring has something to even out.
+    Mesh grid = MakeGrid(5);
+    std::vector<RrVec3f> base = grid.points, source = grid.points;
+    for (size_t p = 0; p < base.size(); ++p) {
+        grid.points[p][2] = 0.1f * Noise(int(p));
+        source[p][2] = 1.0f;
+    }
+    const auto map = RigExecSculptMirrorMap::Build(base.data(), base.size());
+    const int corner = 2 * 5 + 3, partner = 2 * 5 + 1;
+    const RrVec3f near(0.6f, 0.08f, 0);
+    CHECK((base[corner] - RrVec3f(0.5f, 0, 0)).GetLength() < 1e-6f);
+    EachBrush([&](K kind) {
+        const auto &info = RigExecGetPointBrushInfo(kind);
+        for (auto distance :
+             {RigExecSculptDistance::Surface, RigExecSculptDistance::Connected,
+              RigExecSculptDistance::Volume}) {
+            RigExecPointBrush brush = RigExecMakePointBrush(kind, 0.02f);
+            brush.tip.strength = 1.0f;
+            brush.tip.distance = distance;
+            RigExecPointStroke stroke;
+            /// The points one short stroke changes.
+            const auto play = [&](const std::vector<float> &mask, bool mirrored,
+                                  const RrVec3f &view) {
+                RigExecSculptSurface surface(grid.Topology(),
+                                             grid.points.data());
+                if (!mask.empty())
+                    surface.SetMask(mask.data());
+                RigExecPointStrokeInputs inputs;
+                inputs.base = base.data();
+                inputs.source = source.data();
+                if (mirrored)
+                    inputs.mirror = map;
+                std::vector<RigExecSculptSample> s(3);
+                const auto hit = surface.ClosestPoint(near);
+                for (int i = 0; i < 3; ++i) {
+                    s[size_t(i)].position =
+                        hit.position + RrVec3f(0.004f, 0.002f, 0.0f) * float(i);
+                    s[size_t(i)].normal = hit.normal;
+                    s[size_t(i)].view = view;
+                    s[size_t(i)].amount = 0.3f * float(i);
+                }
+                CHECK(stroke.Begin(&surface, brush, inputs));
+                stroke.Dab(s.data(), s.size());
+                return stroke.End().indices;
+            };
+            using Set = std::vector<int>;
+            const auto list = [](const auto &span) {
+                return Set(span.begin(), span.end());
+            };
+            const RrVec3f down(0, 0, -1), up(0, 0, 1);
+            const bool alone =
+                kind == K::Flatten || kind == K::Fill || kind == K::Scrape;
+            // A plane needs more than one point, unless it is offset.
+            if (alone) {
+                CHECK(list(play({}, false, down)).empty());
+                brush.planeOffset = kind == K::Scrape ? -1.0f : 1.0f;
+            }
+            const bool stays = kind == K::Unmask || kind == K::SmoothMask;
+            const Set one = stays ? Set() : Set{corner};
+            CHECK(list(play({}, false, down)) == one);
+            CHECK(list(play({}, true, down)) ==
+                  (stays ? Set() : Set{partner, corner}));
+            std::vector<float> mask(base.size(), 0.0f);
+            mask[size_t(corner)] = 1.0f;
+            if (info.paintsMask) {
+                CHECK(list(play(mask, false, down)) ==
+                      (kind == K::Mask ? Set() : Set{corner}));
+            } else {
+                CHECK(list(play(mask, false, down)).empty());
+                // The partner is free, and moves.
+                CHECK(list(play(mask, true, down)) == Set{partner});
+            }
+            brush.tip.frontFacesOnly = true;
+            CHECK(list(play({}, false, down)) == one);
+            CHECK(list(play({}, false, up)).empty());
+        }
+    });
+    // A held point follows the pointer all the way, a soft one too.
+    for (K kind : {K::Grab, K::ElasticGrab}) {
+        RigExecSculptSurface surface(grid.Topology(), base.data());
+        RigExecPointStroke stroke;
+        CHECK(stroke.Begin(&surface, RigExecMakePointBrush(kind, 0.02f)));
+        const auto s = StrokeOnGrid(near, near + RrVec3f(0.1f, 0, 0.2f), 2);
+        stroke.Dab(s.data(), 2);
+        stroke.End();
+        CHECK((surface.Points()[corner] - base[size_t(corner)] -
+               RrVec3f(0.1f, 0, 0.2f))
+                  .GetLength() < 1e-5f);
+    }
+    // Off the surface, or with a point in reach that is ruled out, nothing.
+    RigExecSculptSurface surface(grid.Topology(), base.data());
+    RigExecPointStroke stroke;
+    RigExecPointBrush brush = RigExecMakePointBrush(K::Draw, 0.02f);
+    CHECK(stroke.Begin(&surface, brush));
+    CHECK(stroke.Dab(StrokeOnGrid(RrVec3f(0.6f, 0, 1), near, 1).data(), 1)
+              .indices.empty());
+    stroke.End();
+    brush.tip.radius = 0.15f;
+    brush.tip.curve = {1.0f, 0.0f, 0.0f, 0.0f};
+    CHECK(stroke.Begin(&surface, brush));
+    CHECK(stroke.Dab(StrokeOnGrid(base[size_t(corner)], near, 1).data(), 1)
+              .indices.empty());
+    stroke.End();
+}
+
 /// The dabs of one call share a refit of the index: that shows neither in the
 /// points nor in what the surface answers afterwards.
 static void
@@ -1139,6 +1249,7 @@ main()
     TestPromises();
     TestSymmetry();
     TestEventRate();
+    TestTinyBrush();
     TestBatches();
     TestThreadsAndReplay();
     TestReach();

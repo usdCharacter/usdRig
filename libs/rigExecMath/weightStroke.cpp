@@ -451,7 +451,7 @@ struct RigExecWeightStroke::_Impl {
         const float length = way.GetLengthSq();
         const float strength = path.At(sample).strength;
         region.GatherAlong(*surface, brush.tip, falloff, Mask(), hold.center,
-                           to, hold.radius);
+                           to, sample.normal, hold.radius);
         if (inputs.mirror)
             region.Mirror(*inputs.mirror, surface->Points(), Mask());
         masked.Add(region.masked, surface->PointCount());

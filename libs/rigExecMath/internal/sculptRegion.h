@@ -316,17 +316,24 @@ public:
     std::vector<int> masked;
     /// How many the dab itself reaches; they come first.
     size_t ownCount = 0;
+    /// No point was within the radius, so the dab took the corner nearest to
+    /// it, whole.
+    bool tookNearest = false;
 
     /// Fills the region for \p stamp and settles its centre, on the surface
-    /// when \p laid, and its normal. False when it reaches nothing.
+    /// when \p laid, and its normal. On a face larger than the brush, with no
+    /// point within the radius, takes the nearest corner. False when it
+    /// reaches nothing.
     bool Gather(const RigExecSculptSurface &surface,
                 const RigExecSculptTip &tip, RigExecBorrowedSpan<float> falloff,
                 const float *mask, bool laid, RigExecSculptStamp *stamp);
-    /// The points within \p radius of a line.
+    /// The points within \p radius of a line, or the corner nearest to its end
+    /// when there are none.
     void GatherAlong(const RigExecSculptSurface &surface,
                      const RigExecSculptTip &tip,
                      RigExecBorrowedSpan<float> falloff, const float *mask,
-                     const RrVec3f &from, const RrVec3f &to, float radius);
+                     const RrVec3f &from, const RrVec3f &to,
+                     const RrVec3f &normal, float radius);
     /// Adds the partners of the points reached, each under its own mask.
     void Mirror(const RigExecSculptMirrorMap &map, const RrVec3f *at,
                 const float *mask);
@@ -347,6 +354,7 @@ public:
 private:
     /// How much of an influence \p mask lets through, noting what it holds.
     float _Free(int point, const float *mask);
+    void _TakeNearest(int point, float influence, const float *mask);
 
     /// Per mesh point; all -1 between dabs.
     std::vector<int> _slotOf;
