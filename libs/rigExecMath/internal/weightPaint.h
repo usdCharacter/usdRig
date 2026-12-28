@@ -32,6 +32,8 @@ struct RigExecPaintedInfluences {
     /// The far side paints other influences than the near one. Without it
     /// there is one side, and every influence is on it.
     bool twoSided = false;
+    /// Whether a side is one influence, whose total is its weight.
+    bool single = false;
     std::vector<int> influence;
     /// Per influence, bit 0 for the near side and bit 1 for the far one.
     std::vector<uint8_t> sides;
@@ -48,12 +50,6 @@ struct RigExecPaintedInfluences {
     int Count() const
     {
         return int(influence.size());
-    }
-    /// Whether a side is one influence, whose total is its weight.
-    bool Single() const
-    {
-        return influence.size() == (twoSided ? 2u : 1u) &&
-               order[0].size() == 1 && (!twoSided || order[1].size() == 1);
     }
 };
 
@@ -72,13 +68,31 @@ public:
                   int *outIndices, float *outWeights) const;
     /// The weight a row has in the influences of one side.
     float Total(const int *indices, const float *weights,
-                const RigExecPaintedInfluences &painted, int side) const;
+                const RigExecPaintedInfluences &painted, int side) const
+    {
+        if (!painted.single)
+            return _GroupTotal(indices, weights, painted, side);
+        const int influence = painted.influence[size_t(side)];
+        float sum = 0.0f;
+        for (int s = 0; s < _skin.elementSize; ++s)
+            if (indices[s] == influence && weights[s] > 0.0f)
+                sum += weights[s];
+        return sum;
+    }
     /// Gives each side the total \p goals, -1 for a side to leave, shared as
     /// weightStroke.h says for a group. \p now is each side's Total.
     uint8_t PaintTotals(const int *indices, const float *weights,
                         const RigExecPaintedInfluences &painted,
                         const float *now, const float *goals, int *outIndices,
-                        float *outWeights) const;
+                        float *outWeights) const
+    {
+        if (!painted.single)
+            return _PaintGroup(indices, weights, painted, now, goals,
+                               outIndices, outWeights);
+        const double shares[2] = {double(goals[0]),
+                                  painted.twoSided ? double(goals[1]) : -1.0};
+        return Paint(indices, weights, painted, shares, outIndices, outWeights);
+    }
     /// \p amount of the way to a source row.
     uint8_t Blend(const int *indices, const float *weights,
                   const RigExecSkinRow &goal, double amount, int *outIndices,
@@ -133,6 +147,18 @@ public:
     static bool SumsToOne(const float *weights, int size);
 
 private:
+    /// Paint for \p Fixed influences, or any number for 0.
+    template <int Fixed>
+    uint8_t _PaintRow(const int *indices, const float *weights,
+                      const RigExecPaintedInfluences &painted,
+                      const double *goals, int *outIndices,
+                      float *outWeights) const;
+    float _GroupTotal(const int *indices, const float *weights,
+                      const RigExecPaintedInfluences &painted, int side) const;
+    uint8_t _PaintGroup(const int *indices, const float *weights,
+                        const RigExecPaintedInfluences &painted,
+                        const float *now, const float *goals, int *outIndices,
+                        float *outWeights) const;
     uint8_t _Share(const int *indices, const float *weights,
                    const RigExecPaintedInfluences &painted, const float *now,
                    const float *goals, double *shares) const;

@@ -122,6 +122,7 @@ RigExecPaintedInfluences::Set(const RigExecSkinTable &skin,
     }
     if (influence.empty())
         return "there is no influence to paint";
+    single = influence.size() == 1;
     if (!mirrorInfluence)
         return nullptr;
     if (mirrorInfluence->size() != size_t(skin.influenceCount))
@@ -140,6 +141,8 @@ RigExecPaintedInfluences::Set(const RigExecSkinTable &skin,
                          : "none of the influences has one on the other side";
     for (uint8_t side : sides)
         twoSided = twoSided || side != 3;
+    single = influence.size() == (twoSided ? 2u : 1u) && order[0].size() == 1 &&
+             (!twoSided || order[1].size() == 1);
     return nullptr;
 }
 
@@ -168,20 +171,27 @@ RigExecSkinPainter::_Write(RigExecSkinRow *row, const int *indices,
     return SumsToOne(outWeights, size) ? 0 : RigExecSkinRowUnnormalized;
 }
 
+template <int Fixed>
 uint8_t
-RigExecSkinPainter::Paint(const int *indices, const float *weights,
-                          const RigExecPaintedInfluences &painted,
-                          const double *goals, int *outIndices,
-                          float *outWeights) const
+RigExecSkinPainter::_PaintRow(const int *indices, const float *weights,
+                              const RigExecPaintedInfluences &painted,
+                              const double *goals, int *outIndices,
+                              float *outWeights) const
 {
     RowScratch &scratch = Scratch();
     RigExecSkinRow &row = scratch.row;
     Read(indices, weights, &row);
-    const int most = painted.Count();
-    scratch.influences.resize(size_t(most));
-    scratch.targets.resize(size_t(most));
-    int *const influences = scratch.influences.data();
-    double *const targets = scratch.targets.data();
+    const int most = Fixed ? Fixed : painted.Count();
+    int fixedInfluences[Fixed ? Fixed : 1];
+    double fixedTargets[Fixed ? Fixed : 1];
+    int *influences = fixedInfluences;
+    double *targets = fixedTargets;
+    if (!Fixed) {
+        scratch.influences.resize(size_t(most));
+        scratch.targets.resize(size_t(most));
+        influences = scratch.influences.data();
+        targets = scratch.targets.data();
+    }
     int count = 0;
     bool moves = false;
     uint8_t flags = 0;
@@ -213,10 +223,23 @@ RigExecSkinPainter::Paint(const int *indices, const float *weights,
                    _Write(&row, indices, weights, outIndices, outWeights));
 }
 
-float
-RigExecSkinPainter::Total(const int *indices, const float *weights,
+uint8_t
+RigExecSkinPainter::Paint(const int *indices, const float *weights,
                           const RigExecPaintedInfluences &painted,
-                          int side) const
+                          const double *goals, int *outIndices,
+                          float *outWeights) const
+{
+    // One influence is the common case, and worth its own code.
+    return painted.Count() == 1 ? _PaintRow<1>(indices, weights, painted, goals,
+                                               outIndices, outWeights)
+                                : _PaintRow<0>(indices, weights, painted, goals,
+                                               outIndices, outWeights);
+}
+
+float
+RigExecSkinPainter::_GroupTotal(const int *indices, const float *weights,
+                                const RigExecPaintedInfluences &painted,
+                                int side) const
 {
     float sum = 0.0f;
     for (int s = 0; s < _skin.elementSize; ++s) {
@@ -229,20 +252,15 @@ RigExecSkinPainter::Total(const int *indices, const float *weights,
 }
 
 uint8_t
-RigExecSkinPainter::PaintTotals(const int *indices, const float *weights,
+RigExecSkinPainter::_PaintGroup(const int *indices, const float *weights,
                                 const RigExecPaintedInfluences &painted,
                                 const float *now, const float *goals,
                                 int *outIndices, float *outWeights) const
 {
     std::vector<double> &shares = Scratch().shares;
     shares.resize(size_t(painted.Count()));
-    uint8_t flags = 0;
-    if (painted.Single()) {
-        for (size_t k = 0; k < shares.size(); ++k)
-            shares[k] = double(goals[k]);
-    } else {
-        flags = _Share(indices, weights, painted, now, goals, shares.data());
-    }
+    const uint8_t flags =
+        _Share(indices, weights, painted, now, goals, shares.data());
     return uint8_t(flags | Paint(indices, weights, painted, shares.data(),
                                  outIndices, outWeights));
 }
