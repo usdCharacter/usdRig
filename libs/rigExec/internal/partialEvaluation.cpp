@@ -298,6 +298,26 @@ RigExecPartialEvaluation::_Run(
     return ran;
 }
 
+bool
+RigExecPartialEvaluation::OnlyPlaces(const SdfPath &avar) const
+{
+    if (!_evaluator._bakedProgram) {
+        return false;
+    }
+    const RigExecBakedProgramImpl &B = *_evaluator._bakedProgram->_impl;
+    const SdfPath prim = avar.GetPrimPath();
+    const auto has = [&](const std::vector<SdfPath> &paths) {
+        return std::find(paths.begin(), paths.end(), prim) != paths.end();
+    };
+    // Each reads its own avars once. Another reader, over any connections, has
+    // a number of its own, or reads through the heads or the resolved inputs.
+    const auto readers = B.overridableInputs.find(avar);
+    return (has(B.controlPaths) || has(B.jointPaths)) &&
+           readers != B.overridableInputs.end() &&
+           readers->second.size() == 1 && !B.headOverrideSlots.count(avar) &&
+           !RigExecBakedConnectionReaches(B, avar);
+}
+
 RigExecPointFrame
 RigExecPartialEvaluation::GetFrame(size_t index) const
 {

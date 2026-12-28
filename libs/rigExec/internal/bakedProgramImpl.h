@@ -2577,6 +2577,9 @@ bool RigExecRevisionLeafHopsComplete(const RigExecRevisionLeafKey &key);
 /// Fills `overridePathsSorted` from `*interactiveOverrides`. Owner thread,
 /// first thing in Run's prologue. (bakedGeometry.cpp)
 void RigExecBakedPrepareOverridePaths(RigExecBakedProgramImpl *program);
+/// Whether a reader of resolved inputs reaches \p path through connections.
+bool RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                                   const SdfPath &path);
 
 /// Numbers one leaf per binding _ForEachPatchableInput visits, in its order,
 /// seeded with the binding's constant, and files each under every path

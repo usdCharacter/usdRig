@@ -2988,7 +2988,8 @@ add_executable(testRigExecPoseAuthoring tests/testRigExecPoseAuthoring.cpp)
 target_link_libraries(testRigExecPoseAuthoring PRIVATE
     rigExecAuthoring rigExec rigExecScene)
 target_compile_definitions(testRigExecPoseAuthoring PRIVATE
-    ${_rigexec_schema_resource_define})
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
 
 add_executable(testRigExecPartialEvaluation

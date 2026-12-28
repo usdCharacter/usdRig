@@ -417,6 +417,17 @@ _ConnectedSources(const RigExecBakedProgramImpl &B)
     return B.connectedSources;
 }
 
+} // namespace
+
+bool
+RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                              const SdfPath &path)
+{
+    return _ConnectedSources(B).count(path) != 0;
+}
+
+namespace {
+
 // A prim resync can be a declaration elsewhere in the stage. Only a
 // namespace disjoint from every compiled reader and source is provably
 // neutral; unknown composition changes keep the conservative stamp path.
