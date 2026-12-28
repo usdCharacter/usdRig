@@ -51,6 +51,19 @@ std::vector<RigExecFiringShape> RigExecListFiringShapes(
 std::vector<std::pair<SdfPath, VtValue>>
 RigExecMuteShapes(const SdfPathVector &shapes);
 
+/// Overrides that show at \p pose what turning \p shapes off will: their
+/// weights at 0, and what reads those weights, a combination's movers, held at
+/// what \p result gave it, as it goes on reading them once they are off. They
+/// are for this pose, and for the program that has the shapes: drop them
+/// before the rig evaluates the edit, which may have no input left to
+/// override and then refuses the pose. \p result is what \p pose evaluated
+/// to, with no preview in it: name every shape of one preview in one call. A
+/// shape that is off already adds nothing. Turning one on has no preview, as
+/// the program does not have the shape.
+std::vector<std::pair<SdfPath, VtValue>> RigExecPreviewShapesOff(
+    const UsdStagePtr &stage, const SdfPath &rig, const RigExecRigPose &result,
+    const RigExecSculptPose &pose, const SdfPathVector &shapes);
+
 /// The value of \p property, a pose's outputs:weight or a shape's
 /// inputs:weight, at each of \p poses. One evaluation each; the overrides of
 /// \p evaluator are put back. Throws std::invalid_argument where the rig does

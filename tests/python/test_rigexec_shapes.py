@@ -269,6 +269,9 @@ def test_poses():
     left = watcher.firing(MESH, overrides={**bent, **mute})
     assert len(left) == 1 and abs(left[0]["weight"] - 1) < 1e-5
     assert stage.GetRootLayer().ExportToString() == before
+    # No combination reads it, so turning it off looks the same as muting it.
+    assert watcher.preview_off([elbow["path"]], overrides=bent) == mute
+    assert stage.GetRootLayer().ExportToString() == before
 
     # A pose where the rig stands, and its shape; first as a proposal.
     there = {ELBOW: 45}
