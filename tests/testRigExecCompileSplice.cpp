@@ -182,8 +182,14 @@ public:
         CHECK(fresh.Compile(nullptr));
         const size_t builds = _evaluator.GetBakedProgramBuildCount();
         const size_t splices = _evaluator.GetBakedProgramSpliceCount();
-        // The living one takes the edit up as a frame does.
+        // The living one takes the edit up as a frame does, every other time
+        // ahead of it.
+        const bool ahead = _steps++ % 2 && _evaluator.TakeUpEdits();
+        if (_evaluator.GetBakedProgramBuildCount() != builds)
+            _Fail(name, "taking it up built a program");
         _Evaluate(name, "at rest", fresh, UsdTimeCode::Default(), {}, false);
+        if (ahead && _evaluator.GetBakedProgramBuildCount() != builds)
+            _Fail(name, "taken up, it was compiled all the same");
         taken += _evaluator.GetBakedProgramSpliceCount() - splices;
         if (spliced && (_evaluator.GetBakedProgramBuildCount() != builds ||
                         _evaluator.GetBakedProgramSpliceCount() != splices + 1))
@@ -307,6 +313,7 @@ private:
 
     Scene *_scene;
     RigExecRigEvaluator _evaluator;
+    size_t _steps = 0;
 };
 
 std::string Living::last;
@@ -340,9 +347,16 @@ TestDifference()
 
 // Each kind of edit, undone and done again.
 void
-TestEachEdit(const ShapeStageOptions &options)
+TestEachEdit(const ShapeStageOptions &options, bool over)
 {
     Scene s(options);
+    // Over the layer that has the shapes, one is removed by turning its prim
+    // off. The first specs of a layer are news of the whole rig.
+    if (over) {
+        s.stage->SetEditTarget(s.stage->GetSessionLayer());
+        for (const RigExecShapeInfo &shape : s.Shapes())
+            s.stage->OverridePrim(shape.path);
+    }
     Living living(&s);
     // A mesh of one vertex group keeps its shapes looked up each frame, and a
     // pose or a combination is more than shapes: those compile.
@@ -591,7 +605,8 @@ main(int argc, char **argv)
     std::vector<std::function<void()>> tests = {
         TestDifference, TestSculptBesideOthers, TestRoom};
     for (const ShapeStageOptions &options : {Large(), ShapeStageOptions()}) {
-        tests.push_back([options] { TestEachEdit(options); });
+        tests.push_back([options] { TestEachEdit(options, false); });
+        tests.push_back([options] { TestEachEdit(options, true); });
         tests.push_back([options] { TestTogether(options); });
     }
     for (const unsigned seed : {1u, 2u, 3u})
