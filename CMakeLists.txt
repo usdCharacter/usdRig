@@ -2830,6 +2830,11 @@ target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchShapeEdits PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchReachPose tests/benchReachPose.cpp)
+target_link_libraries(benchReachPose PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchReachPose PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecDeterminism tests/testRigExecDeterminism.cpp)
 target_link_libraries(testRigExecDeterminism PRIVATE
     rigExec rigExecBake rigExecRuntime rigExecSampler)
@@ -3856,7 +3861,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchRigSpeed benchShapeEdits
+    benchEditLatency benchFrameCache benchFrameCacheWarm benchReachPose benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
