@@ -383,7 +383,6 @@ private:
     RigExecRigEvaluator _evaluator;
     size_t _steps = 0;
     std::shared_ptr<RigExecSculptSession> _session;
-    size_t _steps = 0;
 };
 
 std::string Living::last;
