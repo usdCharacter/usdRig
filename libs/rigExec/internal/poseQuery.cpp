@@ -237,17 +237,74 @@ RigExecSampleShares(const UsdPrim &shape, float weight, UsdTimeCode time)
     return _Shares(std::move(samples), weight);
 }
 
-std::vector<RigExecFiringShape>
-RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
-                        const SdfPath &mesh, const RigExecRigPose &result,
-                        const RigExecSculptPose &pose,
-                        const std::vector<int> &points, float minimumWeight)
+RigExecShapeWiring
+RigExecReadShapeWiring(const UsdStagePtr &stage, const SdfPath &rig,
+                       const SdfPath &mesh)
 {
     const UsdPrim root = stage ? stage->GetPrimAtPath(rig) : UsdPrim();
     if (!root || root.GetTypeName() != SchemaTypeName::RigExecRoot) {
         throw std::invalid_argument(rig.GetString() + " is not a RigExecRoot");
     }
     const SdfPath meshPoints = _PointsPath(mesh);
+    const UsdPrimRange range(root);
+    const std::vector<UsdPrim> prims(range.begin(), range.end());
+    // Composing what a prim moves is nearly all of it.
+    std::vector<SdfPathVector> moves(prims.size());
+    WorkParallelForN(prims.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i) {
+            moves[i] = _Targets(prims[i], _tMoves);
+        }
+    });
+    RigExecShapeWiring wiring;
+    wiring.mesh = mesh;
+    for (size_t i = 0; i < prims.size(); ++i) {
+        if (moves[i].empty()) {
+            continue;
+        }
+        const SdfPathVector inputs = _Targets(prims[i], _tBlendInputs);
+        if (!inputs.empty() && _PointsPath(moves[i][0]) == meshPoints) {
+            wiring.shapes.insert(wiring.shapes.end(), inputs.begin(),
+                                 inputs.end());
+        }
+        if (prims[i].GetTypeName() != SchemaTypeName::RigExecFloatMathMover) {
+            continue;
+        }
+        for (const TfToken &operand : {_tValue, _tMax}) {
+            for (const SdfPath &source :
+                 _Connections(prims[i].GetAttribute(operand))) {
+                if (source.GetNameToken() == _tWeight) {
+                    for (const SdfPath &moved : moves[i]) {
+                        wiring.combined[moved].push_back(source.GetPrimPath());
+                    }
+                }
+            }
+        }
+    }
+    return wiring;
+}
+
+std::vector<RigExecFiringShape>
+RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
+                        const SdfPath &mesh, const RigExecRigPose &result,
+                        const RigExecSculptPose &pose,
+                        const std::vector<int> &points, float minimumWeight)
+{
+    return RigExecListFiringShapes(stage,
+                                   RigExecReadShapeWiring(stage, rig, mesh),
+                                   result, pose, points, minimumWeight);
+}
+
+std::vector<RigExecFiringShape>
+RigExecListFiringShapes(const UsdStagePtr &stage,
+                        const RigExecShapeWiring &wiring,
+                        const RigExecRigPose &result,
+                        const RigExecSculptPose &pose,
+                        const std::vector<int> &points, float minimumWeight)
+{
+    if (!stage) {
+        throw std::invalid_argument("no stage");
+    }
+    const SdfPath meshPoints = _PointsPath(wiring.mesh);
     VtVec3fArray rest;
     if (const UsdAttribute attribute = stage->GetAttributeAtPath(meshPoints)) {
         attribute.Get(&rest, pose.time);
@@ -262,36 +319,9 @@ RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
         asked.emplace(point, asked.size());
     }
 
-    // One walk: the shapes on the mesh, and what multiplies each weight.
-    SdfPathVector shapes;
-    std::map<SdfPath, SdfPathVector> combined;
-    for (const UsdPrim &prim : UsdPrimRange(root)) {
-        const SdfPathVector moves = _Targets(prim, _tMoves);
-        if (moves.empty()) {
-            continue;
-        }
-        const SdfPathVector inputs = _Targets(prim, _tBlendInputs);
-        if (!inputs.empty() && _PointsPath(moves[0]) == meshPoints) {
-            shapes.insert(shapes.end(), inputs.begin(), inputs.end());
-        }
-        if (prim.GetTypeName() != SchemaTypeName::RigExecFloatMathMover) {
-            continue;
-        }
-        for (const TfToken &operand : {_tValue, _tMax}) {
-            for (const SdfPath &source :
-                 _Connections(prim.GetAttribute(operand))) {
-                if (source.GetNameToken() == _tWeight) {
-                    for (const SdfPath &moved : moves) {
-                        combined[moved].push_back(source.GetPrimPath());
-                    }
-                }
-            }
-        }
-    }
-
     std::vector<RigExecFiringShape> out;
     std::vector<GfVec3f> offsets;
-    for (const SdfPath &path : shapes) {
+    for (const SdfPath &path : wiring.shapes) {
         const UsdPrim shape = stage->GetPrimAtPath(path);
         const SdfPath weight = path.AppendProperty(_tWeight);
         double value = 0.0;
@@ -303,8 +333,8 @@ RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
         RigExecFiringShape firing;
         firing.shape = path;
         firing.weight = float(value);
-        const auto parents = combined.find(weight);
-        if (parents != combined.end()) {
+        const auto parents = wiring.combined.find(weight);
+        if (parents != wiring.combined.end()) {
             firing.combinedShapes = parents->second;
         }
         for (const SdfPath &source :

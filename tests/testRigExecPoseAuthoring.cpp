@@ -586,6 +586,20 @@ TestFiring()
     CHECK(at41.size() == 2);
     CHECK(Near(find(at41, twist.shape).offset, 0.1));
 
+    // With the rig read beforehand, the same.
+    const RigExecShapeWiring wiring =
+        RigExecReadShapeWiring(stage, kShapeRig, kShapeMesh);
+    const std::vector<RigExecFiringShape> kept =
+        RigExecListFiringShapes(stage, wiring, result);
+    CHECK(kept.size() == firing.size());
+    for (size_t i = 0; i < std::min(kept.size(), firing.size()); ++i) {
+        CHECK(kept[i].shape == firing[i].shape &&
+              kept[i].weight == firing[i].weight &&
+              kept[i].pose == firing[i].pose &&
+              kept[i].combinedShapes == firing[i].combinedShapes &&
+              kept[i].offset == firing[i].offset);
+    }
+
     // Muting one leaves the poses on, so its neighbors keep their weights.
     RigExecSculptPose muted;
     muted.overrides = RigExecMuteShapes({held});
