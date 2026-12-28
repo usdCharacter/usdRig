@@ -3,6 +3,7 @@
 #include "poseDriver.h"
 #include "authoredRestSpace.h"
 
+#include "rigExec/api/partialEvaluation.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/poseQuery.h"
 #include "rigExec/api/rigEvaluator.h"
@@ -17,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace rigExec {
@@ -49,6 +51,116 @@ _Has(const std::array<TfToken, 3> &names, const TfToken &name)
     return std::find(names.begin(), names.end(), name) != names.end();
 }
 
+/// What a RigExecDriverReading says, to the last digit: a search compares
+/// readings that lie closer than a float tells apart.
+struct _Stand {
+    GfQuatd rotation = GfQuatd(1.0);
+    GfVec3d translation = GfVec3d(0.0);
+};
+
+/// A joint or control and the one it hangs from, with their rests: what stays
+/// the same from pose to pose.
+struct _Driver {
+    UsdPrim prim, parent;
+    /// What Read says when there is no prim, or one has no rigid rest.
+    RigExecDriverReading refused;
+    RigExecPointFrame rest, parentRest;
+    bool rigid = false, parentRigid = false;
+
+    _Driver(const UsdStagePtr &stage, const SdfPath &path)
+    {
+        const auto published = [](const UsdPrim &at) {
+            return at.GetTypeName() == SchemaTypeName::RigExecJoint ||
+                   at.GetTypeName() == SchemaTypeName::RigExecControl;
+        };
+        prim = stage ? stage->GetPrimAtPath(path) : UsdPrim();
+        if (!prim || !published(prim)) {
+            prim = UsdPrim();
+            refused.reason = path.GetString() + " is not a joint or control";
+            return;
+        }
+        rigid = _Rest(prim, &rest);
+        parent = prim.GetParent();
+        while (parent && !published(parent)) {
+            parent = parent.GetParent();
+        }
+        parentRigid = !parent || _Rest(parent, &parentRest);
+    }
+
+    /// \p stands and \p parentStands are where the two are, null when nowhere.
+    RigExecDriverReading Read(const RigExecPointFrame *stands,
+                              const RigExecPointFrame *parentStands,
+                              _Stand *exact = nullptr) const
+    {
+        RigExecDriverReading out;
+        const auto refuse = [&](const std::string &why) {
+            out.reason = prim.GetPath().GetString() + why;
+            return out;
+        };
+        if (!rigid || !stands) {
+            return refuse(" has no frame at this pose");
+        }
+        if (parent && (!parentRigid || !parentStands)) {
+            return refuse(": its parent " + parent.GetPath().GetString() +
+                          " has no frame at this pose");
+        }
+        GfQuatd q(1.0), restQ(1.0), parentQ(1.0), parentRestQ(1.0);
+        GfVec3d moved(0.0);
+        if (!RigExecFrameRotation(*stands, &q) ||
+            !RigExecFrameRotation(rest, &restQ) ||
+            (parent && (!RigExecFrameRotation(*parentStands, &parentQ) ||
+                        !RigExecFrameRotation(parentRest, &parentRestQ))) ||
+            !RigExecFrameTranslation(*stands, rest,
+                                     parent ? parentStands : nullptr,
+                                     parent ? &parentRest : nullptr, &moved)) {
+            return refuse(" is scaled or sheared flat at this pose");
+        }
+        GfQuatd turned = ((parentRestQ.GetInverse() * restQ).GetInverse() *
+                          (parentQ.GetInverse() * q))
+                             .GetNormalized();
+        if (turned.GetReal() < 0.0) {
+            turned = -turned;
+        }
+        out.ok = true;
+        if (exact) {
+            *exact = {turned, moved};
+        }
+        out.rotation = GfQuatf(turned);
+        out.translation = GfVec3f(moved);
+        out.angle = float(2.0 * std::acos(std::min(1.0, turned.GetReal())));
+        return out;
+    }
+
+private:
+    static bool _Rest(const UsdPrim &at, RigExecPointFrame *out)
+    {
+        bool rigid = false;
+        const GfMatrix4d space =
+            RigExecAuthoredGuideRestSpace(at, UsdTimeCode::Default(), &rigid);
+        out->points = {space.Transform(GfVec3d(0, 0, 0)),
+                       space.Transform(GfVec3d(1, 0, 0)),
+                       space.Transform(GfVec3d(0, 1, 0)),
+                       space.Transform(GfVec3d(0, 0, 1))};
+        out->flags = RigExecPointFrameValid;
+        return rigid;
+    }
+};
+
+std::vector<RigExecValueOverride>
+_Listed(const RigExecSculptPose &pose)
+{
+    std::vector<RigExecValueOverride> overrides;
+    overrides.reserve(pose.overrides.size());
+    for (const auto &[path, value] : pose.overrides) {
+        RigExecValueOverride entry;
+        entry.prim = path.GetPrimPath();
+        entry.attribute = path.GetNameToken();
+        entry.value = value;
+        overrides.push_back(std::move(entry));
+    }
+    return overrides;
+}
+
 /// Sets \p pose's overrides on an evaluator and puts back what stood.
 class _Overrides {
 public:
@@ -62,15 +174,7 @@ public:
     }
     void Set(const RigExecSculptPose &pose)
     {
-        std::vector<RigExecValueOverride> overrides;
-        for (const auto &[path, value] : pose.overrides) {
-            RigExecValueOverride entry;
-            entry.prim = path.GetPrimPath();
-            entry.attribute = path.GetNameToken();
-            entry.value = value;
-            overrides.push_back(std::move(entry));
-        }
-        _evaluator.SetInteractiveOverrides(std::move(overrides));
+        _evaluator.SetInteractiveOverrides(_Listed(pose));
     }
 
 private:
@@ -107,9 +211,9 @@ struct _Target {
         const GfQuatd twist(q.GetReal(), axis * GfDot(q.GetImaginary(), axis));
         return twist.GetLength() > 1e-9 ? twist.GetNormalized() : GfQuatd(1.0);
     }
-    std::vector<double> Error(const RigExecDriverReading &reading) const
+    std::vector<double> Error(const _Stand &stand) const
     {
-        const GfQuatd q = GfQuatd(reading.rotation).GetNormalized();
+        const GfQuatd &q = stand.rotation;
         GfVec3d turn(0.0), move(0.0);
         if (turns) {
             turn = type == "twist" ? Between(Twist(rotation), Twist(q))
@@ -118,10 +222,96 @@ struct _Target {
                        : Between(rotation, q);
         }
         if (moves) {
-            move = (GfVec3d(reading.translation) - translation) / 100.0;
+            move = (stand.translation - translation) / 100.0;
         }
         return {turn[0], turn[1], turn[2], move[0], move[1], move[2]};
     }
+};
+
+/// Tries controls for a pose: its weight, and where its driver stands. Only
+/// what the two depend on is evaluated, or the whole rig where that cannot be.
+class _Tries {
+public:
+    _Tries(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
+           const SdfPath &weight, const SdfPath &driver, UsdTimeCode time)
+        : _evaluator(evaluator), _stage(stage), _weightPath(weight),
+          _driver(stage, driver)
+    {
+        std::vector<SdfPath> frames;
+        for (const UsdPrim &prim : {_driver.prim, _driver.parent}) {
+            if (prim) {
+                frames.push_back(prim.GetPath());
+            }
+        }
+        _part.emplace(evaluator, time, frames, std::vector<SdfPath>{weight});
+    }
+
+    /// Throws std::invalid_argument where the rig does not evaluate the weight.
+    void Evaluate(const RigExecSculptPose &pose)
+    {
+        ++_count;
+        if (_part) {
+            if (_part->IsValid() && _part->Evaluate(_Listed(pose))) {
+                _weight = _part->GetWeight(0);
+                _reading = _driver.refused;
+                if (_driver.prim) {
+                    const RigExecPointFrame stands = _part->GetFrame(0);
+                    const RigExecPointFrame parent =
+                        _driver.parent ? _part->GetFrame(1) : stands;
+                    _reading = _driver.Read(&stands, &parent, &_stand);
+                }
+                return;
+            }
+            // Puts the program back.
+            _part.reset();
+            _whole.emplace(_evaluator);
+        }
+        _whole->Set(pose);
+        const RigExecRigPose result = _evaluator.Evaluate(pose.time);
+        const auto moved = result.movedProperties.find(_weightPath);
+        _weight = result.valid && moved != result.movedProperties.end() &&
+                          moved->second.IsHolding<float>()
+                      ? moved->second.UncheckedGet<float>()
+                      : RigExecEvaluateAlong(_evaluator, _stage, {pose},
+                                             _weightPath)[0];
+        _reading =
+            _driver.prim
+                ? RigExecMeasureDriver(_stage, _driver.prim.GetPath(), result)
+                : _driver.refused;
+        _stand = {GfQuatd(_reading.rotation).GetNormalized(),
+                  GfVec3d(_reading.translation)};
+    }
+
+    /// Of the last Evaluate.
+    float GetWeight() const
+    {
+        return _weight;
+    }
+    /// Whether the driver has a frame there, and where it then stands.
+    bool Stands() const
+    {
+        return _reading.ok;
+    }
+    const _Stand &GetStand() const
+    {
+        return _stand;
+    }
+    int GetCount() const
+    {
+        return _count;
+    }
+
+private:
+    RigExecRigEvaluator &_evaluator;
+    const UsdStagePtr _stage;
+    const SdfPath _weightPath;
+    const _Driver _driver;
+    std::optional<RigExecPartialEvaluation> _part;
+    std::optional<_Overrides> _whole;
+    float _weight = 0.0f;
+    RigExecDriverReading _reading;
+    _Stand _stand;
+    int _count = 0;
 };
 
 double
@@ -154,6 +344,14 @@ constexpr double _kPull = 1e-4;
 /// The farthest from 0 a turn is left as it is, unless recorded farther: half a
 /// turn, and a little more so that one recorded there does not flip its sign.
 constexpr double _kTurn = 190.0;
+/// How far the driver may be from where the pose has it, as _Target::Error
+/// measures it, and be there.
+constexpr double _kThere = 1e-3;
+/// A step that changes no control by more ends the search, in their units.
+constexpr double _kStill = 0.02;
+/// A driver farther than this from the pose, as _Target::Error measures it,
+/// stands across from it.
+constexpr double _kAcross = 1.2;
 /// The farthest a control goes in one step, in its units.
 constexpr double _kStride = 40.0;
 
@@ -205,80 +403,62 @@ _Step(const std::vector<std::vector<double>> &jacobian,
     return x;
 }
 
+/// Corrects \p jacobian, measured at \p from, by the error that the step to
+/// \p to changed (Broyden's update).
+void
+_Carry(std::vector<std::vector<double>> *jacobian,
+       const std::vector<size_t> &free, const std::vector<double> &from,
+       const std::vector<double> &to, const std::vector<double> &error,
+       const std::vector<double> &nextError)
+{
+    double length = 0.0;
+    for (size_t i : free) {
+        length += std::pow(to[i] - from[i], 2);
+    }
+    if (!(length > 0.0)) {
+        return;
+    }
+    for (size_t k = 0; k < error.size(); ++k) {
+        double missed = nextError[k] - error[k];
+        for (size_t f = 0; f < free.size(); ++f) {
+            missed -= (*jacobian)[f][k] * (to[free[f]] - from[free[f]]);
+        }
+        for (size_t f = 0; f < free.size(); ++f) {
+            (*jacobian)[f][k] +=
+                missed * (to[free[f]] - from[free[f]]) / length;
+        }
+    }
+}
+
 } // namespace
 
 RigExecDriverReading
 RigExecMeasureDriver(const UsdStagePtr &stage, const SdfPath &driver,
                      const RigExecRigPose &result)
 {
-    RigExecDriverReading out;
-    const auto refuse = [&](const std::string &why) {
-        out.reason = driver.GetString() + why;
-        return out;
-    };
+    const _Driver measured(stage, driver);
+    if (!measured.prim) {
+        return measured.refused;
+    }
     const RigExecPoseFrameReader frames(result);
-    const auto published = [&](const UsdPrim &prim) {
-        return prim.GetTypeName() == SchemaTypeName::RigExecJoint ||
-               prim.GetTypeName() == SchemaTypeName::RigExecControl;
-    };
-    // Where a joint or control stands, and where its rest is.
-    const auto read = [&](const UsdPrim &prim, RigExecPointFrame *stands,
-                          RigExecPointFrame *rest) {
+    const auto read = [&](const UsdPrim &prim, RigExecPointFrame *stands) {
         const RigExecFrameDomain domain =
             prim.GetTypeName() == SchemaTypeName::RigExecJoint
                 ? RigExecFrameDomain::JointFrameFinal
                 : RigExecFrameDomain::ControlFrame;
         size_t index = 0;
-        bool rigid = false;
-        if (!frames.FindIndex(domain, prim.GetPath(), &index)) {
+        if (!result.valid ||
+            !frames.FindIndex(domain, prim.GetPath(), &index)) {
             return false;
         }
         *stands = frames.GetPointFrame(domain, index);
-        const GfMatrix4d at =
-            RigExecAuthoredGuideRestSpace(prim, UsdTimeCode::Default(), &rigid);
-        rest->points = {
-            at.Transform(GfVec3d(0, 0, 0)), at.Transform(GfVec3d(1, 0, 0)),
-            at.Transform(GfVec3d(0, 1, 0)), at.Transform(GfVec3d(0, 0, 1))};
-        rest->flags = RigExecPointFrameValid;
-        return rigid;
+        return true;
     };
-    const UsdPrim prim = stage ? stage->GetPrimAtPath(driver) : UsdPrim();
-    if (!prim || !published(prim)) {
-        return refuse(" is not a joint or control");
-    }
-    RigExecPointFrame stands, rest, parentStands, parentRest;
-    if (!result.valid || !read(prim, &stands, &rest)) {
-        return refuse(" has no frame at this pose");
-    }
-    UsdPrim parent = prim.GetParent();
-    while (parent && !published(parent)) {
-        parent = parent.GetParent();
-    }
-    if (parent && !read(parent, &parentStands, &parentRest)) {
-        return refuse(": its parent " + parent.GetPath().GetString() +
-                      " has no frame at this pose");
-    }
-    GfQuatd q(1.0), restQ(1.0), parentQ(1.0), parentRestQ(1.0);
-    GfVec3d moved(0.0);
-    if (!RigExecFrameRotation(stands, &q) ||
-        !RigExecFrameRotation(rest, &restQ) ||
-        (parent && (!RigExecFrameRotation(parentStands, &parentQ) ||
-                    !RigExecFrameRotation(parentRest, &parentRestQ))) ||
-        !RigExecFrameTranslation(stands, rest, parent ? &parentStands : nullptr,
-                                 parent ? &parentRest : nullptr, &moved)) {
-        return refuse(" is scaled or sheared flat at this pose");
-    }
-    GfQuatd turned = ((parentRestQ.GetInverse() * restQ).GetInverse() *
-                      (parentQ.GetInverse() * q))
-                         .GetNormalized();
-    if (turned.GetReal() < 0.0) {
-        turned = -turned;
-    }
-    out.ok = true;
-    out.rotation = GfQuatf(turned);
-    out.translation = GfVec3f(moved);
-    out.angle = float(2.0 * std::acos(std::min(1.0, turned.GetReal())));
-    return out;
+    RigExecPointFrame stands, parentStands;
+    const bool here = read(measured.prim, &stands);
+    const bool above = measured.parent && read(measured.parent, &parentStands);
+    return measured.Read(here ? &stands : nullptr,
+                         above ? &parentStands : nullptr);
 }
 
 SdfPath
@@ -370,15 +550,8 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
                     VtValue(x[i]),
                     controls[i].GetTypeName().GetType().GetTypeid()));
         }
-        ++out.evaluations;
         return next;
     };
-    const auto weigh = [&](const std::vector<double> &x) {
-        return RigExecEvaluateAlong(evaluator, stage, {posed(x)},
-                                    pose.AppendProperty(_tWeight))[0];
-    };
-    out.values = values;
-    out.weight = out.givenWeight = weigh(given);
     const UsdPrim interpolator = prim.GetParent();
     SdfPathVector drivers, numbers;
     if (const UsdRelationship rel = interpolator.GetRelationship(_tDriver)) {
@@ -388,6 +561,15 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
             interpolator.GetRelationship(_tDriverAttributes)) {
         rel.GetTargets(&numbers);
     }
+    _Tries tries(evaluator, stage, pose.AppendProperty(_tWeight),
+                 drivers.size() == 1 ? drivers[0] : SdfPath(), at.time);
+    const auto weigh = [&](const std::vector<double> &x) {
+        tries.Evaluate(posed(x));
+        out.evaluations = tries.GetCount();
+        return tries.GetWeight();
+    };
+    out.values = values;
+    out.weight = out.givenWeight = weigh(given);
     constexpr float kReached = 1e-3f;
     if (values.empty() || drivers.size() != 1 || !numbers.empty() ||
         std::abs(out.weight - 1.0f) <= kReached) {
@@ -421,14 +603,20 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
     if (free.empty()) {
         return out;
     }
-    _Overrides overrides(evaluator);
     const auto measure = [&](const std::vector<double> &tried,
                              std::vector<double> *error) {
-        overrides.Set(posed(tried));
-        const RigExecDriverReading reading = RigExecMeasureDriver(
-            stage, drivers[0], evaluator.Evaluate(at.time));
-        *error = target.Error(reading);
-        return reading.ok;
+        weigh(tried);
+        *error = target.Error(tries.GetStand());
+        return tries.Stands();
+    };
+    // Past 75 degrees from the recorded value, and from its mirror, it is
+    // another way to stand there and not the pose's.
+    const auto nearGiven = [&](const std::vector<double> &x) {
+        return std::all_of(free.begin(), free.end(), [&](size_t i) {
+            const double from = std::remainder(x[i] - given[i], 360.0);
+            const double mirror = std::remainder(x[i] + given[i], 360.0);
+            return std::min(std::abs(from), std::abs(mirror)) <= 75.0;
+        });
     };
     // Turns the controls from \p x until the driver stands on the target. Of
     // the ways there it takes one near the recorded values.
@@ -446,11 +634,21 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
             return given;
         }
         std::vector<std::vector<double>> jacobian;
+        // Whether the slopes were measured where the controls are, and not
+        // carried along from the step before.
+        bool measured = false;
         double damping = 1e-6;
-        for (int step = 0; step < maxSteps && _Length(error) > 1e-3; ++step) {
+        const double first = _Length(error);
+        for (int step = 0; step < maxSteps && _Length(error) > _kThere;) {
+            // Half way through, one that is not on its way there is given up.
+            if (step == maxSteps / 2 && _Length(error) > 0.5 * first &&
+                (_Length(error) > 0.3 || !nearGiven(x))) {
+                break;
+            }
+            measured = measured || jacobian.empty();
             for (size_t f = jacobian.size(); f < free.size(); ++f) {
                 const size_t i = free[f];
-                double nudge = 0.01 * std::max(1.0, std::abs(x[i]));
+                double nudge = 0.03 * std::max(1.0, std::abs(x[i]));
                 if (x[i] + nudge > limits[i].second) {
                     nudge = -nudge;
                 }
@@ -468,10 +666,24 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
             for (size_t i : free) {
                 pull.push_back(_kPull * _kPull * (x[i] - given[i]));
             }
-            std::vector<double> dx = _Step(jacobian, error, pull, damping);
+            // Damped until it is no longer than a stride: cut to one, a step
+            // would mostly turn the controls that hardly move the driver.
+            std::vector<double> dx;
             double most = 0.0;
-            for (double d : dx) {
-                most = std::max(most, std::abs(d));
+            for (int pass = 0; pass < 40; ++pass) {
+                dx = _Step(jacobian, error, pull, damping);
+                most = 0.0;
+                for (double d : dx) {
+                    most = std::max(most, std::abs(d));
+                }
+                if (most <= _kStride) {
+                    break;
+                }
+                damping *= 4.0;
+            }
+            // As near as these controls bring it.
+            if (measured && most < _kStill) {
+                break;
             }
             std::vector<double> next = x, nextError;
             for (size_t f = 0; f < free.size(); ++f) {
@@ -479,17 +691,28 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
                 // A recorded value past a limit is left where it is.
                 const double low = std::min(limits[i].first, x[i]);
                 const double high = std::max(limits[i].second, x[i]);
-                next[i] = x[i] + dx[f] * std::min(1.0, _kStride / most);
+                next[i] = x[i] + dx[f];
                 next[i] = std::min(std::max(next[i], low), high);
             }
             if (measure(next, &nextError) &&
                 cost(next, nextError) < cost(x, error)) {
+                // A step that got most of the way says enough of the slopes
+                // where it ends: those along it are corrected by what it did.
+                if (_Length(nextError) < 0.3 * _Length(error)) {
+                    _Carry(&jacobian, free, x, next, error, nextError);
+                } else {
+                    jacobian.clear();
+                }
+                measured = false;
                 x = next;
                 error = nextError;
-                jacobian.clear();
                 damping *= 0.1;
+                ++step;
+            } else if (!measured) {
+                jacobian.clear();
             } else {
                 damping *= 100.0;
+                ++step;
             }
         }
         // The same turn without the full ones in it, and rounding is no reason
@@ -533,20 +756,31 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
             }
         }
     }
-    for (const std::vector<double> &start : starts) {
-        const std::vector<double> x = solve(start);
-        bool sane = x != given;
+    // From the one that stands nearest first: it mostly gets there, and spares
+    // the others.
+    std::vector<std::pair<double, size_t>> order;
+    for (size_t s = 0; s < starts.size(); ++s) {
+        std::vector<double> error;
+        if (measure(starts[s], &error)) {
+            order.emplace_back(_Length(error), s);
+        }
+    }
+    std::sort(order.begin(), order.end());
+    for (const auto &[distance, s] : order) {
+        // One that starts across from the pose is only worth it when all do.
+        if (distance > _kAcross && order[0].first <= _kAcross) {
+            break;
+        }
+        const std::vector<double> x = solve(starts[s]);
+        bool sane = x != given && nearGiven(x);
         for (size_t i : free) {
-            // Past 75 degrees from the recorded value, and from its
-            // mirror, it is another way to stand there and not the pose's.
-            const double from = std::remainder(x[i] - given[i], 360.0);
-            const double mirror = std::remainder(x[i] + given[i], 360.0);
-            sane =
-                sane &&
-                std::abs(x[i]) <= std::max(_kTurn, std::abs(given[i])) + 1e-9 &&
-                std::min(std::abs(from), std::abs(mirror)) <= 75.0;
+            sane = sane && std::abs(x[i]) <=
+                               std::max(_kTurn, std::abs(given[i])) + 1e-9;
         }
         const float weight = sane ? weigh(x) : out.weight;
+        const bool there =
+            sane && tries.Stands() &&
+            _Length(target.Error(tries.GetStand())) <= 2.0 * _kThere;
         // Values that do not get there either are no better than the pose's.
         if (off(weight) < off(out.weight) && off(weight) <= 0.1f) {
             out.weight = weight;
@@ -554,7 +788,9 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
                 out.values[i].second = x[i];
             }
         }
-        if (off(out.weight) <= 0.01f) {
+        // Where the driver stands is all the weight depends on: once it is
+        // where the pose has it, no other way there gets a better one.
+        if (off(out.weight) <= 0.01f || there) {
             break;
         }
     }

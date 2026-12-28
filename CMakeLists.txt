@@ -305,6 +305,7 @@ add_library(rigExec SHARED
     libs/rigExec/internal/rigEvaluator.cpp
     libs/rigExec/internal/rigEvaluatorNotices.cpp
     libs/rigExec/internal/posedShape.cpp
+    libs/rigExec/internal/partialEvaluation.cpp
     libs/rigExec/internal/poseQuery.cpp
 )
 target_include_directories(rigExec PUBLIC
@@ -2830,6 +2831,11 @@ target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchShapeEdits PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchReachPose tests/benchReachPose.cpp)
+target_link_libraries(benchReachPose PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchReachPose PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecDeterminism tests/testRigExecDeterminism.cpp)
 target_link_libraries(testRigExecDeterminism PRIVATE
     rigExec rigExecBake rigExecRuntime rigExecSampler)
@@ -2984,6 +2990,16 @@ target_link_libraries(testRigExecPoseAuthoring PRIVATE
 target_compile_definitions(testRigExecPoseAuthoring PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
+
+add_executable(testRigExecPartialEvaluation
+    tests/testRigExecPartialEvaluation.cpp)
+target_link_libraries(testRigExecPartialEvaluation PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecPartialEvaluation PRIVATE
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
+rigexec_add_test(NAME testRigExecPartialEvaluation
+    COMMAND testRigExecPartialEvaluation)
 
 add_executable(testRigExecOneEdit tests/testRigExecOneEdit.cpp)
 target_link_libraries(testRigExecOneEdit PRIVATE rigExecAuthoring rigExec)
@@ -3865,7 +3881,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchRigSpeed benchShapeEdits
+    benchEditLatency benchFrameCache benchFrameCacheWarm benchReachPose benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
@@ -3883,7 +3899,8 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
     testRigExecPaintedEdits testRigExecPaintedEditsCache
-    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
+    testRigExecPartialEvaluation testRigExecPatchMover testRigExecPhaseBindings
+    testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
     testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
     testRigExecSolverBake

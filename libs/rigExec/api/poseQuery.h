@@ -88,8 +88,9 @@ std::vector<std::pair<SdfPath, VtValue>> RigExecPreviewShapesOff(
     const RigExecSculptPose &pose, const SdfPathVector &shapes);
 
 /// The value of \p property, a pose's outputs:weight or a shape's
-/// inputs:weight, at each of \p poses. One evaluation each; the overrides of
-/// \p evaluator are put back. Throws std::invalid_argument where the rig does
+/// inputs:weight, at each of \p poses. One evaluation each, for a pose's weight
+/// at one time only of what it depends on (RigExecPartialEvaluation); the
+/// overrides of \p evaluator are put back. Throws std::invalid_argument where the rig does
 /// not evaluate it to a number.
 std::vector<float>
 RigExecEvaluateAlong(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,

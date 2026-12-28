@@ -488,7 +488,11 @@ TestReach()
     // As if the controls were re-zeroed.
     const std::vector<std::pair<SdfPath, double>> off = {{kElbowRz, 45.0},
                                                          {ry, -5.0}};
+    eval.evaluator.Evaluate(UsdTimeCode::Default());
+    const size_t whole = eval.evaluator.GetBakedGenerationCount();
     reach = RigExecReachPose(eval.evaluator, stage, bent.pose, off);
+    // By the arm alone: the mesh is not deformed on the way.
+    CHECK(eval.evaluator.GetBakedGenerationCount() == whole);
     std::printf("reach: %.4f to %.4f in %d evaluations\n", reach.givenWeight,
                 reach.weight, reach.evaluations);
     CHECK(reach.givenWeight < 0.9f && Near(reach.weight, 1.0, 1e-3));

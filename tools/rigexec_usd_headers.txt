@@ -19,6 +19,7 @@ rigExec/api/gfWeightFields.h
 rigExec/api/goldenPose.h
 rigExec/api/goldenSuite.h
 rigExec/api/moverRegistry.h
+rigExec/api/partialEvaluation.h
 rigExec/api/poseFrameReader.h
 rigExec/api/poseQuery.h
 rigExec/api/posedShape.h
