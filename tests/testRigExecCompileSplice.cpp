@@ -8,6 +8,7 @@
 #include "rigExecAuthoring/stageEdit.h"
 
 #include "rigExec/api/bakedProgram.h"
+#include "rigExec/api/posedShape.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramCompare.h"
 #include "rigExec/internal/bakedProgramImpl.h"
@@ -169,8 +170,11 @@ struct Scene {
 class Living {
 public:
     explicit Living(Scene *scene)
-        : _scene(scene), _evaluator(scene->stage, scene->rig)
+        : _scene(scene), _evaluator(scene->stage, scene->rig),
+          _session(
+              RigExecSculptSession::Open(scene->stage, scene->rig, nullptr))
     {
+        CHECK(_session);
         Step("first compile");
     }
 
@@ -230,6 +234,7 @@ public:
             weight.Set(held);
             at("a weight put back", rest, {});
         }
+        _Sculpt(name, spliced);
     }
 
     /// What the program has room for, used or not.
@@ -253,8 +258,8 @@ public:
         return _evaluator.GetLastNoticeDisposition();
     }
 
-    /// Edits taken up without a compile.
-    size_t taken = 0;
+    /// Edits taken up without a compile, and steps the session sculpted at.
+    size_t taken = 0, sculpted = 0;
     static std::string last;
 
 private:
@@ -273,6 +278,52 @@ private:
             if (B.closedSteps.Test(int(i)))
                 closed.insert(B.steps[i].descriptorKey);
         return closed;
+    }
+
+    /// The sculpt session that lives through the edits poses a shape as one
+    /// opened now does, and answers a trial offset alike.
+    void _Sculpt(const std::string &name, bool spliced)
+    {
+        const size_t builds = _session->GetBuildCount();
+        _session->Prepare();
+        if (spliced && _session->GetBuildCount() != builds)
+            _Fail(name, "the sculpt session built a program");
+        // One turned off is in no program, so nothing of it can be held.
+        std::vector<RigExecShapeInfo> shapes = _scene->Shapes();
+        while (!shapes.empty() && !shapes.back().on)
+            shapes.pop_back();
+        const auto fresh =
+            RigExecSculptSession::Open(_scene->stage, _scene->rig, nullptr);
+        if (shapes.empty() || shapes.back().samples.empty() || !fresh)
+            return;
+        const SdfPath sample = shapes.back().samples.back().path;
+        const auto ours = RigExecPosedShape::Open(_session, sample, nullptr);
+        const auto theirs = RigExecPosedShape::Open(fresh, sample, nullptr);
+        if (bool(ours) != bool(theirs)) {
+            _Fail(name, "one sculpt session refuses the shape");
+            return;
+        }
+        if (!ours)
+            return;
+        // The shape on, so there is something to sculpt.
+        RigExecSculptPose pose;
+        pose.overrides = {
+            {shapes.back().path.AppendProperty(kWeight), VtValue(1.0f)}};
+        const RigExecPosedMeasure a = ours->Measure(pose),
+                                  b = theirs->Measure(pose);
+        if (a.ok != b.ok || a.reason != b.reason)
+            _Fail(name, "sculpting: " + a.reason + " / " + b.reason);
+        if (ours->GetPosedPoints() != theirs->GetPosedPoints())
+            _Fail(name, "the sculpt session poses the shape elsewhere");
+        if (!a.ok || !b.ok)
+            return;
+        ++sculpted;
+        RigExecPointOffsets moves;
+        moves.indices = {0, 41};
+        moves.offsets = {GfVec3f(0, 1, 0), GfVec3f(1)};
+        if (ours->Refine(moves).offsets.offsets !=
+            theirs->Refine(moves).offsets.offsets)
+            _Fail(name, "the sculpt session refines otherwise");
     }
 
     void _Evaluate(const std::string &name, const std::string &what,
@@ -312,6 +363,7 @@ private:
 
     Scene *_scene;
     RigExecRigEvaluator _evaluator;
+    std::shared_ptr<RigExecSculptSession> _session;
 };
 
 std::string Living::last;
@@ -607,10 +659,11 @@ TestRandom(Scene &s, unsigned seed, int steps)
         }
         living.Step(name);
     }
-    std::printf("seed %u: %zu of %d taken up without a compile\n", seed,
-                living.taken, steps);
+    std::printf("seed %u: %zu of %d taken up without a compile, %zu sculpted\n",
+                seed, living.taken, steps, living.sculpted);
     // Shapes the program keeps fixed are what most of the edits are about.
     CHECK(seed % 2 == 0 || living.taken * 4 >= size_t(steps));
+    CHECK(living.sculpted * 2 >= size_t(steps));
 }
 
 /// Odd seeds go over shapes the program keeps fixed.

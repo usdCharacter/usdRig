@@ -1838,8 +1838,8 @@ private:
     bool _ReadsPropertyChain(const SdfPath &input) const;
     /// RIGEXEC_VERIFY_COMPILE_SPLICE=1: after the first run of a spliced
     /// program, fails fatally unless a compile of the stage makes the same
-    /// program, digest and graph.
-    void _VerifySplice(UsdTimeCode time);
+    /// program, digest, graph and \p pose.
+    void _VerifySplice(UsdTimeCode time, const RigExecRigPose &pose);
     bool _spliceUnverified = false;
     size_t _bakedProgramBuildAttempts = 0;
     size_t _bakedGenerations = 0;

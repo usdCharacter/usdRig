@@ -189,7 +189,7 @@ or turned on and off this way; making the pose itself, or a combination,
 compiles the rig, and so does an edit that reaches beyond the mover's shapes.
 To check that the program is the one a compile would make, set
 `RIGEXEC_VERIFY_COMPILE_SPLICE=1`: after every such edit the rig is compiled as
-well, and a difference is fatal.
+well, and a difference in the program or the pose is fatal.
 
 A compile reads again only the prims the change reached, and
 keeps the provider program unless one of the prims it was built from gained,
