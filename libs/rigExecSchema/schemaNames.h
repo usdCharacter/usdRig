@@ -671,6 +671,8 @@ inline constexpr const char *const rigExecInputB = "rigExec:inputB";
 inline constexpr const char *const rigExecInputMean = "rigExec:inputMean";
 inline constexpr const char *const rigExecInputScale = "rigExec:inputScale";
 inline constexpr const char *const rigExecInputWeights = "rigExec:inputWeights";
+inline constexpr const char *const rigExecInternalDamping =
+    "rigExec:internalDamping";
 inline constexpr const char *const rigExecInterpolationU =
     "rigExec:interpolationU";
 inline constexpr const char *const rigExecInterpolationV =

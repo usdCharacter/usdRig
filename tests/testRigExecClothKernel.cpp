@@ -5,9 +5,11 @@
 // rigid input motion is carried rigidly, repeated solves are bit-identical,
 // and a window whose first frame has a collider cutting through the cloth
 // starts before the contact, so a ball pushed through a curtain keeps it in
-// front frame after frame. A solve continued from a kept state gives the bits
-// of a whole one. A format-25 (RCL1) compiled rig plays as it was
-// exported. Header-only and USD-free.
+// front frame after frame. The nearest collider triangle alone decides a
+// contact, so cloth that hovers clear of a corner or a thin plate is left
+// alone. Internal damping stills ripples and leaves a fall alone. A solve
+// continued from a kept state gives the bits of a whole one. A format-25
+// (RCL1) compiled rig plays as it was exported. Header-only and USD-free.
 #include "rigExecMath/clothKernel.h"
 #include "rigExecBinary/clothPlayback.h"
 
@@ -376,6 +378,232 @@ TestSphereSweepsThroughCurtain()
     for (size_t i = 0; i < mesh.pointCount; ++i)
         front = std::max(front, out[3 * i + 2]);
     CHECK(front > 4.0f);
+}
+
+// A closed box of outward triangles.
+Mesh
+Box(float x, float y, float z, float top)
+{
+    Mesh m;
+    for (int k = 0; k < 8; ++k) {
+        m.points.push_back(k & 1 ? x : -x);
+        m.points.push_back(k & 2 ? top : top - y);
+        m.points.push_back(k & 4 ? z : -z);
+    }
+    m.counts.assign(6, 4);
+    m.indices = {2, 6, 7, 3, 0, 1, 5, 4, 1, 3, 7, 5,
+                 0, 4, 6, 2, 4, 5, 7, 6, 0, 2, 3, 1};
+    return m;
+}
+
+RigExecClothContact
+Touch(const Mesh &collider, const std::vector<float> &p, float thickness,
+      float depth)
+{
+    RigExecClothColliders colliders;
+    CHECK(RigExecAppendClothCollider(
+        collider.Size(), collider.counts.data(), collider.counts.size(),
+        collider.indices.data(), collider.indices.size(), false, &colliders));
+    RigExecClothGrid grid;
+    std::vector<uint64_t> scratch;
+    const float *points = collider.points.data();
+    RigExecBuildClothGrid(colliders, points, points, std::max(thickness, depth),
+                          &grid, &scratch);
+    return RigExecClothFindContact(colliders, grid, points, points, 1.0f,
+                                   p.data(), thickness, depth);
+}
+
+void
+TestNearestTriangleDecidesContact()
+{
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+    const auto is = [&](const RigExecClothContact &c, float violation, float x,
+                        float y, float z) {
+        return c.triangle >= 0 && near(c.violation, violation) &&
+               near(c.normal[0], x) && near(c.normal[1], y) &&
+               near(c.normal[2], z);
+    };
+    const Mesh box = Box(5, 10, 5, 0);
+    // Clear above the box, by its edge: 1 behind the plane of the side face,
+    // whose nearest point is within the depth too.
+    CHECK(Touch(box, {4, 2, 0.3f}, 1, 3).triangle < 0);
+    // Clear above a plate thinner than the depth: behind its underside.
+    CHECK(Touch(Box(5, 0.5f, 5, 0), {1, 1.5f, 0.3f}, 1, 3).triangle < 0);
+    // Too close to a face, inside by a face, and past the depth.
+    CHECK(is(Touch(box, {1, 0.4f, 0.3f}, 1, 3), 0.6f, 0, 1, 0));
+    CHECK(is(Touch(box, {4.5f, -2, 0.3f}, 1, 3), 1.5f, 1, 0, 0));
+    CHECK(Touch(box, {1, -4, 0.3f}, 1, 3).triangle < 0);
+    // Round an edge and a corner the push is away from the nearest point.
+    const float s = std::sqrt(0.5f), r = std::sqrt(1.0f / 3.0f);
+    CHECK(is(Touch(box, {5 + 0.5f * s, 0.5f * s, 0.3f}, 1, 3), 0.5f, s, s, 0));
+    CHECK(is(Touch(box, {5 + 0.5f * r, 0.5f * r, 5 + 0.5f * r}, 1, 3), 0.5f, r,
+             r, r));
+    // Sheets that rest clear of the box and of the plate, over their edges,
+    // stay where they are.
+    for (const float height : {10.0f, 0.5f}) {
+        const Mesh collider = Box(5, height, 5, 0);
+        Mesh sheet = Sheet(15, 13, 1.5f);
+        RigExecClothSettings settings;
+        RigExecClothMesh mesh;
+        CHECK(Build(sheet, nullptr, settings, &mesh));
+        RigExecClothColliders colliders;
+        CHECK(RigExecAppendClothCollider(
+            collider.Size(), collider.counts.data(), collider.counts.size(),
+            collider.indices.data(), collider.indices.size(), false,
+            &colliders));
+        RigExecClothParameters p;
+        p.gravity[1] = 0;
+        p.thickness = 1;
+        p.collisionDepth = 3;
+        const auto out = Solve(mesh, colliders, settings, p,
+                               std::vector<std::vector<float>>(6, sheet.points),
+                               [&](size_t) { return collider.points; });
+        float moved = 0;
+        for (size_t i = 0; i < out.size(); ++i)
+            moved = std::max(moved, std::fabs(out[i] - sheet.points[i]));
+        CHECK(moved < 1e-4f);
+    }
+}
+
+void
+TestInternalDamping()
+{
+    const int n = 9;
+    const Mesh curtain = Curtain(n, 8, 0);
+    std::vector<float> pins(curtain.Size(), 0);
+    for (int c = 0; c < n; ++c)
+        pins[size_t(c)] = 1;
+    RigExecClothSettings settings;
+    settings.windowFrames = settings.maxWindowFrames = 40;
+    const auto built = [&](const std::vector<float> *held, float rate) {
+        RigExecClothMesh mesh;
+        CHECK(Build(curtain, held, settings, &mesh));
+        RigExecClothModel model;
+        model.internalDamping = rate;
+        std::string why;
+        CHECK(RigExecPrepareClothModel(&mesh, model, curtain.points.data(), {},
+                                       &why));
+        return mesh;
+    };
+    // One pass over a free sheet: momentum stays, a velocity every point
+    // shares stays, and what neighbours have against each other goes.
+    const RigExecClothMesh sheet = built(nullptr, 200);
+    RigExecClothStep step;
+    step.h = 1.0f / 240.0f;
+    std::vector<float> v(3 * sheet.pointCount), x = curtain.points;
+    for (size_t i = 0; i < v.size(); ++i)
+        v[i] = 7 + 10 * std::sin(float(i * i));
+    const auto momentum = [&](size_t axis) {
+        double sum = 0;
+        for (size_t i = 0; i < sheet.pointCount; ++i)
+            sum += double(v[3 * i + axis]) / double(sheet.inverseMass[i]);
+        return sum;
+    };
+    const auto spread = [&]() {
+        double sum = 0;
+        for (size_t c = 0; c < sheet.constraintRest.size(); ++c)
+            if (sheet.constraintKind[c] ==
+                uint8_t(RigExecClothConstraint::Stretch))
+                for (size_t q = 0; q < 3; ++q) {
+                    const size_t a = size_t(sheet.constraintEnds[2 * c]);
+                    const size_t b = size_t(sheet.constraintEnds[2 * c + 1]);
+                    sum += std::pow(double(v[3 * a + q] - v[3 * b + q]), 2);
+                }
+        return sum;
+    };
+    const double before[3] = {momentum(0), momentum(1), momentum(2)};
+    const double ripples = spread();
+    RigExecClothInternalDamping(sheet, step, x.data(), x.data(), v.data());
+    for (size_t axis = 0; axis < 3; ++axis)
+        CHECK(std::fabs(momentum(axis) - before[axis]) < 1e-2);
+    CHECK(spread() < 0.2 * ripples);
+    std::fill(v.begin(), v.end(), 3.0f);
+    RigExecClothInternalDamping(sheet, step, x.data(), x.data(), v.data());
+    CHECK(v == std::vector<float>(v.size(), 3.0f));
+    // A pinned end counts with the velocity of its own path: held cloth that
+    // moves with its pins is not slowed.
+    const RigExecClothMesh held = built(&pins, 200);
+    std::vector<float> then = x;
+    for (float &p : then)
+        p -= 5 * step.h;
+    std::fill(v.begin(), v.end(), 5.0f);
+    RigExecClothInternalDamping(held, step, x.data(), then.data(), v.data());
+    for (const float value : v)
+        CHECK(std::fabs(value - 5) < 1e-2f);
+    // Nor is a free fall.
+    RigExecClothParameters fall;
+    fall.damping = 0;
+    const std::vector<std::vector<float>> dropped(12, curtain.points);
+    const auto undamped = Solve(built(nullptr, 0), RigExecClothColliders(),
+                                settings, fall, dropped, NoColliders);
+    const auto damped = Solve(sheet, RigExecClothColliders(), settings, fall,
+                              dropped, NoColliders);
+    CHECK(undamped[1] < curtain.points[1] - 50);
+    for (size_t i = 0; i < damped.size(); ++i)
+        CHECK(std::fabs(damped[i] - undamped[i]) < 1e-2f);
+    // Bar jerked aside and back: the curtain below stills sooner, and without
+    // internal damping it takes the same path to the bit as with none asked.
+    const size_t ticks = 24;
+    std::vector<std::vector<float>> entering(ticks, curtain.points);
+    for (size_t k = 2; k < 5; ++k)
+        for (size_t i = 0; i < curtain.Size(); ++i)
+            entering[k][3 * i + 2] += k == 3 ? 3.0f : 1.5f;
+    RigExecClothParameters p;
+    p.damping = 0;
+    const auto ripple = [&](float rate) {
+        const RigExecClothMesh mesh = built(&pins, rate);
+        const auto last = Solve(mesh, RigExecClothColliders(), settings, p,
+                                entering, NoColliders);
+        auto shorter = entering;
+        shorter.pop_back();
+        const auto earlier = Solve(mesh, RigExecClothColliders(), settings, p,
+                                   shorter, NoColliders);
+        double sum = 0;
+        for (size_t c = 0; c < mesh.constraintRest.size(); ++c) {
+            const size_t a = size_t(mesh.constraintEnds[2 * c]);
+            const size_t b = size_t(mesh.constraintEnds[2 * c + 1]);
+            for (size_t q = 0; q < 3; ++q)
+                sum += std::pow(double((last[3 * a + q] - earlier[3 * a + q]) -
+                                       (last[3 * b + q] - earlier[3 * b + q])),
+                                2);
+        }
+        return sum;
+    };
+    CHECK(ripple(100) < 0.25 * ripple(0));
+    RigExecClothMesh none;
+    CHECK(Build(curtain, &pins, settings, &none));
+    CHECK(Solve(none, RigExecClothColliders(), settings, p, entering,
+                NoColliders) == Solve(built(&pins, 0), RigExecClothColliders(),
+                                      settings, p, entering, NoColliders));
+    // A compiled rig carries it, and one without it has the bytes it had.
+    RigExecClothCompiledData data;
+    data.pointCount = uint32_t(curtain.Size());
+    data.counts = curtain.counts;
+    data.indices = curtain.indices;
+    data.rest = curtain.points;
+    std::vector<uint8_t> plain, rubbed;
+    RigExecEncodeClothCompiledData(data, &plain);
+    data.model.internalDamping = 300;
+    RigExecEncodeClothCompiledData(data, &rubbed);
+    CHECK(rubbed.size() == plain.size() + sizeof(float));
+    RigExecClothCompiledData decoded;
+    std::string why;
+    CHECK(RigExecDecodeClothCompiledData(rubbed.data(), rubbed.size(), &decoded,
+                                         &why));
+    CHECK(decoded == data);
+    CHECK(RigExecDecodeClothCompiledData(plain.data(), plain.size(), &decoded,
+                                         &why));
+    CHECK(decoded.model.internalDamping == 0);
+    CHECK(data.model.Empty() && data.model.CpuOnly());
+    // It has to be a rate.
+    for (const float bad : {-1.0f, std::nanf("")}) {
+        RigExecClothMesh mesh;
+        CHECK(Build(curtain, nullptr, settings, &mesh));
+        RigExecClothModel model;
+        model.internalDamping = bad;
+        CHECK(!RigExecPrepareClothModel(&mesh, model, curtain.points.data(), {},
+                                        &why));
+    }
 }
 
 void
@@ -1091,6 +1319,8 @@ main()
     TestPinnedCurtainHangs();
     TestSheetLandsOnPlane();
     TestSphereSweepsThroughCurtain();
+    TestNearestTriangleDecidesContact();
+    TestInternalDamping();
     TestFollowsInput();
     TestCarriedRigidly();
     TestClearOfColliders();
