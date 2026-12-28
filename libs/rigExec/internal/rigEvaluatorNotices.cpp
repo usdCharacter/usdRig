@@ -208,9 +208,15 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         return RigExecNoticeDisposition::Edited;
     }
     // Avar values in the rebuild index beside edits nothing captured: the
-    // values are patched and the rest owes one whole run, not a rebuild.
+    // values are patched and the rest owes one whole run, not a rebuild. A
+    // captured array changed beside them is replaced by neither.
+    std::set<SdfPath> replaced;
+    _bakedProgram->DryRunPinnedValueEdits(notice, &replaced);
+    const RigExecNoticeDisposition wholeRun =
+        replaced.empty() ? RigExecNoticeDisposition::StampBumped
+                         : RigExecNoticeDisposition::Stale;
     if (_bakedProgram->DryRunAvarValuesBesideOthers(notice)) {
-        return RigExecNoticeDisposition::StampBumped;
+        return wholeRun;
     }
     if (_bakedProgram->IsInvalidatedBy(notice)) {
         return RigExecNoticeDisposition::Stale;
@@ -221,7 +227,7 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         }
         return RigExecNoticeDisposition::Edited;
     }
-    return RigExecNoticeDisposition::StampBumped;
+    return wholeRun;
 }
 
 RigExecRigEvaluator::_DigestGate
@@ -230,31 +236,45 @@ RigExecRigEvaluator::_MakeDigestGate(
 {
     _DigestGate gate;
     gate.valid = true;
+    // Kept per segment rather than merged: each is asked by lookup, and
+    // three lookups cost less than building one table out of three.
+    gate.connected = std::move(parts[0].connected);
+    gate.connectedAt = parts[0].connectedAt;
+    for (_DigestFootprint &part : parts) {
+        gate.Cover(part);
+        gate.certain.push_back(std::move(part.certain));
+    }
+    for (_DigestFootprint &part : parts) {
+        for (_BlendBlock &block : part.blends) {
+            gate.Cover(*block.footprint);
+            gate.certain.push_back(std::move(block.footprint->certain));
+            block.footprint.reset();
+            gate.blends.push_back(std::move(block));
+        }
+    }
+    return gate;
+}
+
+void
+RigExecRigEvaluator::_DigestGate::Cover(const _DigestFootprint &part)
+{
     // Every recorded prim and every ancestor of one, walked up only until a
     // path already present: that path's own ancestors went in with it.
-    const auto cover = [&gate](const SdfPath &prim) {
+    const auto cover = [this](const SdfPath &prim) {
         for (SdfPath path = prim; !path.IsEmpty();
              path = path.GetParentPath()) {
-            if (!gate.covered.insert(path).second ||
-                path.IsAbsoluteRootPath()) {
+            if (!covered.insert(path).second || path.IsAbsoluteRootPath()) {
                 break;
             }
         }
     };
-    for (size_t i = 0; i < _DigestSegmentCount; ++i) {
-        const _DigestFootprint &part = parts[i];
-        for (const SdfPath &prim : part.read) {
-            gate.read.insert(prim);
-            cover(prim);
-        }
-        for (const SdfPath &prim : part.ancestors) {
-            cover(prim);
-        }
-        // Kept per segment rather than merged: each is asked by lookup, and
-        // three lookups cost less than building one table out of three.
-        gate.certain[i] = std::move(parts[i].certain);
+    for (const SdfPath &prim : part.read) {
+        read.insert(prim);
+        cover(prim);
     }
-    return gate;
+    for (const SdfPath &prim : part.ancestors) {
+        cover(prim);
+    }
 }
 
 bool
@@ -782,6 +802,8 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     // writes because of its type, a relationship whose targets it writes, a
     // connection inside a pose-input closure. When one of them has changed,
     // the digest has moved, and the settle compiles without computing it.
+    // What an earlier notice left for the settle to judge is no splice's.
+    const bool spliceable = !_rigState.StructureDirty() || _pendingSplice.any;
     if (verdict.captureMoved) {
         _rigState.Transition(_CompiledRigState::Edge::CaptureMoved);
     }
@@ -811,7 +833,13 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     // chains, layouts and shapes the edit never touched.
     _ClearValueCaches(notice, verdict.avarValuesOnly);
     // Signature excludes values; the bake read-index decides rebuilds.
-    if (_bakedProgram) {
+    bool held = false;
+    if (verdict.captureMoved) {
+        _ReleaseSplice();
+    } else if (!verdict.avarValuesOnly && verdict.structureSuspect) {
+        held = spliceable && _HoldForSplice(notice, verdict.disposition);
+    }
+    if (_bakedProgram && !held) {
         if (verdict.Patched()) {
             // Patched in place: the program's avar table already holds the
             // new constants, and its by-value slot comparison re-runs only

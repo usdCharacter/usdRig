@@ -3004,6 +3004,15 @@ target_compile_definitions(testRigExecCompileReuse PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecCompileReuse COMMAND testRigExecCompileReuse)
 
+add_executable(testRigExecCompileSplice tests/testRigExecCompileSplice.cpp)
+target_link_libraries(testRigExecCompileSplice PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecCompileSplice PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecCompileSplice COMMAND testRigExecCompileSplice)
+set_property(TEST testRigExecCompileSplice APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE

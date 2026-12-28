@@ -1,0 +1,44 @@
+#ifndef RIGEXEC_INTERNAL_BAKED_SPLICE_H
+#define RIGEXEC_INTERNAL_BAKED_SPLICE_H
+
+/// Structural edits a compiled program takes in place: the shapes of a blend
+/// shape mover that appear, go, or change. What the program then holds is
+/// what a compile of the edited stage would hold, in another order; what a
+/// shape leaves behind the next one takes, so a program never holds more
+/// than its fullest state asked for. Anything else is a full compile's.
+
+#include "rigExec/internal/bakedProgramImpl.h"
+
+#include <set>
+#include <string>
+#include <vector>
+
+namespace rigExec {
+
+/// One blend shape revision and the shapes it is to have.
+struct RigExecBakedBlendSplice {
+    int chain = -1;
+    int revision = -1;
+    RigExecRevisionBinding binding;
+    /// Blend inputs whose prims an edit replaced: read anew even where the
+    /// binding names them as it did.
+    std::set<pxr::SdfPath> renewed;
+};
+
+/// Whether \p program holds something at or under \p prim beside what the
+/// shapes at or under it are read through: another reader of theirs, which
+/// a splice of the shapes would leave behind.
+bool RigExecBakedReadBesideShapes(const RigExecBakedProgramImpl &program,
+                                  const pxr::SdfPath &prim);
+
+/// Gives each revision its shapes and has the next run rerun its chain.
+/// False, with \p why, when an edit asks for more: \p touched then says
+/// whether \p program holds part of it and must be rebuilt.
+bool
+RigExecBakedSpliceBlends(RigExecBakedProgramImpl *program,
+                         const std::vector<RigExecBakedBlendSplice> &splices,
+                         bool *touched, std::string *why);
+
+} // namespace rigExec
+
+#endif

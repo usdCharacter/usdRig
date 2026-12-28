@@ -381,6 +381,12 @@ public:
     /// Observable so a test can hold the invalidation contract to account:
     /// an edit that misses everything the bake captured must NOT move this,
     /// and one that hits it must.
+    /// How many times an edit of a mover's shapes changed the standing
+    /// program in place instead of having it rebuilt.
+    size_t GetBakedProgramSpliceCount() const
+    {
+        return _bakedProgramSplices;
+    }
     size_t GetBakedProgramBuildCount() const
     {
         return _bakedProgramBuilds;
@@ -1079,6 +1085,14 @@ private:
     /// leaves an edit elsewhere under a shared ancestor -- a material beside
     /// the rig, under the asset root the ancestor chains all pass through --
     /// out of the gate.
+    struct _DigestFootprint;
+    /// Where the digest's text holds the hash of what \c mover's shapes
+    /// wrote, and what they read.
+    struct _BlendBlock {
+        SdfPath mover;
+        size_t at = 0;
+        std::shared_ptr<_DigestFootprint> footprint;
+    };
     struct _DigestFootprint {
         /// Prims the digest looked at: an edit on, under or above one is
         /// suspect.
@@ -1087,24 +1101,49 @@ private:
         /// or above one is suspect.
         std::unordered_set<SdfPath, SdfPath::Hash> ancestors;
         _CertainFootprint certain;
+        /// What the shapes of each blend shape mover contributed, apart from
+        /// all of the above: a splice writes one mover's anew.
+        std::vector<_BlendBlock> blends;
+        /// What each connected input contributed, and where the text holds
+        /// the hash of them all.
+        std::map<SdfPath, std::string> connected;
+        size_t connectedAt = 0;
     };
     /// The committed footprint of the digest in _structureDigest, in the
     /// form the notice gate asks it: \c read as recorded, and \c covered,
     /// every recorded prim of either kind plus every ancestor of one, so
     /// "on or above a recorded prim" is one lookup of the notice's prim.
-    /// \c certain is each segment's certain footprint, as recorded.
+    /// \c certain is each segment's certain footprint, as recorded, then
+    /// that of each blend shape mover's shapes, in the order of \c blends.
+    /// \c text is the digest itself, by segment.
     struct _DigestGate {
         bool valid = false;
         std::unordered_set<SdfPath, SdfPath::Hash> read;
         std::unordered_set<SdfPath, SdfPath::Hash> covered;
-        _CertainFootprint certain[_DigestSegmentCount];
+        std::vector<_CertainFootprint> certain;
+        std::vector<_BlendBlock> blends;
+        std::map<SdfPath, std::string> connected;
+        size_t connectedAt = 0;
+        std::string text[_DigestSegmentCount];
+        /// Adds the prims \p part read to \c read and \c covered.
+        void Cover(const _DigestFootprint &part);
     };
     /// The text of the selected \p segments, concatenated in segment order.
     /// With \p footprint, also the prims outside the rig the segments read,
-    /// and what they provably hashed.
+    /// and what they provably hashed. With \p blendMover, only what that
+    /// mover's shapes contribute.
     std::string
     _ComputeStructureDigest(unsigned segments,
-                            _DigestFootprint *footprint = nullptr) const;
+                            _DigestFootprint *footprint = nullptr,
+                            const SdfPath &blendMover = SdfPath()) const;
+    /// What the digest writes for each connected input the prims at and
+    /// under \p prim lead to (_ForEachConnectedInput), by its path, and the
+    /// hash it writes for them all.
+    std::map<SdfPath, std::string>
+    _DigestConnectedInputs(const UsdPrim &prim,
+                           _DigestFootprint *footprint) const;
+    static std::string
+    _HashConnectedInputs(const std::map<SdfPath, std::string> &inputs);
     /// The gate form of the three segments' footprints, which it takes the
     /// certain footprints out of.
     static _DigestGate
@@ -1768,6 +1807,40 @@ private:
     RigExecBakedRoleMode _bakedRoleMode = RigExecBakedRoleMode::Live;
     std::set<SdfPath> _bakedExportKeep;
     size_t _bakedProgramBuilds = 0;
+    size_t _bakedProgramSplices = 0;
+    /// Edits of blend shape movers' shapes since the last settle, held back
+    /// for it to splice into the standing program (rigEvaluatorSplice.cpp).
+    /// What the notices would have done to the program is owed until then.
+    struct _PendingSplice {
+        bool any = false;
+        /// Movers whose rigExec:blendInputs changed.
+        std::set<SdfPath> movers;
+        /// Prims that came, went or were replaced.
+        std::set<SdfPath> resynced;
+        /// Blend inputs whose rigExec:samples changed.
+        std::set<SdfPath> renewed;
+        bool staleOwed = false;
+        bool bumpOwed = false;
+    };
+    _PendingSplice _pendingSplice;
+    /// Holds a suspect notice of \p disposition back when all it names is
+    /// shapes of blend shape movers. False: the notice takes the full way,
+    /// and so does whatever was held back.
+    bool _HoldForSplice(const UsdNotice::ObjectsChanged &notice,
+                        RigExecNoticeDisposition disposition);
+    /// Gives the standing program what is owed: the settle compiles.
+    void _ReleaseSplice();
+    /// Splices what was held back into the program, the graph and the
+    /// digest. False when that takes a compile.
+    bool _SpliceCompiledRig();
+    /// Whether \p input reads, through its connections, what a property
+    /// chain writes.
+    bool _ReadsPropertyChain(const SdfPath &input) const;
+    /// RIGEXEC_VERIFY_COMPILE_SPLICE=1: after the first run of a spliced
+    /// program, fails fatally unless a compile of the stage makes the same
+    /// program, digest and graph.
+    void _VerifySplice(UsdTimeCode time);
+    bool _spliceUnverified = false;
     size_t _bakedProgramBuildAttempts = 0;
     size_t _bakedGenerations = 0;
 

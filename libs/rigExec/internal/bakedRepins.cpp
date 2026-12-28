@@ -1,4 +1,5 @@
 #include "rigExec/internal/bakedRepins.h"
+#include "rigExec/internal/bakedGraphEdits.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/moverGraph.h"
@@ -140,10 +141,7 @@ NewInfluences(const Revision &revision, const VtIntArray &indices, size_t slots,
     return true;
 }
 
-/// Op \p reader reading value \p slot, which op \p writer writes.
-struct NewRead {
-    uint32_t writer = 0, reader = 0, slot = 0;
-};
+using NewRead = RigExecBakedStepRead;
 
 /// The reads the ranges of Skin node \p node gain with \p added, as
 /// NewInfluences lists them. False when one would close a cycle.
@@ -196,25 +194,11 @@ PlanReads(const Baked &B, RigExecNodeId node,
                                         : kRigExecInvalidIndex;
             if (writer == kRigExecInvalidIndex)
                 return false;
-            // A history tick runs an op only beside all it depends on.
-            if (writer < B.historyMask.size() && B.historyMask[reader] &&
-                !B.historyMask[writer])
-                return false;
-            reads->push_back({writer, reader, list[size_t(joint)]});
+            reads->push_back({writer, reader, RigExecBakedSlotDomain::OpValue,
+                              list[size_t(joint)]});
         }
     }
-    // No influence may wait on any range that comes to read one, whichever
-    // comes first in the stored order: the executor goes by the edges.
-    std::set<uint32_t> from, to;
-    for (const NewRead &read : *reads) {
-        from.insert(B.opGraph->opClusters[read.writer]);
-        to.insert(B.opGraph->opClusters[read.reader]);
-    }
-    for (const uint32_t reader : to)
-        for (const uint32_t writer : from)
-            if (B.cones.Cone()[reader].Test(int(writer)))
-                return false;
-    return true;
+    return RigExecBakedReadsFit(B, *reads);
 }
 
 template <class T, class V>
@@ -224,90 +208,6 @@ InsertSorted(std::vector<T> *list, V value)
     const auto at = std::lower_bound(list->begin(), list->end(), T(value));
     if (at == list->end() || *at != T(value))
         list->insert(at, T(value));
-}
-
-/// Adds \p reads to the graph, its clusters and their closures, as Build
-/// would have declared them.
-bool
-AddReads(Baked *program, const std::vector<NewRead> &reads)
-{
-    Baked &B = *program;
-    const uint32_t domain = uint32_t(RigExecBakedSlotDomain::OpValue);
-    const auto &values = B.opAdapter.values;
-    // Shared by every clone until here: this program's own from now on.
-    RigExecCompiledGraph &graph = B.opGraph.Mutable();
-    auto cones =
-        std::make_shared<std::vector<RigExecBakedClusterSet>>(B.cones.Cone());
-    for (const NewRead &read : reads) {
-        const auto value = std::lower_bound(
-            values.begin(), values.end(), std::make_pair(domain, read.slot),
-            [](const RigExecOpValueState &a,
-               const std::pair<uint32_t, uint32_t> &b) {
-                return std::make_pair(a.domain, a.slot) < b;
-            });
-        if (value == values.end() || value->domain != domain ||
-            value->slot != read.slot)
-            return false;
-        const RigExecValueId id = RigExecValueId(value - values.begin());
-        InsertSorted(&graph.ops[read.reader].descriptor.reads, id);
-        InsertSorted(&graph.readers[id], read.reader);
-        RigExecBakedStep &reader = B.steps[read.reader];
-        const RigExecBakedSlotRange range =
-            RigExecBakedOne(RigExecBakedSlotDomain::OpValue, int(read.slot));
-        const auto key = [](const RigExecBakedSlotRange &r) {
-            return std::make_tuple(r.domain, r.begin, r.end);
-        };
-        const auto at = std::lower_bound(
-            reader.reads.begin(), reader.reads.end(), range,
-            [&](const auto &a, const auto &b) { return key(a) < key(b); });
-        if (at == reader.reads.end() || key(*at) != key(range))
-            reader.reads.insert(at, range);
-        InsertSorted(&graph.ops[read.reader].predecessors, read.writer);
-        InsertSorted(&graph.ops[read.reader].descriptor.predecessors,
-                     read.writer);
-        InsertSorted(&graph.ops[read.writer].successors, read.reader);
-        InsertSorted(&reader.preds, read.writer);
-        InsertSorted(&B.steps[read.writer].succs, read.reader);
-        const uint32_t from = graph.opClusters[read.writer];
-        const uint32_t to = graph.opClusters[read.reader];
-        if ((*cones)[to].Test(int(from)))
-            return false;
-        InsertSorted(&graph.clusters[from].successors, to);
-        InsertSorted(&graph.clusters[to].predecessors, from);
-        InsertSorted(&B.clustering.clusters[from].succs, to);
-        InsertSorted(&B.clustering.clusters[to].preds, from);
-        // Everything that reaches the writer reaches what the reader does.
-        const RigExecBakedClusterSet reached = (*cones)[to];
-        std::vector<int> pending = {int(from)};
-        while (!pending.empty()) {
-            const int cluster = pending.back();
-            pending.pop_back();
-            if (!(*cones)[size_t(cluster)].Union(reached))
-                continue;
-            const auto &preds = B.clustering.clusters[size_t(cluster)].preds;
-            pending.insert(pending.end(), preds.begin(), preds.end());
-        }
-    }
-    B.cones.cone = std::move(cones);
-    B.clustering.topologicalOrder =
-        RigExecBakedClusterTopologicalOrder(B.clustering);
-    std::vector<uint32_t> deeper;
-    for (const NewRead &read : reads)
-        deeper.push_back(read.writer);
-    while (!deeper.empty()) {
-        const RigExecBakedStep &step = B.steps[deeper.back()];
-        deeper.pop_back();
-        for (const auto succ : step.succs) {
-            RigExecBakedStep &next = B.steps[size_t(succ)];
-            if (next.level > step.level)
-                continue;
-            next.level = step.level + 1;
-            auto &cluster = B.clustering.clusters[size_t(next.cluster)];
-            cluster.level = std::max(cluster.level, next.level);
-            deeper.push_back(uint32_t(succ));
-        }
-    }
-    return true;
 }
 
 /// The op node of revision \p id running \p op, or kRigExecInvalidIndex.
@@ -495,17 +395,6 @@ SeedOp(Baked *B, uint32_t op)
         B->repinSeeds.insert(at, op);
 }
 
-/// Reruns op chain \p chain: its head, then every range over the plan.
-void
-SeedChain(Baked *B, uint32_t chain)
-{
-    ++B->opState->versions[B->opProgram->layout.PlanSlot(chain)];
-    for (size_t i = 0; i < B->steps.size(); ++i)
-        if (B->steps[i].kind == RigExecBakedStepKind::OpChainHead &&
-            B->steps[i].object == int(chain))
-            SeedOp(B, uint32_t(i));
-}
-
 /// Has every leaf reading \p path sample it again.
 void
 MarkPath(Baked *B, const SdfPath &path)
@@ -548,7 +437,7 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
     if (!repin.influences.empty()) {
         std::vector<NewRead> reads;
         if (!PlanReads(*B, node, repin.influences, &reads) ||
-            (!reads.empty() && !AddReads(B, reads)))
+            (!reads.empty() && !RigExecBakedAddReads(B, reads)))
             return false;
         for (const auto &[group, joint] : repin.influences)
             InsertSorted(&revision.chunks[size_t(group)].key, joint);
@@ -572,7 +461,7 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
     MarkPath(B, LeafPath(revision, decl.Role(Role::JointIndices)));
     MarkPath(B, LeafPath(revision, decl.Role(Role::ElementSize)));
     replaced->nodes.insert(node);
-    SeedChain(B, layout.chainOf[node]);
+    RigExecBakedSeedChain(B, layout.chainOf[node]);
     return true;
 }
 
@@ -608,7 +497,7 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
         replaced->nodes.insert(node);
         standing = repin.points;
         MarkPath(B, LeafPath(revision, sample.pointsLeaf));
-        SeedChain(B, B->opProgram->layout.chainOf[node]);
+        RigExecBakedSeedChain(B, B->opProgram->layout.chainOf[node]);
         return true;
     }
     payload->channels[c].samples[size_t(s)].layout =
@@ -653,7 +542,7 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
                 key.erase(at);
         }
     }
-    SeedChain(B, B->opProgram->layout.chainOf[node]);
+    RigExecBakedSeedChain(B, B->opProgram->layout.chainOf[node]);
     return true;
 }
 
@@ -925,6 +814,16 @@ RigExecBakedApplyRepins(Baked *program,
     if (!ok)
         replaced->before = before;
     return ok;
+}
+
+void
+RigExecBakedSeedChain(Baked *B, uint32_t chain)
+{
+    ++B->opState->versions[B->opProgram->layout.PlanSlot(chain)];
+    for (size_t i = 0; i < B->steps.size(); ++i)
+        if (B->steps[i].kind == RigExecBakedStepKind::OpChainHead &&
+            B->steps[i].object == int(chain))
+            SeedOp(B, uint32_t(i));
 }
 
 bool

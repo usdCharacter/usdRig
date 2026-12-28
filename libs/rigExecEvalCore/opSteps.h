@@ -1229,6 +1229,35 @@ struct OpNodeLists {
     }
 };
 
+/// The program's nodes, laid out once and shared by the copies of a layout.
+class OpLaidOutNodes {
+public:
+    void Assign(std::vector<RigExecNodeDesc> nodes)
+    {
+        _nodes = std::make_shared<const std::vector<RigExecNodeDesc>>(
+            std::move(nodes));
+    }
+    size_t size() const
+    {
+        return _nodes ? _nodes->size() : 0;
+    }
+    const RigExecNodeDesc &operator[](size_t n) const
+    {
+        return (*_nodes)[n];
+    }
+    const RigExecNodeDesc *begin() const
+    {
+        return size() ? _nodes->data() : nullptr;
+    }
+    const RigExecNodeDesc *end() const
+    {
+        return begin() + size();
+    }
+
+private:
+    std::shared_ptr<const std::vector<RigExecNodeDesc>> _nodes;
+};
+
 struct OpStepLayout {
     std::shared_ptr<const RigExecProgram> program;
     std::vector<OpHostInput> hostInputs;
@@ -1242,7 +1271,7 @@ struct OpStepLayout {
     /// Filled by LayOutOpSteps.
     std::vector<std::shared_ptr<const OpConstantValue>> constantValues;
     std::vector<uint32_t> constantIds;
-    std::vector<RigExecNodeDesc> nodes;
+    OpLaidOutNodes nodes;
     std::vector<RigExecChainDesc> chainDescs;
     /// Per program node: its chain and member index, or kRigExecInvalidIndex.
     std::vector<uint32_t> chainOf, memberOf;
@@ -1348,9 +1377,10 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                                        " range chains, the layout " +
                                        std::to_string(layout->chains.size()));
     layout->valueCount = uint32_t(RigExecProgramValueCount(program));
-    layout->nodes.assign(nodes, RigExecNodeDesc());
+    std::vector<RigExecNodeDesc> described(nodes);
     for (size_t n = 0; n < nodes; ++n)
-        RigExecProgramNodeAt(program, n, &layout->nodes[n]);
+        RigExecProgramNodeAt(program, n, &described[n]);
+    layout->nodes.Assign(std::move(described));
     IndexOpBatches(layout);
     layout->chainDescs.assign(chains, RigExecChainDesc());
     layout->chainOf.assign(nodes, kRigExecInvalidIndex);

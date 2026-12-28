@@ -309,6 +309,7 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.edited = src.edited;
     D.anyEdited = src.anyEdited;
     D.valueEditSerial = src.valueEditSerial;
+    D.spliceSerial = src.spliceSerial;
     D.editSerial = src.editSerial;
     D.lastClosedClusters = src.lastClosedClusters;
     D.lastClosedSteps = src.lastClosedSteps;
@@ -420,6 +421,7 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     // leaves from the job's vector (RigExecFrameInputs::revisionLeaves,
     // derivedLeaves) and samples none itself.
     D.pathLeafRefs = src.pathLeafRefs;
+    D.sparePathLeaves = src.sparePathLeaves;
     D.pathLeafChainResults = src.pathLeafChainResults;
     D.pathLeafChainSerial = src.pathLeafChainSerial;
     D.pathLeafSamples = src.pathLeafSamples;

@@ -486,6 +486,11 @@ struct RigExecBakedSparseInputs {
     uint64_t pass = 0;
 };
 
+/// Per index, the paths only blend channels put there and how many times.
+struct RigExecBakedOwnedPaths {
+    std::map<SdfPath, int> rebuild, named, prims, routed;
+};
+
 struct RigExecBakedGeomRevision {
     RigExecGeometryRecord kernelRecord;
     RigExecSceneGeometryDescriptor sceneGeometry;
@@ -1102,6 +1107,9 @@ struct RigExecBakedOpProgram {
     std::shared_ptr<const RigExecRigDesc> desc;
     eval::OpMatchOutputs matchOutputs;
     bool useSimd = true;
+    /// The program a splice copied this one from, kept because the run state
+    /// points at its group bounds and constants. Null for one Build made.
+    std::shared_ptr<const RigExecBakedOpProgram> stateOf;
 };
 
 /// Whose captured array a property holds (bakedRepins.h): a Range skin's
@@ -1849,6 +1857,8 @@ struct RigExecBakedProgramImpl {
     /// and cleared, which the snapshot's own state has never seen.
     uint64_t valueEditSerial = 0;
     std::vector<uint64_t> editSerial;
+    /// How many splices changed what the program reads (bakedSplice.h).
+    uint64_t spliceSerial = 0;
     /// Whether each chain's base read at all last run.
     std::vector<char> lastHaveBase;
     UsdTimeCode lastTime = UsdTimeCode::Default();
@@ -2135,6 +2145,10 @@ struct RigExecBakedProgramImpl {
     std::set<SdfPath> sourceBackedPaths;
     std::set<SdfPath> named;
     std::set<SdfPath> prims;
+    /// What blend channels alone put into `rebuild`, `named`, `prims` and
+    /// `resolvedRoutedPrims`, with how often: a splice that drops a channel
+    /// drops the paths nothing else asked about.
+    RigExecBakedOwnedPaths channelPaths;
     std::set<SdfPath> xformPrims;
 
     // One flag per registered input; see RigExecBakedRead. Kept as a dense
@@ -2189,6 +2203,8 @@ struct RigExecBakedProgramImpl {
     /// `leafRefs.size() + i` is entry i, filed in `leafByPath` under every
     /// path its read can reach.
     std::vector<RigExecBakedPathLeafRef> pathLeafRefs;
+    /// The entries of `pathLeafRefs` that name no owner yet.
+    std::vector<uint32_t> sparePathLeaves;
     /// The chain results the path leaves last compared against, and a serial
     /// that moves whenever they differ from the run's (a path leaf whose
     /// sample saw another serial re-reads).
@@ -2613,6 +2629,44 @@ eval::spaces::ProviderProducers
 RigExecBakedProviderProducers(const RigExecBakedProgramImpl &program);
 
 void RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program);
+
+/// Declares \p key among the \p leaves of a numbered program, taking a spare
+/// key where there is one, bound to the stage and owing a sample. Its number.
+int RigExecBakedAddPathLeaf(const UsdStageRefPtr &stage,
+                            RigExecBakedPathLeaves *leaves,
+                            RigExecRevisionLeafKey key);
+
+/// Has key \p key of \p leaves read nothing, and spares it.
+void RigExecBakedDropPathLeaf(RigExecBakedPathLeaves *leaves, int key);
+
+/// The blend channel of \p input as the binding \p bound has it: its stage
+/// handles and the paths its bake asked about, no leaves yet.
+RigExecBakedGeomBlendChannel
+RigExecBakedBakeBlendChannel(const RigExecBakedProgramImpl &program,
+                             const RigExecRevisionBinding &bound,
+                             const SdfPath &input);
+
+/// Declares the leaves \p channel reads through \p add, which returns the
+/// number of the key given it.
+void RigExecBakedDeclareBlendLeaves(
+    RigExecBakedGeomBlendChannel *channel,
+    const std::function<int(RigExecRevisionLeafKey)> &add);
+
+/// Files \p paths in the program's invalidation index, or takes away what
+/// nothing else asked about.
+void RigExecBakedFileChannelPaths(RigExecBakedProgramImpl *program,
+                                  const RigExecBakedChannelPaths &paths);
+void RigExecBakedUnfileChannelPaths(RigExecBakedProgramImpl *program,
+                                    const RigExecBakedChannelPaths &paths);
+
+/// Keys channel \p c, new to the op blend shape \p revision of \p chain:
+/// its op samples, pins and vertex groups. False when a sample would be
+/// looked up each frame or Build would refuse it.
+bool
+RigExecBakedKeyBlendChannel(const RigExecBakedProgramImpl &program,
+                            const RigExecBakedProgramImpl::GeomChain &chain,
+                            RigExecBakedProgramImpl::GeomRevision *revision,
+                            size_t c);
 
 /// Resolves \p leaves' keys on \p stage at Build: each key's attribute, the
 /// paths its read can reach and whether it can move with the time; seeds

@@ -180,7 +180,18 @@ shapes.one_edit(stage, both)
 An edit target inside a reference or payload is written directly, one change
 for each prim and value.
 
-The compile that follows reads again only the prims the change reached, and
+A shape made, copied, removed, turned on or off, or given an in-between, and
+the undo and redo of each, joins the compiled program in place: the next
+evaluation takes tens of milliseconds on a character whose compile takes
+seconds. This holds for a mesh of more than about two thousand points whose
+mover keeps at least one shape. A shape driven by a pose may be copied, removed
+or turned on and off this way; making the pose itself, or a combination,
+compiles the rig, and so does an edit that reaches beyond the mover's shapes.
+To check that the program is the one a compile would make, set
+`RIGEXEC_VERIFY_COMPILE_SPLICE=1`: after every such edit the rig is compiled as
+well, and a difference is fatal.
+
+A compile reads again only the prims the change reached, and
 keeps the provider program unless one of the prims it was built from gained,
 lost or rewired something. The rest of the program is built anew. To check that
 what was kept equals what would have been made, set

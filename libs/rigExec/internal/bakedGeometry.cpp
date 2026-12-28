@@ -160,6 +160,179 @@ BindPointReads(RigExecBakedProgramImpl *program)
 
 } // namespace
 
+RigExecBakedGeomBlendChannel
+RigExecBakedBakeBlendChannel(const RigExecBakedProgramImpl &B,
+                             const RigExecRevisionBinding &bound,
+                             const SdfPath &input)
+{
+    // Only the HANDLES are captured: every channel weight, every activation
+    // and every target shape is re-read per frame through the generation's
+    // resolved inputs, which is what lets an animator drag a channel weight
+    // and see it -- so the input and sample prims are routed beside the
+    // mover's, where an override on one of their properties places with
+    // nothing else to do.
+    RigExecBakedGeomBlendChannel channel;
+    RigExecBakedChannelPaths &paths = channel.paths;
+    paths.prims.push_back(input);
+    paths.routed.push_back(input);
+    const SdfPath weightPath =
+        input.AppendProperty(RigExecBakedGeometryTokens->inputsWeight);
+    paths.named.push_back(weightPath);
+    channel.weight = B.stage->GetAttributeAtPath(weightPath);
+    channel.weightPath = weightPath;
+    // A weight connected to a pose interpolator's output reads the
+    // interpolator's slot. The walk is RigExecResolvedInputs::
+    // GetAttribute's: single authored connections, followed until one
+    // lands on a property the program publishes.
+    {
+        std::set<SdfPath> visiting;
+        UsdAttribute a = channel.weight;
+        while (a && visiting.insert(a.GetPath()).second) {
+            const auto found = B.poseWeightIndex.find(a.GetPath());
+            if (found != B.poseWeightIndex.end()) {
+                channel.poseWeight = found->second;
+                break;
+            }
+            SdfPathVector connections;
+            if (a.HasAuthoredConnections()) {
+                a.GetConnections(&connections);
+            }
+            if (connections.size() != 1) {
+                break;
+            }
+            a = B.stage->GetAttributeAtPath(connections[0]);
+        }
+    }
+    const auto samples = bound.blendSamples.find(input);
+    if (samples == bound.blendSamples.end())
+        return channel;
+    for (const RigExecBlendSampleBinding &binding : samples->second) {
+        RigExecBakedGeomBlendChannel::Sample sample;
+        paths.prims.push_back(binding.sample);
+        paths.routed.push_back(binding.sample);
+        const SdfPath activationPath = binding.sample.AppendProperty(
+            RigExecBakedGeometryTokens->rigExecActivation);
+        paths.named.push_back(activationPath);
+        sample.activation = B.stage->GetAttributeAtPath(activationPath);
+        sample.activationPath = activationPath;
+        sample.samplePath = binding.sample;
+        sample.pointsPath = binding.points;
+        sample.phase = binding.phase;
+        sample.blendShape = binding.blendShape;
+        if (!sample.blendShape.IsEmpty()) {
+            const SdfPath path = sample.blendShape.GetPrimPath();
+            const UsdPrim shape = B.stage->GetPrimAtPath(path);
+            sample.shapeValid =
+                shape && shape.IsA(RigExecBakedGeometryTokens->blendShapeType);
+            sample.layoutRefused =
+                sample.shapeValid &&
+                (shape.GetAttribute(RigExecBakedGeometryTokens->offsets)
+                     .HasAuthoredConnections() ||
+                 shape.GetAttribute(RigExecBakedGeometryTokens->pointIndices)
+                     .HasAuthoredConnections());
+            // A sparse sample's shape is read from its leaves; what is named
+            // here is the shape prim, so a resync under it rebuilds. Its
+            // offsets and point indices are topology, so an edit to either
+            // rebuilds too.
+            paths.prims.push_back(path);
+            if (path.IsPrimPath())
+                for (const TfToken &name :
+                     {RigExecBakedGeometryTokens->offsets,
+                      RigExecBakedGeometryTokens->pointIndices}) {
+                    paths.rebuild.push_back(path.AppendProperty(name));
+                    paths.named.push_back(path.AppendProperty(name));
+                }
+        } else if (!binding.points.IsEmpty()) {
+            paths.named.push_back(binding.points);
+            paths.prims.push_back(binding.points.GetPrimPath());
+            sample.points = B.stage->GetAttributeAtPath(binding.points);
+        }
+        channel.samples.push_back(std::move(sample));
+    }
+    return channel;
+}
+
+void
+RigExecBakedDeclareBlendLeaves(
+    RigExecBakedGeomBlendChannel *channel,
+    const std::function<int(RigExecRevisionLeafKey)> &add)
+{
+    using Type = RigExecRevisionLeafType;
+    using Flavour = RigExecRevisionLeafFlavour;
+    const RigExecRevisionLeafTime at = RigExecRevisionLeafTime::AtTime;
+    channel->weightHeldLeaf = add({channel->weightPath, Type::Bool, at,
+                                   Flavour::Present, VtValue(false)});
+    channel->weightLeaf =
+        add({channel->weightPath, Type::Float, at, Flavour::ResolvedOnly,
+             VtValue(RigExecBlendChannel().weight)});
+    for (auto &sample : channel->samples) {
+        sample.activationLeaf =
+            add({sample.activationPath, Type::Float, at, Flavour::ResolvedOnly,
+                 VtValue(RigExecBlendSampleData().activation)});
+        if (sample.blendShape.IsEmpty()) {
+            sample.pointsLeaf =
+                add({sample.pointsPath, Type::Vec3fArray, at,
+                     Flavour::ResolvedOnly, VtValue(VtVec3fArray())});
+        } else {
+            // Sparse layouts are sampled at Default in the prologue; their
+            // exact source arrays must also reach readiness.
+            const SdfPath shape = sample.blendShape.GetPrimPath();
+            sample.offsetsLeaf =
+                add({shape.AppendProperty(RigExecBakedGeometryTokens->offsets),
+                     Type::Vec3fArray, RigExecRevisionLeafTime::AtDefault,
+                     Flavour::Raw, VtValue(VtVec3fArray())});
+            sample.indicesLeaf = add(
+                {shape.AppendProperty(RigExecBakedGeometryTokens->pointIndices),
+                 Type::IntArray, RigExecRevisionLeafTime::AtDefault,
+                 Flavour::Raw, VtValue(VtIntArray())});
+        }
+    }
+}
+
+void
+RigExecBakedFileChannelPaths(RigExecBakedProgramImpl *program,
+                             const RigExecBakedChannelPaths &paths)
+{
+    const auto file = [](std::set<SdfPath> *index,
+                         std::map<SdfPath, int> *owned,
+                         const std::vector<SdfPath> &added) {
+        for (const SdfPath &path : added) {
+            const auto held = owned->find(path);
+            if (held != owned->end())
+                ++held->second;
+            else if (index->insert(path).second)
+                owned->emplace(path, 1);
+        }
+    };
+    RigExecBakedOwnedPaths &owned = program->channelPaths;
+    file(&program->rebuild, &owned.rebuild, paths.rebuild);
+    file(&program->named, &owned.named, paths.named);
+    file(&program->prims, &owned.prims, paths.prims);
+    file(&program->resolvedRoutedPrims, &owned.routed, paths.routed);
+}
+
+void
+RigExecBakedUnfileChannelPaths(RigExecBakedProgramImpl *program,
+                               const RigExecBakedChannelPaths &paths)
+{
+    const auto drop = [](std::set<SdfPath> *index,
+                         std::map<SdfPath, int> *owned,
+                         const std::vector<SdfPath> &dropped) {
+        for (const SdfPath &path : dropped) {
+            const auto held = owned->find(path);
+            if (held == owned->end() || --held->second > 0)
+                continue;
+            owned->erase(held);
+            index->erase(path);
+        }
+    };
+    RigExecBakedOwnedPaths &owned = program->channelPaths;
+    drop(&program->rebuild, &owned.rebuild, paths.rebuild);
+    drop(&program->named, &owned.named, paths.named);
+    drop(&program->prims, &owned.prims, paths.prims);
+    drop(&program->resolvedRoutedPrims, &owned.routed, paths.routed);
+}
+
 void
 RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
                           const std::vector<RigExecBakedChainSpec> &chains)
@@ -277,97 +450,9 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
             name(input);
         }
         // The blend channels, in the order the accumulation is defined over.
-        // Only the HANDLES are captured: every channel weight, every
-        // activation and every target shape is re-read per frame through the
-        // generation's resolved inputs, which is what lets an animator drag a
-        // channel weight and see it -- so the input and sample prims go into
-        // `resolvedRoutedPrims` beside the mover's, where an override on one
-        // of their properties places with nothing else to do.
-        for (const SdfPath &input : r.binding.blendInputs) {
-            RigExecBakedProgramImpl::GeomBlendChannel channel;
-            B.prims.insert(input);
-            B.resolvedRoutedPrims.insert(input);
-            const SdfPath weightPath =
-                input.AppendProperty(RigExecBakedGeometryTokens->inputsWeight);
-            B.named.insert(weightPath);
-            channel.weight = B.stage->GetAttributeAtPath(weightPath);
-            channel.weightPath = weightPath;
-            // A weight connected to a pose interpolator's output reads the
-            // interpolator's slot. The walk is RigExecResolvedInputs::
-            // GetAttribute's: single authored connections, followed until one
-            // lands on a property the program publishes.
-            {
-                std::set<SdfPath> visiting;
-                UsdAttribute a = channel.weight;
-                while (a && visiting.insert(a.GetPath()).second) {
-                    const auto found = B.poseWeightIndex.find(a.GetPath());
-                    if (found != B.poseWeightIndex.end()) {
-                        channel.poseWeight = found->second;
-                        break;
-                    }
-                    SdfPathVector connections;
-                    if (a.HasAuthoredConnections()) {
-                        a.GetConnections(&connections);
-                    }
-                    if (connections.size() != 1) {
-                        break;
-                    }
-                    a = B.stage->GetAttributeAtPath(connections[0]);
-                }
-            }
-            const auto samples = r.binding.blendSamples.find(input);
-            if (samples != r.binding.blendSamples.end()) {
-                for (const RigExecBlendSampleBinding &binding :
-                     samples->second) {
-                    RigExecBakedProgramImpl::GeomBlendChannel::Sample sample;
-                    B.prims.insert(binding.sample);
-                    B.resolvedRoutedPrims.insert(binding.sample);
-                    const SdfPath activationPath =
-                        binding.sample.AppendProperty(
-                            RigExecBakedGeometryTokens->rigExecActivation);
-                    B.named.insert(activationPath);
-                    sample.activation =
-                        B.stage->GetAttributeAtPath(activationPath);
-                    sample.activationPath = activationPath;
-                    sample.samplePath = binding.sample;
-                    sample.pointsPath = binding.points;
-                    sample.phase = binding.phase;
-                    sample.blendShape = binding.blendShape;
-                    if (!sample.blendShape.IsEmpty()) {
-                        const UsdPrim shape = B.stage->GetPrimAtPath(
-                            sample.blendShape.GetPrimPath());
-                        sample.shapeValid =
-                            shape &&
-                            shape.IsA(
-                                RigExecBakedGeometryTokens->blendShapeType);
-                        sample.layoutRefused =
-                            sample.shapeValid &&
-                            (shape
-                                 .GetAttribute(
-                                     RigExecBakedGeometryTokens->offsets)
-                                 .HasAuthoredConnections() ||
-                             shape
-                                 .GetAttribute(
-                                     RigExecBakedGeometryTokens->pointIndices)
-                                 .HasAuthoredConnections());
-                    }
-                    if (binding.blendShape.IsEmpty()) {
-                        name(binding.points);
-                        sample.points =
-                            B.stage->GetAttributeAtPath(binding.points);
-                    } else {
-                        // A sparse sample's shape is read from its leaves;
-                        // what is named here is the shape prim, so a resync
-                        // under it rebuilds. Its offsets and point indices
-                        // are topology, so an edit to either rebuilds too
-                        // (the compiled rig reads below).
-                        B.prims.insert(binding.blendShape.GetPrimPath());
-                    }
-                    channel.samples.push_back(std::move(sample));
-                }
-            }
-            out.blendChannels.push_back(std::move(channel));
-        }
+        for (const SdfPath &input : r.binding.blendInputs)
+            out.blendChannels.push_back(
+                RigExecBakedBakeBlendChannel(B, r.binding, input));
         if (!r.binding.transform.IsEmpty()) {
             out.transformSlot = slotOf(r.binding.transform);
             if (out.transformSlot < 0) {
@@ -441,48 +526,15 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
         // inputs and not the phase overlay.
         RigExecRevisionLeafDecl &decl = out.leaves.decl;
         RigExecDeclareRevisionLeaves(out.op, out.moverPath, out.binding, &decl);
-        if (decl.assembles) {
-            using Type = RigExecRevisionLeafType;
-            using Flavour = RigExecRevisionLeafFlavour;
-            const RigExecRevisionLeafTime at = RigExecRevisionLeafTime::AtTime;
+        if (decl.assembles)
             for (RigExecBakedProgramImpl::GeomBlendChannel &channel :
-                 out.blendChannels) {
-                channel.weightHeldLeaf =
-                    decl.Add({channel.weightPath, Type::Bool, at,
-                              Flavour::Present, VtValue(false)});
-                channel.weightLeaf = decl.Add(
-                    {channel.weightPath, Type::Float, at, Flavour::ResolvedOnly,
-                     VtValue(RigExecBlendChannel().weight)});
-                for (auto &sample : channel.samples) {
-                    sample.activationLeaf = decl.Add(
-                        {sample.activationPath, Type::Float, at,
-                         Flavour::ResolvedOnly,
-                         VtValue(RigExecBlendSampleData().activation)});
-                    if (sample.blendShape.IsEmpty()) {
-                        sample.pointsLeaf = decl.Add(
-                            {sample.pointsPath, Type::Vec3fArray, at,
-                             Flavour::ResolvedOnly, VtValue(VtVec3fArray())});
-                    } else {
-                        // Sparse layouts are sampled at Default in the prologue;
-                        // their exact source arrays must also reach readiness.
-                        const SdfPath shape = sample.blendShape.GetPrimPath();
-                        sample.offsetsLeaf =
-                            decl.Add({shape.AppendProperty(
-                                          RigExecBakedGeometryTokens->offsets),
-                                      Type::Vec3fArray,
-                                      RigExecRevisionLeafTime::AtDefault,
-                                      Flavour::Raw, VtValue(VtVec3fArray())});
-                        sample.indicesLeaf = decl.Add(
-                            {shape.AppendProperty(
-                                 RigExecBakedGeometryTokens->pointIndices),
-                             Type::IntArray, RigExecRevisionLeafTime::AtDefault,
-                             Flavour::Raw, VtValue(VtIntArray())});
-                    }
-                }
-            }
-        }
+                 out.blendChannels)
+                RigExecBakedDeclareBlendLeaves(
+                    &channel, [&decl](RigExecRevisionLeafKey key) {
+                        return decl.Add(std::move(key));
+                    });
         // Topology is compiled rig state: the reads the role table marks
-        // (RigExecRevisionLeafRoleIsTopology) and a sparse sample's offsets
+        // (RigExecRevisionLeafRoleIsTopology), beside a sparse sample's offsets
         // and point indices. An authored edit to one -- a value, a time
         // sample, a connection -- rebuilds the program into a new compiled rig
         // instead of reaching the next generation through a re-read, so
@@ -502,12 +554,6 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
             if (RigExecRevisionLeafRoleIsTopology(
                     RigExecRevisionLeafRole(role))) {
                 compiledRig(decl.roles[role]);
-            }
-        }
-        for (const auto &channel : out.blendChannels) {
-            for (const auto &sample : channel.samples) {
-                compiledRig(sample.offsetsLeaf);
-                compiledRig(sample.indicesLeaf);
             }
         }
         out.kernelRecord.op = out.op;

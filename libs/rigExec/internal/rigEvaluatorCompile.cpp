@@ -375,6 +375,7 @@ RigExecRigEvaluator::_CompileRetireProgram(_CompileAttempt &attempt)
     // The candidates noted against it go with it: this compile reads the
     // stage they describe.
     _rigState.digestGate = _DigestGate();
+    _pendingSplice = _PendingSplice();
     _rigState.certainCandidates.clear();
     _rigState.certainCandidatesOverflowed = false;
 }
@@ -861,7 +862,8 @@ RigExecRigEvaluator::_SettleCompiledRig(std::vector<std::string> *diagnostics)
     bool digestMoved = false;
     bool certain = false;
     bool replayed = false;
-    if (_rigState.StructureDirty()) {
+    if (_rigState.StructureDirty() && !_SpliceCompiledRig()) {
+        _ReleaseSplice();
         replayed = _FailedCompileMemoMatches();
         digestMoved = replayed;
         if (!digestMoved) {

@@ -182,6 +182,8 @@ private:
     /// Non-null exactly when _clusterCount is not 0; its size is then
     /// _clusterCount.
     std::shared_ptr<const std::vector<RigExecBakedClusterSet>> _cones;
+    /// The program's count of splices when the index was built.
+    uint64_t _spliceSerial = 0;
     RigExecBakedClusterSet _varying;
     RigExecBakedClusterSet _override;
     RigExecBakedClusterSet _empty;
