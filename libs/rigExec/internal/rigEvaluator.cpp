@@ -308,7 +308,7 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
     ++_bakedGenerations;
     _programState.Transition(_ProgramState::Edge::Published);
     if (_spliceUnverified)
-        _VerifySplice(time);
+        _VerifySplice(time, pose);
     return pose;
 }
 

@@ -417,7 +417,7 @@ RigExecRigEvaluator::_ReadsPropertyChain(const SdfPath &input) const
 }
 
 void
-RigExecRigEvaluator::_VerifySplice(UsdTimeCode time)
+RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
 {
     _spliceUnverified = false;
     RigExecRigEvaluator fresh(_stage, _rigPath);
@@ -425,7 +425,7 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time)
     if (!fresh.Compile(nullptr) || !fresh._bakedProgram)
         differs = "a compile of the stage fails\n";
     // Run as this one was: a run settles which leaves vary.
-    fresh.Evaluate(time);
+    RigExecRigPose reference = fresh.Evaluate(time);
     if (fresh._structureDigest != _structureDigest)
         differs += "the digest differs\n";
     const auto same = [](const auto &a, const auto &b) {
@@ -442,9 +442,17 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time)
         differs += "the graph's bindings differ\n";
     // A program built under a drag pins what the drag leaves alone.
     if (fresh._bakedProgram && _interactiveOverrides.empty() &&
-        _upstreamAdmitted.empty())
+        _upstreamAdmitted.empty()) {
         differs += RigExecBakedProgramDifference(*_bakedProgram->_impl,
                                                  *fresh._bakedProgram->_impl);
+        // What a generation reports of its own work differs.
+        RigExecRigPose ours = pose, compared;
+        ours.diagnostics.clear();
+        reference.diagnostics.clear();
+        RigExecComparePoses(reference, ours, &compared);
+        for (const std::string &line : compared.diagnostics)
+            differs += line + '\n';
+    }
     if (differs.empty())
         return;
     const std::string message = "RIGEXEC_VERIFY_COMPILE_SPLICE: the spliced "

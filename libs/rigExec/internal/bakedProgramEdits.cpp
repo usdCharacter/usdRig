@@ -184,6 +184,34 @@ _LiveInputResync(const RigExecBakedProgramImpl &B,
     return B.liveInputPaths.count(path) && _ValueSpecResync(B, notice, path);
 }
 
+// Whether only geometry movers' leaves read \p path, each from the attribute
+// itself, and its value holds over time now and before: a leaf keeps no query,
+// but whether it varies is settled when it is bound.
+bool
+_ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end() || !B.stage || B.named.count(path) ||
+        B.rebuild.count(path) || B.sourceBackedPaths.count(path) ||
+        B.overridableInputs.count(path))
+        return false;
+    const size_t first = B.leafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.pathLeafRefs.size())
+            return false;
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
+        const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
+        if (ref.owner != RigExecBakedPathLeafOwner::Revision || !leaves ||
+            leaves->varying[ref.key] || leaves->compiledRig[ref.key] ||
+            !leaves->attributes[ref.key] ||
+            leaves->decl.keys[ref.key].flavour ==
+                RigExecRevisionLeafFlavour::Present)
+            return false;
+    }
+    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+    return attribute && !attribute.ValueMightBeTimeVarying();
+}
+
 // A value spec appearing on the walk of an input the router can place: one
 // read the long way, or a per-frame input whose pinned query ApplyValueEdits
 // re-selects (_RequeryResynced) -- a query keeps the spec it resolved, and a
@@ -192,7 +220,8 @@ bool
 _RoutableResync(const RigExecBakedProgramImpl &B,
                 const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
 {
-    return (B.liveInputPaths.count(path) || B.overridableInputs.count(path)) &&
+    return (B.liveInputPaths.count(path) || B.overridableInputs.count(path) ||
+            _ReadByMoverLeaves(B, path)) &&
            _ValueSpecResync(B, notice, path);
 }
 
@@ -229,7 +258,8 @@ RigExecNoticeIsDisplayOnly(const UsdNotice::ObjectsChanged &notice)
 bool
 RigExecBakedProgram::ReadsLive(const SdfPath &property) const
 {
-    return _impl->liveInputPaths.count(property) > 0;
+    return _impl->liveInputPaths.count(property) > 0 ||
+           _ReadByMoverLeaves(*_impl, property);
 }
 
 namespace {
