@@ -40,6 +40,8 @@ const TfToken _tMlMover(SchemaTypeName::RigExecMlMover);
 const TfToken _tInput(SchemaTypeName::RigExecBlendInput);
 const TfToken _tSample(SchemaTypeName::RigExecBlendSample);
 const TfToken _tFloatMath(SchemaTypeName::RigExecFloatMathMover);
+const TfToken _tPose(SchemaTypeName::RigExecPose);
+const TfToken _tInterpolator(SchemaTypeName::RigExecPoseInterpolator);
 const TfToken _tShapeType(BlendShapeText::typeName);
 const TfToken _tMoverApi(SchemaType::RigExecMoverAPI);
 const TfToken _tNodeGraphApi("NodeGraphNodeAPI");
@@ -218,6 +220,14 @@ _FindMover(_Owner *owner)
             _Has(_Targets(prim, _tBlendInputs), owner->shape.GetPath())) {
             owner->mover = prim;
             break;
+        }
+    }
+    if (!owner->mover) {
+        // One that is turned off is its child still.
+        const UsdPrim parent = owner->shape.GetParent();
+        if (parent.GetTypeName() == _tMover ||
+            parent.GetTypeName() == _tMlMover) {
+            owner->mover = parent;
         }
     }
     if (!owner->mover) {
@@ -572,12 +582,14 @@ _RemapCompanions(const UsdPrim &shape, const VtIntArray &indices,
     }
 }
 
-void
-_WriteSparse(const UsdPrim &shape, const RigExecShapeDeltas &deltas,
-             size_t pointCount)
-{
-    const VtVec3fArray offsets(deltas.offsets.begin(), deltas.offsets.end());
-    const VtIntArray indices(deltas.indices.begin(), deltas.indices.end());
+/// The arrays of a UsdSkelBlendShape.
+struct _Sparse {
+    explicit _Sparse(const RigExecShapeDeltas &deltas)
+        : offsets(deltas.offsets.begin(), deltas.offsets.end()),
+          indices(deltas.indices.begin(), deltas.indices.end())
+    {
+    }
+    void Set(const UsdPrim &shape, size_t pointCount) const
     {
         SdfChangeBlock block;
         _RemapCompanions(shape, indices, pointCount);
@@ -587,33 +599,78 @@ _WriteSparse(const UsdPrim &shape, const RigExecShapeDeltas &deltas,
                                      shape.GetPath().GetString());
         }
     }
-    _RequireValue(shape, _tOffsets, offsets);
-    _RequireValue(shape, _tPointIndices, indices);
+    void Require(const UsdPrim &shape) const
+    {
+        _RequireValue(shape, _tOffsets, offsets);
+        _RequireValue(shape, _tPointIndices, indices);
+    }
+    VtVec3fArray offsets;
+    VtIntArray indices;
+};
+
+void
+_WriteSparse(const UsdPrim &shape, const RigExecShapeDeltas &deltas,
+             size_t pointCount)
+{
+    const _Sparse arrays(deltas);
+    arrays.Set(shape, pointCount);
+    arrays.Require(shape);
 }
 
 using _EditFn = std::function<RigExecShapeDeltas(const RigExecShapeDeltas &)>;
 
-/// Reads the sample's offsets, edits them and writes them back.
-size_t
-_Edit(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
+/// An edit of one sample's offsets, worked out and not yet authored.
+struct _Change {
+    /// The UsdSkelBlendShape, or the target points property.
+    SdfPath store;
+    /// The sample's offsets after it.
+    RigExecShapeDeltas next;
+    size_t pointCount = 0;
+    /// The target points after it, of a dense sample.
+    VtVec3fArray points;
+
+    void Set(const UsdStagePtr &stage) const
+    {
+        if (store.IsPrimPath()) {
+            _Sparse(next).Set(stage->GetPrimAtPath(store), pointCount);
+        } else if (!stage->GetAttributeAtPath(store).Set(points)) {
+            throw std::runtime_error("could not author " + store.GetString());
+        }
+    }
+    /// Throws where the stage does not hold what Set gave it.
+    void Require(const UsdStagePtr &stage) const
+    {
+        const UsdPrim prim = stage->GetPrimAtPath(store.GetPrimPath());
+        if (store.IsPrimPath()) {
+            _Sparse(next).Require(prim);
+        } else {
+            _RequireValue(prim, store.GetNameToken(), points);
+        }
+    }
+};
+
+/// Reads the sample's offsets and edits them.
+_Change
+_Plan(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
 {
     const _Source source = _SourceOf(owner.sample);
+    _Change change;
+    change.pointCount = owner.pointCount;
     if (source.shape) {
-        RigExecShapeDeltas next =
-            edit(_ReadSparse(source.shape, owner.pointCount));
-        _DropZeros(&next, tolerance);
-        RigExecStageEdit undo(owner.stage, {source.shape.GetPath()});
-        _WriteSparse(source.shape, next, owner.pointCount);
-        undo.Keep();
-        return next.indices.size();
+        change.store = source.shape.GetPath();
+        change.next = edit(_ReadSparse(source.shape, owner.pointCount));
+        _DropZeros(&change.next, tolerance);
+        return change;
     }
+    change.store = source.points.GetPath();
     VtVec3fArray mesh;
-    VtVec3fArray points = _DensePoints(owner, source.points, &mesh);
-    const RigExecShapeDeltas old = _ReadDense(points, mesh);
-    RigExecShapeDeltas next = edit(old);
+    change.points = _DensePoints(owner, source.points, &mesh);
+    const RigExecShapeDeltas old = _ReadDense(change.points, mesh);
+    RigExecShapeDeltas &next = change.next;
+    next = edit(old);
     _DropZeros(&next, tolerance);
     // Only the points whose offset changed: the others keep their bits.
-    GfVec3f *out = points.data();
+    GfVec3f *out = change.points.data();
     size_t b = 0, a = 0;
     while (b < old.indices.size() || a < next.indices.size()) {
         const bool before =
@@ -633,15 +690,149 @@ _Edit(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
         ++a;
         b += both;
     }
-    const UsdPrim prim = source.points.GetPrim();
-    RigExecStageEdit undo(owner.stage, {prim.GetPath()});
-    if (!source.points.Set(points)) {
-        throw std::runtime_error("could not author " +
-                                 source.points.GetPath().GetString());
-    }
-    _RequireValue(prim, source.points.GetName(), points);
+    return change;
+}
+
+void
+_Author(const UsdStageRefPtr &stage, const _Change &change)
+{
+    RigExecStageEdit undo(stage, {change.store.GetPrimPath()});
+    change.Set(stage);
+    change.Require(stage);
     undo.Keep();
-    return next.indices.size();
+}
+
+/// Reads the sample's offsets, edits them and writes them back.
+size_t
+_Edit(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
+{
+    const _Change change = _Plan(owner, edit, tolerance);
+    _Author(owner.stage, change);
+    return change.next.indices.size();
+}
+
+/// Whether the edit target already holds the opinion that stands on
+/// \p property: then a value it is given stands too.
+bool
+_Stands(const UsdStagePtr &stage, const SdfPath &property)
+{
+    const UsdAttribute attribute = stage->GetAttributeAtPath(property);
+    const SdfPropertySpecHandleVector stack =
+        attribute ? attribute.GetPropertyStack()
+                  : SdfPropertySpecHandleVector();
+    return !stack.empty() &&
+           stack[0]->GetLayer() == stage->GetEditTarget().GetLayer() &&
+           stack[0]->GetPath() ==
+               stage->GetEditTarget().MapToSpecPath(property);
+}
+
+/// \p plan for each sample, authored as one change of the stage.
+std::vector<RigExecShapeEdit>
+_EditAll(const UsdStagePtr &stagePtr, const SdfPathVector &samples,
+         const std::function<_Change(size_t, const _Owner &,
+                                     RigExecShapeEdit *)> &plan)
+{
+    const UsdStageRefPtr stage = _Stage(stagePtr);
+    std::vector<RigExecShapeEdit> out(samples.size());
+    /// Parallel: the change of each, or the one that makes its.
+    std::vector<_Change> changes(samples.size());
+    std::vector<size_t> maker(samples.size());
+    std::map<SdfPath, size_t> makers;
+    SdfPathVector prims;
+    bool stands = true;
+    for (size_t k = 0; k < samples.size(); ++k) {
+        out[k].path = samples[k];
+        maker[k] = k;
+        try {
+            changes[k] = plan(k, _OwnerOfSample(stage, samples[k]), &out[k]);
+        } catch (const std::invalid_argument &e) {
+            out[k].reason = e.what();
+            continue;
+        }
+        const _Change &change = changes[k];
+        const auto [at, first] = makers.emplace(change.store, k);
+        if (!first) {
+            const RigExecShapeDeltas &made = changes[at->second].next;
+            maker[k] = at->second;
+            if (made.indices != change.next.indices ||
+                made.offsets != change.next.offsets) {
+                out[k].reason = samples[k].GetString() +
+                                ": shares its offsets with " +
+                                samples[at->second].GetString() +
+                                ", which are edited another way";
+            } else {
+                out[k].shared = samples[at->second];
+            }
+            continue;
+        }
+        prims.push_back(change.store.GetPrimPath());
+        if (change.store.IsPrimPath()) {
+            stands =
+                stands &&
+                _Stands(stage, change.store.AppendProperty(_tOffsets)) &&
+                _Stands(stage, change.store.AppendProperty(_tPointIndices));
+        } else {
+            stands = stands && _Stands(stage, change.store);
+        }
+    }
+    if (stands) {
+        // Nothing can hide what is authored, so no trial is needed.
+        RigExecStageEdit undo(stage, prims);
+        {
+            SdfChangeBlock block;
+            for (const auto &entry : makers) {
+                changes[entry.second].Set(stage);
+            }
+        }
+        for (const auto &entry : makers) {
+            changes[entry.second].Require(stage);
+        }
+        undo.Keep();
+    } else {
+        RigExecOneEdit once(stage);
+        const UsdStageRefPtr trial = _Stage(once.GetStage());
+        for (const auto &entry : makers) {
+            try {
+                _Author(trial, changes[entry.second]);
+            } catch (const std::invalid_argument &e) {
+                out[entry.second].reason = e.what();
+            }
+        }
+        once.Commit();
+    }
+    for (size_t k = 0; k < samples.size(); ++k) {
+        if (maker[k] != k && out[k].IsDone()) {
+            out[k].reason = out[maker[k]].reason;
+        }
+        if (out[k].IsDone()) {
+            out[k].points = changes[k].next.indices.size();
+        } else {
+            out[k].shared = SdfPath();
+            out[k].unmatched.clear();
+        }
+    }
+    return out;
+}
+
+/// Authors one edit after another on a private stage, as one change of
+/// \p stage. \p edit throws for one it refuses.
+std::vector<RigExecShapeEdit>
+_EachAsOne(const UsdStagePtr &stage, const SdfPathVector &paths,
+           const std::function<void(const UsdStagePtr &, size_t,
+                                    RigExecShapeEdit *)> &edit)
+{
+    RigExecOneEdit once(_Stage(stage));
+    std::vector<RigExecShapeEdit> out(paths.size());
+    for (size_t k = 0; k < paths.size(); ++k) {
+        out[k].path = paths[k];
+        try {
+            edit(once.GetStage(), k, &out[k]);
+        } catch (const std::exception &e) {
+            out[k].reason = e.what();
+        }
+    }
+    once.Commit();
+    return out;
 }
 
 float
@@ -736,28 +927,64 @@ struct _Referrer {
     bool inside = false;
 };
 
-std::vector<_Referrer>
-_ReferrersOf(const UsdStagePtr &stage, const SdfPath &path)
+/// The targets of a relationship, or the sources of an attribute.
+SdfPathVector
+_PointsAt(const UsdProperty &property)
 {
-    std::vector<_Referrer> referrers;
+    SdfPathVector targets;
+    if (const UsdRelationship rel = property.As<UsdRelationship>()) {
+        rel.GetTargets(&targets);
+    } else {
+        targets = _Connections(property.As<UsdAttribute>());
+    }
+    return targets;
+}
+
+/// Every property of the stage that points at a prim of \p paths or below it.
+SdfPathVector
+_Pointing(const UsdStagePtr &stage, const SdfPathVector &paths)
+{
+    SdfPathVector pointing;
     for (const UsdPrim &prim :
          UsdPrimRange::Stage(stage, UsdPrimAllPrimsPredicate)) {
         for (const UsdProperty &property : prim.GetAuthoredProperties()) {
-            SdfPathVector targets;
-            if (const UsdRelationship rel = property.As<UsdRelationship>()) {
-                rel.GetTargets(&targets);
-            } else {
-                targets = _Connections(property.As<UsdAttribute>());
-            }
+            const SdfPathVector targets = _PointsAt(property);
             const bool points = std::any_of(
-                targets.begin(), targets.end(),
-                [&](const SdfPath &t) { return t.HasPrefix(path); });
+                targets.begin(), targets.end(), [&](const SdfPath &t) {
+                    return std::any_of(
+                        paths.begin(), paths.end(),
+                        [&](const SdfPath &path) { return t.HasPrefix(path); });
+                });
             if (points) {
-                referrers.push_back({property, prim.GetPath().HasPrefix(path)});
+                pointing.push_back(property.GetPath());
             }
         }
     }
+    return pointing;
+}
+
+/// The ones of \p pointing that point at \p path now.
+std::vector<_Referrer>
+_ReferrersOf(const UsdStagePtr &stage, const SdfPath &path,
+             const SdfPathVector &pointing)
+{
+    std::vector<_Referrer> referrers;
+    for (const SdfPath &from : pointing) {
+        const UsdProperty property = stage->GetPropertyAtPath(from);
+        const SdfPathVector targets =
+            property ? _PointsAt(property) : SdfPathVector();
+        if (std::any_of(targets.begin(), targets.end(),
+                        [&](const SdfPath &t) { return t.HasPrefix(path); })) {
+            referrers.push_back({property, from.HasPrefix(path)});
+        }
+    }
     return referrers;
+}
+
+std::vector<_Referrer>
+_ReferrersOf(const UsdStagePtr &stage, const SdfPath &path)
+{
+    return _ReferrersOf(stage, path, _Pointing(stage, {path}));
 }
 
 /// Whether \p spec, of a relationship or an attribute, may name a prim called
@@ -848,14 +1075,16 @@ _CombinedShape(const UsdPrim &mover, const SdfPath &weight)
 }
 
 /// The movers that combine other shapes into \p shape's weight, and the ones
-/// beside them that keep a product from going below 0.
+/// beside them that keep a product from going below 0. \p among has every prim
+/// that may be one of the former, each once.
+template <class Prims>
 std::vector<UsdPrim>
-_CombinationOf(const UsdPrim &rig, const SdfPath &shape)
+_CombinationAmong(const Prims &among, const SdfPath &shape)
 {
     std::vector<UsdPrim> movers;
     std::set<UsdPrim> scopes;
     const SdfPath weight = shape.AppendProperty(_tWeight);
-    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+    for (const UsdPrim &prim : among) {
         if (!_CombinedShape(prim, weight).IsEmpty()) {
             movers.push_back(prim);
             scopes.insert(prim.GetParent());
@@ -876,12 +1105,18 @@ _CombinationOf(const UsdPrim &rig, const SdfPath &shape)
     return movers;
 }
 
-/// Removes the combination and its chain, which nothing else uses.
+std::vector<UsdPrim>
+_CombinationOf(const UsdPrim &rig, const SdfPath &shape)
+{
+    return _CombinationAmong(UsdPrimRange(rig), shape);
+}
+
+/// Removes \p movers, the combination of \p shape, and its chain, which
+/// nothing else uses.
 void
 _RemoveCombination(const UsdStageRefPtr &stage, const UsdPrim &rig,
-                   const SdfPath &shape)
+                   const SdfPath &shape, const std::vector<UsdPrim> &movers)
 {
-    const std::vector<UsdPrim> movers = _CombinationOf(rig, shape);
     if (movers.empty()) {
         return;
     }
@@ -941,6 +1176,176 @@ _DependsOn(const UsdStagePtr &stage, const UsdPrim &rig,
     return false;
 }
 
+_EditFn
+_Adding(RigExecShapeDeltas edit)
+{
+    return [edit = std::move(edit)](const RigExecShapeDeltas &old) {
+        return _Merge(old, edit,
+                      [](const GfVec3f &a, const GfVec3f &b) { return a + b; });
+    };
+}
+
+_EditFn
+_Replacing(RigExecShapeDeltas edit, bool wholeShape)
+{
+    return [edit = std::move(edit), wholeShape](const RigExecShapeDeltas &old) {
+        return wholeShape
+                   ? edit
+                   : _Merge(old, edit, [](const GfVec3f &, const GfVec3f &b) {
+                         return b;
+                     });
+    };
+}
+
+void
+_CheckAmounts(const std::vector<int> &points, const std::vector<float> &amounts)
+{
+    if (!amounts.empty() && amounts.size() != points.size()) {
+        throw std::invalid_argument(TfStringPrintf(
+            "%zu points but %zu amounts", points.size(), amounts.size()));
+    }
+    for (float amount : amounts) {
+        if (!(amount >= 0.0f && amount <= 1.0f)) {
+            throw std::invalid_argument("an erase amount is outside [0, 1]");
+        }
+    }
+}
+
+_EditFn
+_Erasing(const std::vector<int> &points, const std::vector<float> &amounts,
+         size_t pointCount)
+{
+    std::vector<float> keep(pointCount, 1.0f);
+    for (size_t k = 0; k < points.size(); ++k) {
+        if (points[k] < 0 || size_t(points[k]) >= pointCount) {
+            throw std::invalid_argument(
+                TfStringPrintf("point %d is not on the mesh, which has %zu",
+                               points[k], pointCount));
+        }
+        keep[size_t(points[k])] = 1.0f - (amounts.empty() ? 1.0f : amounts[k]);
+    }
+    return [keep = std::move(keep)](RigExecShapeDeltas next) {
+        for (size_t k = 0; k < next.indices.size(); ++k) {
+            next.offsets[k] *= keep[size_t(next.indices[k])];
+        }
+        return next;
+    };
+}
+
+_EditFn
+_Scaling(float factor, const std::vector<int> &points, size_t pointCount)
+{
+    return [factor, mask = _Mask(points, pointCount)](RigExecShapeDeltas next) {
+        for (size_t k = 0; k < next.indices.size(); ++k) {
+            if (mask[size_t(next.indices[k])]) {
+                next.offsets[k] *= factor;
+            }
+        }
+        return next;
+    };
+}
+
+/// Reflects \p from's offsets into \p owner's. See RigExecMirrorShapeDeltas.
+_Change
+_PlanMirror(const _Owner &from, const _Owner &owner,
+            const std::vector<int> &pointMap, int axis, RigExecShapeMirror mode,
+            const std::vector<int> &sources, std::vector<int> *unmatched)
+{
+    const size_t count = owner.pointCount;
+    if (from.pointCount != count) {
+        _Refuse(owner.sample.GetPath(),
+                TfStringPrintf("its mesh has %zu points, the other %zu", count,
+                               from.pointCount));
+    }
+    if (axis < 0 || axis > 2) {
+        throw std::invalid_argument("the mirror axis must be 0, 1 or 2");
+    }
+    if (pointMap.size() != count) {
+        throw std::invalid_argument(
+            TfStringPrintf("the point map has %zu points, the mesh %zu",
+                           pointMap.size(), count));
+    }
+    for (size_t i = 0; i < count; ++i) {
+        const int opposite = pointMap[i];
+        if (opposite != -1 && (opposite < 0 || size_t(opposite) >= count ||
+                               size_t(pointMap[size_t(opposite)]) != i)) {
+            throw std::invalid_argument(TfStringPrintf(
+                "the point map does not pair point %zu both ways", i));
+        }
+    }
+    std::vector<char> source(count, 0);
+    if (mode == RigExecShapeMirror::Mirror) {
+        if (sources.empty()) {
+            throw std::invalid_argument("mirroring needs the points of the "
+                                        "side to copy from");
+        }
+        source = _Mask(sources, count);
+        for (int point : sources) {
+            const int opposite = pointMap[size_t(point)];
+            if (opposite >= 0 && opposite != point &&
+                source[size_t(opposite)]) {
+                throw std::invalid_argument(TfStringPrintf(
+                    "points %d and %d mirror each other and are both sources",
+                    point, opposite));
+            }
+        }
+    }
+    const auto spread = [count](const RigExecShapeDeltas &deltas) {
+        std::vector<GfVec3f> dense(count, GfVec3f(0.0f));
+        for (size_t k = 0; k < deltas.indices.size(); ++k) {
+            dense[size_t(deltas.indices[k])] = deltas.offsets[k];
+        }
+        return dense;
+    };
+    const std::vector<GfVec3f> dense = spread(_Read(from));
+    if (unmatched) {
+        unmatched->clear();
+        for (size_t i = 0; i < count; ++i) {
+            if (pointMap[i] < 0 && !_IsZero(dense[i]) &&
+                (mode == RigExecShapeMirror::Flip || source[i])) {
+                unmatched->push_back(int(i));
+            }
+        }
+    }
+    return _Plan(owner, [&](const RigExecShapeDeltas &old) {
+        const std::vector<GfVec3f> kept = spread(old);
+        RigExecShapeDeltas next;
+        for (size_t i = 0; i < count; ++i) {
+            const int opposite = pointMap[i];
+            GfVec3f offset = kept[i];
+            if (mode == RigExecShapeMirror::Flip) {
+                if (opposite >= 0) {
+                    offset = dense[size_t(opposite)];
+                    offset[axis] = -offset[axis];
+                }
+            } else if (opposite == int(i)) {
+                if (source[i]) {
+                    offset = dense[i];
+                    offset[axis] =
+                        owner.sample == from.sample ? 0.0f : -offset[axis];
+                }
+            } else if (opposite >= 0 && source[size_t(opposite)]) {
+                offset = dense[size_t(opposite)];
+                offset[axis] = -offset[axis];
+            }
+            if (!_IsZero(offset)) {
+                next.indices.push_back(int(i));
+                next.offsets.push_back(offset);
+            }
+        }
+        return next;
+    });
+}
+
+void
+_RequireEach(const SdfPathVector &samples, size_t count)
+{
+    if (samples.size() != count) {
+        throw std::invalid_argument(TfStringPrintf(
+            "%zu samples but offsets for %zu", samples.size(), count));
+    }
+}
+
 } // namespace
 
 std::vector<RigExecShapeInfo>
@@ -951,8 +1356,18 @@ RigExecListShapes(const UsdStagePtr &stage, const SdfPath &mover)
         (prim.GetTypeName() != _tMover && prim.GetTypeName() != _tMlMover)) {
         _Refuse(mover, "is not a blend shape mover");
     }
+    SdfPathVector inputs = _Targets(prim, _tBlendInputs);
+    const size_t on = inputs.size();
+    SdfPathVector sorted = inputs;
+    std::sort(sorted.begin(), sorted.end());
+    for (const UsdPrim &child : prim.GetChildren()) {
+        if (child.GetTypeName() == _tInput &&
+            !std::binary_search(sorted.begin(), sorted.end(),
+                                child.GetPath())) {
+            inputs.push_back(child.GetPath());
+        }
+    }
     // One walk: what combines into each shape's weight.
-    const SdfPathVector inputs = _Targets(prim, _tBlendInputs);
     std::map<SdfPath, SdfPathVector> combined;
     for (const SdfPath &path : inputs) {
         combined[path];
@@ -975,13 +1390,15 @@ RigExecListShapes(const UsdStagePtr &stage, const SdfPath &mover)
         }
     }
     std::vector<RigExecShapeInfo> shapes;
-    for (const SdfPath &path : inputs) {
+    for (size_t k = 0; k < inputs.size(); ++k) {
+        const SdfPath &path = inputs[k];
         const UsdPrim shape = stage->GetPrimAtPath(path);
         if (!shape) {
             continue;
         }
         RigExecShapeInfo info;
         info.path = path;
+        info.on = k < on;
         const UsdAttribute weight = shape.GetAttribute(_tWeight);
         if (weight) {
             weight.Get(&info.weight);
@@ -989,6 +1406,11 @@ RigExecListShapes(const UsdStagePtr &stage, const SdfPath &mover)
         const SdfPathVector sources = _Connections(weight);
         if (!sources.empty()) {
             info.weightSource = sources[0];
+            const UsdPrim pose = stage->GetPrimAtPath(sources[0].GetPrimPath());
+            if (pose && pose.GetTypeName() == _tPose &&
+                pose.GetParent().GetTypeName() == _tInterpolator) {
+                info.interpolator = pose.GetParent().GetPath();
+            }
         }
         info.combinedShapes = combined[path];
         info.samples = _Samples(shape);
@@ -1203,13 +1625,27 @@ RigExecDuplicateShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
     return path;
 }
 
+namespace {
+
+/// \p pointing has the properties that may read the shape.
 void
-RigExecRemoveShape(const UsdStagePtr &stagePtr, const SdfPath &shape)
+_RemoveShape(const UsdStagePtr &stage, const SdfPath &shape,
+             const SdfPathVector &pointing)
 {
-    RigExecOneEdit once(stagePtr);
-    const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
-    const std::vector<UsdPrim> combination = _CombinationOf(owner.rig, shape);
-    for (const _Referrer &referrer : _ReferrersOf(owner.stage, shape)) {
+    const _Owner owner = _OwnerOfShape(stage, shape);
+    const std::vector<_Referrer> referrers =
+        _ReferrersOf(owner.stage, shape, pointing);
+    // Its movers move the weight, so they are among what points at the shape.
+    std::vector<UsdPrim> among;
+    for (const _Referrer &referrer : referrers) {
+        const UsdPrim prim = referrer.property.GetPrim();
+        if (prim.GetPath().HasPrefix(owner.rig.GetPath()) &&
+            (among.empty() || among.back() != prim)) {
+            among.push_back(prim);
+        }
+    }
+    const std::vector<UsdPrim> combination = _CombinationAmong(among, shape);
+    for (const _Referrer &referrer : referrers) {
         const SdfPath prim = referrer.property.GetPrimPath();
         const bool own = referrer.inside ||
                          (prim == owner.mover.GetPath() &&
@@ -1226,12 +1662,148 @@ RigExecRemoveShape(const UsdStagePtr &stagePtr, const SdfPath &shape)
     SdfPathVector inputs = _Targets(owner.mover, _tBlendInputs);
     inputs.erase(std::remove(inputs.begin(), inputs.end(), shape),
                  inputs.end());
-    RigExecStageEdit undo(owner.stage, {owner.rig.GetPath()});
-    _RemoveCombination(owner.stage, owner.rig, shape);
+    // Only what is touched is kept for undoing: the rig may be large.
+    RigExecStageEdit undo(
+        owner.stage, combination.empty() ? SdfPathVector{owner.mover.GetPath(),
+                                                         shape.GetParentPath()}
+                                         : SdfPathVector{owner.rig.GetPath()});
+    _RemoveCombination(owner.stage, owner.rig, shape, combination);
     _SetTargets(owner.stage, owner.mover, _tBlendInputs, inputs);
     _RemovePrim(owner.stage, owner.shape);
     undo.Keep();
+}
+
+/// \p pointing has the properties that may read the sample.
+void
+_RemoveInBetween(const UsdStagePtr &stage, const SdfPath &sample,
+                 const SdfPathVector &pointing)
+{
+    const _Owner owner = _OwnerOfSample(stage, sample);
+    SdfPathVector samples = _Targets(owner.shape, _tSamples);
+    samples.erase(std::remove(samples.begin(), samples.end(), sample),
+                  samples.end());
+    if (samples.empty()) {
+        _Refuse(sample, "is the shape's only sample; remove the shape");
+    }
+    for (const _Referrer &referrer :
+         _ReferrersOf(owner.stage, sample, pointing)) {
+        if (!referrer.inside &&
+            referrer.property.GetPath() !=
+                owner.shape.GetPath().AppendProperty(_tSamples)) {
+            _Refuse(sample,
+                    "is read by " + referrer.property.GetPath().GetString());
+        }
+    }
+    RigExecStageEdit undo(owner.stage,
+                          {owner.shape.GetPath(), sample.GetParentPath()});
+    _SetTargets(owner.stage, owner.shape, _tSamples, samples);
+    _RemovePrim(owner.stage, owner.sample);
+    undo.Keep();
+}
+} // namespace
+
+void
+RigExecRemoveShape(const UsdStagePtr &stage, const SdfPath &shape)
+{
+    RigExecOneEdit once(stage);
+    _RemoveShape(once.GetStage(), shape, _Pointing(once.GetStage(), {shape}));
     once.Commit();
+}
+
+std::vector<RigExecShapeEdit>
+RigExecRemoveShapes(const UsdStagePtr &stage, const SdfPathVector &paths)
+{
+    RigExecOneEdit once(_Stage(stage));
+    const UsdStagePtr &trial = once.GetStage();
+    std::vector<RigExecShapeEdit> out(paths.size());
+    std::vector<size_t> left;
+    for (size_t k = 0; k < paths.size(); ++k) {
+        out[k].path = paths[k];
+        left.push_back(k);
+    }
+    const SdfPathVector pointing = _Pointing(trial, paths);
+    // What one of them reads may go once it has: again until none does.
+    SdfPathVector gone;
+    for (size_t before = 0; before != left.size();) {
+        before = left.size();
+        std::vector<size_t> refused;
+        for (size_t k : left) {
+            const SdfPath &path = paths[k];
+            out[k].reason.clear();
+            if (std::any_of(gone.begin(), gone.end(), [&](const SdfPath &p) {
+                    return path.HasPrefix(p);
+                })) {
+                continue;
+            }
+            const UsdPrim prim = trial->GetPrimAtPath(path);
+            try {
+                if (prim && prim.GetTypeName() == _tSample) {
+                    _RemoveInBetween(trial, path, pointing);
+                } else {
+                    _RemoveShape(trial, path, pointing);
+                }
+                gone.push_back(path);
+            } catch (const std::exception &e) {
+                out[k].reason = e.what();
+                refused.push_back(k);
+            }
+        }
+        left = std::move(refused);
+    }
+    once.Commit();
+    return out;
+}
+
+std::vector<RigExecShapeEdit>
+RigExecDuplicateShapes(
+    const UsdStagePtr &stage,
+    const std::vector<std::pair<SdfPath, std::string>> &shapes)
+{
+    SdfPathVector paths;
+    for (const auto &shape : shapes) {
+        paths.push_back(shape.first);
+    }
+    return _EachAsOne(
+        stage, paths,
+        [&](const UsdStagePtr &trial, size_t k, RigExecShapeEdit *edit) {
+            edit->made =
+                RigExecDuplicateShape(trial, shapes[k].first, shapes[k].second);
+        });
+}
+
+std::vector<RigExecShapeEdit>
+RigExecSetShapesOn(const UsdStagePtr &stage, const SdfPathVector &shapes,
+                   bool on)
+{
+    return _EachAsOne(
+        stage, shapes,
+        [&](const UsdStagePtr &trial, size_t k, RigExecShapeEdit *) {
+            const _Owner owner = _OwnerOfShape(trial, shapes[k]);
+            SdfPathVector inputs = _Targets(owner.mover, _tBlendInputs);
+            const auto at = std::find(inputs.begin(), inputs.end(), shapes[k]);
+            if ((at != inputs.end()) == on) {
+                return;
+            }
+            if (on) {
+                // Ahead of the first one that follows it among the children.
+                SdfPathVector after;
+                bool found = false;
+                for (const UsdPrim &child : owner.mover.GetChildren()) {
+                    if (found) {
+                        after.push_back(child.GetPath());
+                    }
+                    found = found || child == owner.shape;
+                }
+                inputs.insert(std::find_first_of(inputs.begin(), inputs.end(),
+                                                 after.begin(), after.end()),
+                              shapes[k]);
+            } else {
+                inputs.erase(at);
+            }
+            RigExecStageEdit undo(trial, {owner.mover.GetPath()});
+            _SetTargets(owner.stage, owner.mover, _tBlendInputs, inputs);
+            undo.Keep();
+        });
 }
 
 SdfPath
@@ -1293,29 +1865,11 @@ RigExecAddInBetween(const UsdStagePtr &stagePtr, const SdfPath &shape,
 }
 
 void
-RigExecRemoveInBetween(const UsdStagePtr &stagePtr, const SdfPath &sample)
+RigExecRemoveInBetween(const UsdStagePtr &stage, const SdfPath &sample)
 {
-    RigExecOneEdit once(stagePtr);
-    const _Owner owner = _OwnerOfSample(once.GetStage(), sample);
-    SdfPathVector samples = _Targets(owner.shape, _tSamples);
-    samples.erase(std::remove(samples.begin(), samples.end(), sample),
-                  samples.end());
-    if (samples.empty()) {
-        _Refuse(sample, "is the shape's only sample; remove the shape");
-    }
-    for (const _Referrer &referrer : _ReferrersOf(owner.stage, sample)) {
-        if (!referrer.inside &&
-            referrer.property.GetPath() !=
-                owner.shape.GetPath().AppendProperty(_tSamples)) {
-            _Refuse(sample,
-                    "is read by " + referrer.property.GetPath().GetString());
-        }
-    }
-    RigExecStageEdit undo(owner.stage,
-                          {owner.shape.GetPath(), sample.GetParentPath()});
-    _SetTargets(owner.stage, owner.shape, _tSamples, samples);
-    _RemovePrim(owner.stage, owner.sample);
-    undo.Keep();
+    RigExecOneEdit once(stage);
+    _RemoveInBetween(once.GetStage(), sample,
+                     _Pointing(once.GetStage(), {sample}));
     once.Commit();
 }
 
@@ -1333,10 +1887,28 @@ RigExecAddShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
 {
     const _Owner owner = _OwnerOfSample(stage, sample);
     const RigExecShapeDeltas edit = _Sorted(deltas, owner.pointCount);
-    return _Edit(owner, [&](const RigExecShapeDeltas &old) {
-        return _Merge(old, edit,
-                      [](const GfVec3f &a, const GfVec3f &b) { return a + b; });
-    });
+    return _Edit(owner, _Adding(edit));
+}
+
+std::vector<RigExecShapeEdit>
+RigExecAddShapeDeltas(const UsdStagePtr &stage, const SdfPathVector &samples,
+                      const RigExecShapeDeltas &deltas)
+{
+    return _EditAll(
+        stage, samples, [&](size_t, const _Owner &owner, RigExecShapeEdit *) {
+            return _Plan(owner, _Adding(_Sorted(deltas, owner.pointCount)));
+        });
+}
+
+std::vector<RigExecShapeEdit>
+RigExecAddShapeDeltas(const UsdStagePtr &stage, const SdfPathVector &samples,
+                      const std::vector<RigExecShapeDeltas> &deltas)
+{
+    _RequireEach(samples, deltas.size());
+    return _EditAll(
+        stage, samples, [&](size_t k, const _Owner &owner, RigExecShapeEdit *) {
+            return _Plan(owner, _Adding(_Sorted(deltas[k], owner.pointCount)));
+        });
 }
 
 size_t
@@ -1345,13 +1917,21 @@ RigExecReplaceShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
 {
     const _Owner owner = _OwnerOfSample(stage, sample);
     const RigExecShapeDeltas edit = _Sorted(deltas, owner.pointCount);
-    return _Edit(owner, [&](const RigExecShapeDeltas &old) {
-        return wholeShape
-                   ? edit
-                   : _Merge(old, edit, [](const GfVec3f &, const GfVec3f &b) {
-                         return b;
-                     });
-    });
+    return _Edit(owner, _Replacing(edit, wholeShape));
+}
+
+std::vector<RigExecShapeEdit>
+RigExecReplaceShapeDeltas(const UsdStagePtr &stage,
+                          const SdfPathVector &samples,
+                          const std::vector<RigExecShapeDeltas> &deltas,
+                          bool wholeShape)
+{
+    _RequireEach(samples, deltas.size());
+    return _EditAll(
+        stage, samples, [&](size_t k, const _Owner &owner, RigExecShapeEdit *) {
+            return _Plan(owner, _Replacing(_Sorted(deltas[k], owner.pointCount),
+                                           wholeShape));
+        });
 }
 
 size_t
@@ -1360,29 +1940,20 @@ RigExecEraseShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
                         const std::vector<float> &amounts)
 {
     const _Owner owner = _OwnerOfSample(stage, sample);
-    if (!amounts.empty() && amounts.size() != points.size()) {
-        throw std::invalid_argument(TfStringPrintf(
-            "%zu points but %zu amounts", points.size(), amounts.size()));
-    }
-    std::vector<float> keep(owner.pointCount, 1.0f);
-    for (size_t k = 0; k < points.size(); ++k) {
-        if (points[k] < 0 || size_t(points[k]) >= owner.pointCount) {
-            throw std::invalid_argument(
-                TfStringPrintf("point %d is not on the mesh, which has %zu",
-                               points[k], owner.pointCount));
-        }
-        const float amount = amounts.empty() ? 1.0f : amounts[k];
-        if (!(amount >= 0.0f && amount <= 1.0f)) {
-            throw std::invalid_argument("an erase amount is outside [0, 1]");
-        }
-        keep[size_t(points[k])] = 1.0f - amount;
-    }
-    return _Edit(owner, [&](RigExecShapeDeltas next) {
-        for (size_t k = 0; k < next.indices.size(); ++k) {
-            next.offsets[k] *= keep[size_t(next.indices[k])];
-        }
-        return next;
-    });
+    _CheckAmounts(points, amounts);
+    return _Edit(owner, _Erasing(points, amounts, owner.pointCount));
+}
+
+std::vector<RigExecShapeEdit>
+RigExecEraseShapeDeltas(const UsdStagePtr &stage, const SdfPathVector &samples,
+                        const std::vector<int> &points,
+                        const std::vector<float> &amounts)
+{
+    _CheckAmounts(points, amounts);
+    return _EditAll(
+        stage, samples, [&](size_t, const _Owner &owner, RigExecShapeEdit *) {
+            return _Plan(owner, _Erasing(points, amounts, owner.pointCount));
+        });
 }
 
 size_t
@@ -1393,15 +1964,20 @@ RigExecScaleShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
     if (!std::isfinite(factor)) {
         throw std::invalid_argument("the scale is not finite");
     }
-    const std::vector<char> mask = _Mask(points, owner.pointCount);
-    return _Edit(owner, [&](RigExecShapeDeltas next) {
-        for (size_t k = 0; k < next.indices.size(); ++k) {
-            if (mask[size_t(next.indices[k])]) {
-                next.offsets[k] *= factor;
-            }
-        }
-        return next;
-    });
+    return _Edit(owner, _Scaling(factor, points, owner.pointCount));
+}
+
+std::vector<RigExecShapeEdit>
+RigExecScaleShapeDeltas(const UsdStagePtr &stage, const SdfPathVector &samples,
+                        float factor, const std::vector<int> &points)
+{
+    if (!std::isfinite(factor)) {
+        throw std::invalid_argument("the scale is not finite");
+    }
+    return _EditAll(
+        stage, samples, [&](size_t, const _Owner &owner, RigExecShapeEdit *) {
+            return _Plan(owner, _Scaling(factor, points, owner.pointCount));
+        });
 }
 
 size_t
@@ -1413,89 +1989,32 @@ RigExecMirrorShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
 {
     const _Owner from = _OwnerOfSample(stage, sample);
     const _Owner owner = to.IsEmpty() ? from : _OwnerOfSample(stage, to);
-    const size_t count = owner.pointCount;
-    if (from.pointCount != count) {
-        _Refuse(to, TfStringPrintf("its mesh has %zu points, the other %zu",
-                                   count, from.pointCount));
+    const _Change change =
+        _PlanMirror(from, owner, pointMap, axis, mode, sources, unmatched);
+    _Author(owner.stage, change);
+    return change.next.indices.size();
+}
+
+std::vector<RigExecShapeEdit>
+RigExecMirrorShapeDeltas(const UsdStagePtr &stage,
+                         const std::vector<RigExecShapeMirrorPair> &pairs,
+                         const std::vector<int> &pointMap, int axis,
+                         RigExecShapeMirror mode,
+                         const std::vector<int> &sources)
+{
+    SdfPathVector samples;
+    for (const RigExecShapeMirrorPair &pair : pairs) {
+        samples.push_back(pair.sample);
     }
-    if (axis < 0 || axis > 2) {
-        throw std::invalid_argument("the mirror axis must be 0, 1 or 2");
-    }
-    if (pointMap.size() != count) {
-        throw std::invalid_argument(
-            TfStringPrintf("the point map has %zu points, the mesh %zu",
-                           pointMap.size(), count));
-    }
-    for (size_t i = 0; i < count; ++i) {
-        const int opposite = pointMap[i];
-        if (opposite != -1 && (opposite < 0 || size_t(opposite) >= count ||
-                               size_t(pointMap[size_t(opposite)]) != i)) {
-            throw std::invalid_argument(TfStringPrintf(
-                "the point map does not pair point %zu both ways", i));
-        }
-    }
-    std::vector<char> source(count, 0);
-    if (mode == RigExecShapeMirror::Mirror) {
-        if (sources.empty()) {
-            throw std::invalid_argument("mirroring needs the points of the "
-                                        "side to copy from");
-        }
-        source = _Mask(sources, count);
-        for (int point : sources) {
-            const int opposite = pointMap[size_t(point)];
-            if (opposite >= 0 && opposite != point &&
-                source[size_t(opposite)]) {
-                throw std::invalid_argument(TfStringPrintf(
-                    "points %d and %d mirror each other and are both sources",
-                    point, opposite));
-            }
-        }
-    }
-    const auto spread = [count](const RigExecShapeDeltas &deltas) {
-        std::vector<GfVec3f> dense(count, GfVec3f(0.0f));
-        for (size_t k = 0; k < deltas.indices.size(); ++k) {
-            dense[size_t(deltas.indices[k])] = deltas.offsets[k];
-        }
-        return dense;
-    };
-    const std::vector<GfVec3f> dense = spread(_Read(from));
-    if (unmatched) {
-        unmatched->clear();
-        for (size_t i = 0; i < count; ++i) {
-            if (pointMap[i] < 0 && !_IsZero(dense[i]) &&
-                (mode == RigExecShapeMirror::Flip || source[i])) {
-                unmatched->push_back(int(i));
-            }
-        }
-    }
-    return _Edit(owner, [&](const RigExecShapeDeltas &old) {
-        const std::vector<GfVec3f> kept = spread(old);
-        RigExecShapeDeltas next;
-        for (size_t i = 0; i < count; ++i) {
-            const int opposite = pointMap[i];
-            GfVec3f offset = kept[i];
-            if (mode == RigExecShapeMirror::Flip) {
-                if (opposite >= 0) {
-                    offset = dense[size_t(opposite)];
-                    offset[axis] = -offset[axis];
-                }
-            } else if (opposite == int(i)) {
-                if (source[i]) {
-                    offset = dense[i];
-                    offset[axis] =
-                        owner.sample == from.sample ? 0.0f : -offset[axis];
-                }
-            } else if (opposite >= 0 && source[size_t(opposite)]) {
-                offset = dense[size_t(opposite)];
-                offset[axis] = -offset[axis];
-            }
-            if (!_IsZero(offset)) {
-                next.indices.push_back(int(i));
-                next.offsets.push_back(offset);
-            }
-        }
-        return next;
-    });
+    return _EditAll(stage, samples,
+                    [&](size_t k, const _Owner &from, RigExecShapeEdit *edit) {
+                        return _PlanMirror(
+                            from,
+                            pairs[k].to.IsEmpty()
+                                ? from
+                                : _OwnerOfSample(stage, pairs[k].to),
+                            pointMap, axis, mode, sources, &edit->unmatched);
+                    });
 }
 
 size_t
@@ -1541,6 +2060,21 @@ RigExecPruneShapeDeltas(const UsdStagePtr &stage, const SdfPath &sample,
     }
     return _Edit(
         owner, [](const RigExecShapeDeltas &old) { return old; }, tolerance);
+}
+
+std::vector<RigExecShapeEdit>
+RigExecPruneShapeDeltas(const UsdStagePtr &stage, const SdfPathVector &samples,
+                        float tolerance)
+{
+    if (!std::isfinite(tolerance) || tolerance < 0.0f) {
+        throw std::invalid_argument("the prune tolerance must be 0 or more");
+    }
+    return _EditAll(
+        stage, samples, [&](size_t, const _Owner &owner, RigExecShapeEdit *) {
+            return _Plan(
+                owner, [](const RigExecShapeDeltas &old) { return old; },
+                tolerance);
+        });
 }
 
 size_t
@@ -1589,7 +2123,8 @@ RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
         }
     }
     RigExecStageEdit undo(stage, {owner.rig.GetPath()});
-    _RemoveCombination(stage, owner.rig, shape);
+    _RemoveCombination(stage, owner.rig, shape,
+                       _CombinationOf(owner.rig, shape));
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (!source.IsEmpty()) {
         RigExecBlendInputHandle(stage, shape).ConnectWeight(source);
@@ -1634,7 +2169,8 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
         }
     }
     RigExecStageEdit undo(stage, {owner.rig.GetPath()});
-    _RemoveCombination(stage, owner.rig, shape);
+    _RemoveCombination(stage, owner.rig, shape,
+                       _CombinationOf(owner.rig, shape));
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (attribute && !_Connections(attribute).empty()) {
         _Refuse(weight, "is connected; clear what drives it first");
