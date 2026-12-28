@@ -13,8 +13,10 @@
 // --stage adds shapes, combinations and poses to a rig instead, in the session
 // layer, and splits each into opening the private stage it is made on, making
 // it there, committing it (what recomposes the stage and tells its listeners),
-// the compile it asks for, by region, and the evaluation. It then sculpts with
-// one shape in hand and with five, and edits 20 shapes at once.
+// the compile it asks for, by region, the evaluation, and the evaluation of a
+// sculpt session's own evaluator. It also duplicates, turns off, removes,
+// undoes and redoes, turns whole deformers off and on, then sculpts with one
+// shape in hand and with five, and edits 20 shapes at once.
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/stageEdit.h"
@@ -26,6 +28,7 @@
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/work/threadLimits.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
@@ -117,15 +120,19 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     const std::vector<RigExecShapeInfo> shapes =
         RigExecListShapes(stage, mover);
     // A joint the rig reads poses of already, so a pose joins its reader.
-    SdfPath driver;
+    SdfPath driver, skin;
     for (const UsdPrim &prim : stage->Traverse()) {
-        SdfPathVector joints;
+        SdfPathVector joints, moved;
+        if (prim.GetTypeName() == "RigExecSkinMover" &&
+            prim.GetRelationship(TfToken("rigExec:moves")).GetTargets(&moved) &&
+            !moved.empty() && moved[0].GetPrimPath() == mesh) {
+            skin = prim.GetPath();
+        }
         if (prim.GetTypeName() == "RigExecPoseInterpolator" &&
             prim.GetRelationship(TfToken("rigExec:driver"))
                 .GetTargets(&joints) &&
-            !joints.empty()) {
+            !joints.empty() && driver.IsEmpty()) {
             driver = joints[0];
-            break;
         }
     }
     if (shapes.size() < 2 || driver.IsEmpty()) {
@@ -139,41 +146,106 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         return 1;
     }
     evaluator.SetProfilingEnabled(true);
+#ifndef RIGEXEC_BENCH_NO_POSED
+    std::string refused;
+    const auto beside = RigExecSculptSession::Open(stage, rig, &refused);
+    if (!beside) {
+        std::printf("%s\n", refused.c_str());
+        return 1;
+    }
+#endif
+    // The layer before and after each new shape, for undo and redo.
+    std::vector<SdfLayerRefPtr> history;
+    const auto keep = [&] {
+        history.push_back(SdfLayer::CreateAnonymous());
+        history.back()->TransferContent(stage->GetEditTarget().GetLayer());
+    };
+    const auto restore = [&](const UsdStagePtr &on, int at) {
+        on->GetEditTarget().GetLayer()->TransferContent(history[size_t(at)]);
+    };
+    // Off and on in turn, on in the end.
+    const auto last = [&](int round) { return (rounds - round) % 2 != 0; };
+    const auto enable = [&](const UsdStagePtr &on, const SdfPath &mover,
+                            int round) {
+        if (const UsdPrim prim = on->GetPrimAtPath(mover)) {
+            prim.CreateAttribute(TfToken("inputs:enabled"),
+                                 SdfValueTypeNames->Bool)
+                .Set(last(round));
+        }
+    };
+    SdfPath plain = shapes[0].path, driven = shapes[0].path;
+    for (const RigExecShapeInfo &shape : shapes) {
+        (shape.weightSource.IsEmpty() ? plain : driven) = shape.path;
+    }
     const std::vector<
         std::pair<const char *, std::function<void(const UsdStagePtr &, int)>>>
-        edits = {{"shape",
-                  [&](const UsdStagePtr &on, int round) {
-                      RigExecCreateShape(on, mover,
-                                         "BenchShape" + std::to_string(round));
-                  }},
-                 {"combination",
-                  [&](const UsdStagePtr &on, int round) {
-                      RigExecCombineShapes(
-                          on,
-                          RigExecCreateShape(
-                              on, mover, "BenchMix" + std::to_string(round)),
-                          {shapes[0].path, shapes[1].path},
-                          RigExecShapeCombine::Product);
-                  }},
-                 {"pose", [&](const UsdStagePtr &on, int round) {
-                      RigExecNewPose pose;
-                      const float half = 0.3f + 0.05f * float(round);
-                      pose.driver = driver;
-                      pose.rotation =
-                          GfQuatf(std::cos(half),
-                                  GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
-                      pose.name = "BenchPose" + std::to_string(round);
-                      RigExecAddPose(on, rig, pose, mover);
-                  }}};
-    std::printf("%zu shapes, concurrency %u\n%-12s %8s %8s %8s %8s %8s %8s "
-                "%8s  (medians, ms)\n",
+        edits = {
+            {"shape",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecCreateShape(on, mover,
+                                    "BenchShape" + std::to_string(round));
+             }},
+            {"undo", [&](const UsdStagePtr &on,
+                         int round) { restore(on, rounds - 1 - round); }},
+            {"redo",
+             [&](const UsdStagePtr &on, int round) { restore(on, round + 1); }},
+            {"duplicate",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecDuplicateShape(on, plain,
+                                       "BenchTwin" + std::to_string(round));
+             }},
+            {"remove",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecRemoveShape(
+                     on, plain.GetParentPath().AppendChild(
+                             TfToken("BenchTwin" + std::to_string(round))));
+             }},
+            {"off, on",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecSetShapesOn(on, {plain}, last(round));
+             }},
+            {"pose off, on",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecSetShapesOn(on, {driven}, last(round));
+             }},
+            {"skin off, on", [&](const UsdStagePtr &on,
+                                 int round) { enable(on, skin, round); }},
+            {"mover off, on", [&](const UsdStagePtr &on,
+                                  int round) { enable(on, mover, round); }},
+            {"combination",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecCombineShapes(
+                     on,
+                     RigExecCreateShape(on, mover,
+                                        "BenchMix" + std::to_string(round)),
+                     {shapes[0].path, shapes[1].path},
+                     RigExecShapeCombine::Product);
+             }},
+            {"pose", [&](const UsdStagePtr &on, int round) {
+                 RigExecNewPose pose;
+                 const float half = 0.3f + 0.05f * float(round);
+                 pose.driver = driver;
+                 pose.rotation =
+                     GfQuatf(std::cos(half),
+                             GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
+                 pose.name = "BenchPose" + std::to_string(round);
+                 RigExecAddPose(on, rig, pose, mover);
+             }}};
+    std::printf("%zu shapes, concurrency %u\n%-13s %8s %8s %8s %8s %8s %8s "
+                "%8s %8s  (medians, ms)\n",
                 shapes.size(), WorkGetConcurrencyLimit(), "add", "open",
-                "author", "commit", "compile", "evaluate", "total", "builds");
+                "author", "commit", "compile", "evaluate", "total", "session",
+                "builds");
     for (const auto &[name, edit] : edits) {
-        std::vector<double> open, author, commit, compile, evaluate, total;
+        std::vector<double> open, author, commit, compile, evaluate, total,
+            session;
         std::map<std::string, std::vector<double>> regions;
         size_t builds = evaluator.GetBakedProgramBuildCount();
         bool valid = true;
+        const bool creates = !std::strcmp(name, "shape");
+        if (creates) {
+            keep();
+        }
         for (int round = 0; round < rounds; ++round) {
             evaluator.ClearProfile();
             std::unique_ptr<RigExecOneEdit> once;
@@ -201,14 +273,25 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
             compile.push_back(built);
             evaluate.push_back(next - built);
             total.push_back(open.back() + author.back() + commit.back() + next);
+#ifndef RIGEXEC_BENCH_NO_POSED
+            session.push_back(
+                Milliseconds([&] { valid = beside->Prepare() && valid; }));
+#else
+            session.push_back(0.0);
+#endif
+            if (creates) {
+                keep();
+            }
         }
         builds = evaluator.GetBakedProgramBuildCount() - builds;
-        std::printf("%-12s %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8zu%s\n", name,
-                    Median(open), Median(author), Median(commit),
-                    Median(compile), Median(evaluate), Median(total), builds,
-                    valid ? "" : "  INVALID");
+        std::printf("%-13s %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8zu%s\n",
+                    name, Median(open), Median(author), Median(commit),
+                    Median(compile), Median(evaluate), Median(total),
+                    Median(session), builds, valid ? "" : "  INVALID");
+        // Medians hide what the first edit of a program allocates.
+        std::printf("    %-52s %8.1f\n", "the first of them, in all", total[0]);
         for (const auto &[region, ms] : regions) {
-            if (Median(ms) >= 50.0) {
+            if (Median(ms) >= 50.0 || TfStringStartsWith(region, "Settle.")) {
                 std::printf("    %-52s %8.1f\n", region.c_str(), Median(ms));
             }
         }
