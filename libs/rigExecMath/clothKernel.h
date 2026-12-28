@@ -27,8 +27,10 @@
 //
 // The solve is a pure function of its window: the cloth starts at the oldest
 // tick on its entering points, moving with them, and is simulated tick by
-// tick to the newest, which is the current frame. Nothing survives between
-// solves. The window starts windowFrames back, or earlier where a collider
+// tick to the newest, which is the current frame. A caller may keep the state
+// after a tick and start a later solve over the same ticks there
+// (RigExecSolveClothFrom): it saves the work and changes no bit of the
+// answer. The window starts windowFrames back, or earlier where a collider
 // cuts through the entering cloth there (RigExecClothWindowStart).
 //
 // Determinism: a constraint color is a set of constraints that share no
@@ -1912,18 +1914,27 @@ RigExecClothWindowStart(const RigExecClothMesh &mesh,
     return oldest;
 }
 
-/// Solves the window \p ticks (oldest first, the last the current frame)
-/// into \p out (pointCount float3s). \p frameSeconds is the time between
-/// ticks. A single tick returns its entering points. False, with \p out
-/// holding the current entering points, on an invalid mesh, a non-finite
-/// input, or a result that is not finite.
+/// Where a solve stands after a tick: every particle's position and
+/// velocity. The rest of what a substep reads is rebuilt from the ticks, so a
+/// solve that starts here gives the bits a solve from the first tick gives.
+struct RigExecClothState {
+    std::vector<float> position, velocity;
+};
+
+/// RigExecSolveCloth, started after tick \p startTick from \p start, the state
+/// an earlier solve over the same ticks [0, startTick] reached there, or from
+/// the first tick when \p start is null. \p keep(k, position, velocity) sees
+/// the state after each tick solved.
+template <class Keep>
 inline bool
-RigExecSolveCloth(const RigExecClothMesh &mesh,
-                  const RigExecClothColliders &colliders,
-                  const RigExecClothSettings &settings,
-                  const RigExecClothTick *ticks, size_t tickCount,
-                  double frameSeconds, RigExecClothWorkspace *ws, float *out,
-                  std::string *why = nullptr)
+RigExecSolveClothFrom(const RigExecClothMesh &mesh,
+                      const RigExecClothColliders &colliders,
+                      const RigExecClothSettings &settings,
+                      const RigExecClothTick *ticks, size_t tickCount,
+                      double frameSeconds, const RigExecClothState *start,
+                      size_t startTick, const Keep &keep,
+                      RigExecClothWorkspace *ws, float *out,
+                      std::string *why = nullptr)
 {
     const size_t n = mesh.pointCount;
     const auto passThrough = [&](const char *text) {
@@ -1950,12 +1961,22 @@ RigExecSolveCloth(const RigExecClothMesh &mesh,
     const float frame = float(frameSeconds);
     if (!(frame > 0) || !std::isfinite(frame))
         return passThrough("invalid cloth frame interval");
-    ws->x.assign(ticks[0].entering, ticks[0].entering + 3 * n);
     ws->previous.resize(3 * n);
-    ws->velocity.resize(3 * n);
-    // The cloth starts moving with its entering points.
-    for (size_t i = 0; i < 3 * n; ++i)
-        ws->velocity[i] = (ticks[1].entering[i] - ticks[0].entering[i]) / frame;
+    if (start) {
+        if (startTick < 1 || startTick >= tickCount ||
+            start->position.size() != 3 * n || start->velocity.size() != 3 * n)
+            return passThrough("the cloth state to continue from is unusable");
+        ws->x = start->position;
+        ws->velocity = start->velocity;
+    } else {
+        startTick = 0;
+        ws->x.assign(ticks[0].entering, ticks[0].entering + 3 * n);
+        ws->velocity.resize(3 * n);
+        // The cloth starts moving with its entering points.
+        for (size_t i = 0; i < 3 * n; ++i)
+            ws->velocity[i] =
+                (ticks[1].entering[i] - ticks[0].entering[i]) / frame;
+    }
     ws->lambda.assign(mesh.constraintRest.size(), 0.0f);
     size_t bindingCount = 0;
     for (const auto &p : mesh.model.profiles)
@@ -1967,7 +1988,7 @@ RigExecSolveCloth(const RigExecClothMesh &mesh,
     float *xp = ws->previous.data();
     float *v = ws->velocity.data();
     const size_t colors = mesh.ColorCount();
-    for (size_t k = 1; k < tickCount; ++k) {
+    for (size_t k = startTick + 1; k < tickCount; ++k) {
         const RigExecClothTick &from = ticks[k - 1];
         const RigExecClothTick &to = ticks[k];
         const bool collide =
@@ -2020,6 +2041,7 @@ RigExecSolveCloth(const RigExecClothMesh &mesh,
             for (size_t i = 0; i < n; ++i)
                 RigExecClothVelocity(mesh, s, i, x, xp, v);
         }
+        keep(k, ws->x, ws->velocity);
     }
     for (size_t i = 0; i < 3 * n; ++i) {
         if (!std::isfinite(x[i]))
@@ -2027,6 +2049,25 @@ RigExecSolveCloth(const RigExecClothMesh &mesh,
     }
     std::copy(x, x + 3 * n, out);
     return true;
+}
+
+/// Solves the window \p ticks (oldest first, the last the current frame)
+/// into \p out (pointCount float3s). \p frameSeconds is the time between
+/// ticks. A single tick returns its entering points. False, with \p out
+/// holding the current entering points, on an invalid mesh, a non-finite
+/// input, or a result that is not finite.
+inline bool
+RigExecSolveCloth(const RigExecClothMesh &mesh,
+                  const RigExecClothColliders &colliders,
+                  const RigExecClothSettings &settings,
+                  const RigExecClothTick *ticks, size_t tickCount,
+                  double frameSeconds, RigExecClothWorkspace *ws, float *out,
+                  std::string *why = nullptr)
+{
+    return RigExecSolveClothFrom(
+        mesh, colliders, settings, ticks, tickCount, frameSeconds, nullptr, 0,
+        [](size_t, const std::vector<float> &, const std::vector<float> &) {},
+        ws, out, why);
 }
 
 } // namespace rigExec

@@ -119,11 +119,9 @@ it is as drawn, worst jitter below half an edge, nothing new passing through.
 
 ## What it costs
 
-Time one late frame before you play the whole shot, and try changes on a few
-frames with `check(..., samples=4)`.
-
-A frame solves every frame from the start to itself, so the last frame of a
-shot is the slowest. The cost follows points times substeps, plus the shell
-faces near the cables. Soft contact uses the CPU solver. On one core, the
-crane's 330 points take 0.4 seconds a frame on average with 20 substeps, and a
-robot arm's 1,900 points with four shells about 1.2 with 10.
+With the fixed start of step 3, a new frame solves one frame of simulation, and
+scrubbing back to a frame already played solves none. The first frame you ask
+for solves everything before it, so ask for frames in order. The cost follows
+points times substeps, plus the shell faces near the cables. Soft contact uses
+the CPU solver. On a two-core machine the crane's 330 points take 4 ms a frame
+with 20 substeps, and a robot arm's 1,900 points with four shells 12 ms with 10.

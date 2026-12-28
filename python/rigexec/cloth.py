@@ -244,11 +244,10 @@ def start_cloth(stage, cloth, start, last=None):
     shakes. This keys ``inputs:enabled`` on at ``start``, which is where the
     history then begins, and makes the window long enough to reach it from
     ``last`` (the stage's end unless given), so each frame continues the one
-    before.
+    before. The evaluator then solves one frame for each new frame.
 
     Start a second or two before the first frame shown, so the cloth has
-    settled from its drawn shape by then. The last frame costs ``last - start``
-    solved frames."""
+    settled from its drawn shape by then."""
     mover, _ = _cloth(stage, cloth)
     last = stage.GetEndTimeCode() if last is None else last
     frames = int(math.ceil(last)) - int(start) + 1

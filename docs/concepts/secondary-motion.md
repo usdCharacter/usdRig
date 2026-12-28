@@ -9,10 +9,11 @@ Two operators answer motion rather than pose:
 control with the way it moved, and [Cloth Mover](../nodes/cloth_mover.md)
 simulates a mesh hanging from and colliding with the character. Both are
 *temporal* operations: the result at a frame is a pure function of their
-inputs over a fixed number of frames before it and the frame itself. Nothing
-is carried from one evaluation to the next, so a frame looks the same whether
-it was reached by playing forward, scrubbing backward, jumping, a background
-cache, or a `.rigexec` reader.
+inputs over a fixed number of frames before it and the frame itself. A cloth
+may pick up a state an earlier solve passed, but only where that gives the
+same bits, so a frame looks the same whether it was reached by playing
+forward, scrubbing backward, jumping, a background cache, or a `.rigexec`
+reader.
 
 ![Harmonics Constraint: the bob overshoots each stop of its base and settles](../gifs/harmonics_constraint.gif)
 
@@ -70,6 +71,29 @@ It reaches back at most `rigExec:maxWindowFrames` frames (64 by default),
 which is also the history the evaluator keeps for the cloth; at most
 `rigExec:windowFrames` turns it off. Every evaluator makes the same choice
 from the same packets.
+
+## Continuing from the frame before
+
+The state of a cloth after a frame depends on the packets up to that frame and
+on nothing later. Each evaluator keeps the states its solves passed, and the
+next solve continues from the latest one whose earlier packets all hold the
+same bits as its own. That never changes a result; it decides how much work a
+frame is:
+
+- **A cloth with a fixed start** solves one frame for each new frame, however
+  long its history is, and none for a frame it has already shown. Its history
+  starts where `inputs:enabled` turns on: key it off at one frame and on at
+  the next, and set `rigExec:windowFrames` and `rigExec:maxWindowFrames` to
+  reach from there to the last frame. `rigexec.start_cloth` does all three.
+- **A drag** changes only the current frame's packet, so it solves one frame,
+  for any cloth.
+- **A window that moves with the frame**, the default, starts somewhere else at
+  every frame, so playback solves the whole window each time.
+
+A fixed start also gives steadier cloth, since every frame continues the one
+before it (see [Hanging cables](../guide/hanging-cables.md)). States take at
+most 64 MB per cloth and evaluator; past that, only every second one is kept,
+then every fourth. A cloth solved on the GPU does not keep states.
 
 ## Earlier frames are generations of the same graph
 
@@ -296,10 +320,12 @@ solve on the CPU, and the parity tests run the CPU.
 
 ## Cost
 
-Each evaluation of a cloth solves `rigExec:windowFrames * rigExec:substeps`
-steps, 160 by default, and up to `rigExec:maxWindowFrames * rigExec:substeps`
+Each new frame of a cloth whose window moves with it solves
+`rigExec:windowFrames * rigExec:substeps` steps, 160 by default, and up to `rigExec:maxWindowFrames * rigExec:substeps`
 while a window reaches back past a contact; a jump runs a history tick for
-each of the `rigExec:maxWindowFrames` frames the evaluator keeps. Measured on
+each of the `rigExec:maxWindowFrames` frames the evaluator keeps. With a fixed
+start a new frame solves `rigExec:substeps` steps, and a jump solves from the
+nearest state kept. For moving windows, measured on
 one machine (an RTX 4090 and one core of
 an i9-13900KF) for a pinned curtain swept by a sphere of as many triangles:
 
