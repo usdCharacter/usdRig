@@ -22,6 +22,18 @@ Relaxes(Kind kind)
     return kind == Kind::Smooth || kind == Kind::Sharpen ||
            kind == Kind::Average;
 }
+
+/// What a thread works on for more than two influences.
+struct RelaxScratch {
+    std::vector<double> goals;
+    std::vector<float> averages;
+};
+RelaxScratch &
+Scratch()
+{
+    thread_local RelaxScratch scratch;
+    return scratch;
+}
 } // namespace
 
 struct RigExecWeightStroke::_Impl {
@@ -390,14 +402,8 @@ struct RigExecWeightStroke::_Impl {
                                   toIndices, toWeights);
                 return;
             }
-            thread_local std::vector<double> goals;
-            thread_local std::vector<float> averages;
-            goals.resize(painted.influence.size());
-            averages.resize(painted.influence.size());
-            if (kind != Kind::Average)
-                painter.NeighborAverages(surface->Topology(), p, painted,
-                                         averages.data());
-            for (size_t k = 0; k < goals.size(); ++k) {
+            const size_t count = painted.influence.size();
+            const auto goalOf = [&](size_t k, const float *averages) {
                 const bool both = !painted.twoSided || painted.sides[k] == 3;
                 const bool near = painted.sides[k] == 1;
                 const float side = both   ? region.Influence(i)
@@ -407,7 +413,9 @@ struct RigExecWeightStroke::_Impl {
                 const float now = skin->Weight(size_t(p), which);
                 float average;
                 if (kind != Kind::Average)
-                    average = averages[k];
+                    average = averages ? averages[k]
+                                       : painter.NeighborAverage(
+                                             surface->Topology(), p, which);
                 else if (both)
                     average =
                         Meet(RigExecSkinRowWeightKernel(meanRow, which),
@@ -417,12 +425,29 @@ struct RigExecWeightStroke::_Impl {
                 else
                     average = RigExecSkinRowWeightKernel(
                         near ? meanRow : meanRowAcross, which);
-                goals[k] = side > 0.0f ? double(RigExecRelaxedWeight(
-                                             kind, now, average, rate * side))
-                                       : -1.0;
+                return side > 0.0f ? double(RigExecRelaxedWeight(
+                                         kind, now, average, rate * side))
+                                   : -1.0;
+            };
+            if (count <= 2) {
+                double goals[2];
+                for (size_t k = 0; k < count; ++k)
+                    goals[k] = goalOf(k, nullptr);
+                nextFlags[i] = painter.Paint(indices, weights, painted, goals,
+                                             toIndices, toWeights);
+                return;
             }
-            nextFlags[i] = painter.Paint(indices, weights, painted,
-                                         goals.data(), toIndices, toWeights);
+            RelaxScratch &scratch = Scratch();
+            scratch.goals.resize(count);
+            scratch.averages.resize(count);
+            if (kind != Kind::Average)
+                painter.NeighborAverages(surface->Topology(), p, painted,
+                                         scratch.averages.data());
+            for (size_t k = 0; k < count; ++k)
+                scratch.goals[k] = goalOf(k, scratch.averages.data());
+            nextFlags[i] =
+                painter.Paint(indices, weights, painted, scratch.goals.data(),
+                              toIndices, toWeights);
         });
     }
 
