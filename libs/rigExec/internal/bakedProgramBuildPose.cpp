@@ -302,6 +302,9 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
     RigExecRigEvaluator &E = build.E;
     RigExecBakedProgramImpl &B = *build.impl;
     auto &ctx = build.ctx;
+    // Room for the poses an edit makes, in an evaluator that asks for it.
+    constexpr size_t kPoseRoom = 16, kInterpolatorRoom = 8;
+    const bool room = B.editRoom;
     // Geometry readers bind these compiled weight output identities.
     RigExecPathText interpolatorText;
     for (const RigExecRigEvaluator::_PoseInterpolator &record :
@@ -403,10 +406,26 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
             out.primvarSlots.push_back(addWeight(captured.primvarPaths[k]));
             out.primvarSources.push_back(int(captured.primvarSources[k]));
         }
+        if (room)
+            B.poseWeightPaths.resize(B.poseWeightPaths.size() + kPoseRoom);
         out.weightEnd = int(B.poseWeightPaths.size());
         out.poseCount = out.poseSlots.size();
         B.poseInterpolators.push_back(std::move(out));
     }
+    for (size_t k = 0; room && k < kInterpolatorRoom; ++k) {
+        RigExecBakedProgramImpl::PoseInterpolator out;
+        out.spare = true;
+        out.poseCount = 0;
+        // The number an override on what it is enabled by will have.
+        out.enabled.constant = true;
+        out.enabled.overrideIndex = int(B.overridden.size());
+        B.overridden.push_back(0);
+        out.weightBegin = int(B.poseWeightPaths.size());
+        B.poseWeightPaths.resize(B.poseWeightPaths.size() + kPoseRoom);
+        out.weightEnd = int(B.poseWeightPaths.size());
+        B.poseInterpolators.push_back(std::move(out));
+    }
+    B.ownOpStates.assign(B.poseInterpolators.size(), nullptr);
     B.poseWeights.assign(B.poseWeightPaths.size(), 0.0f);
 
     // ---- space switches ------------------------------------------------------

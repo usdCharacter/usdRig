@@ -4900,6 +4900,8 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                                            value);
     }
     for (size_t k = 0; k < B.poseWeightPaths.size(); ++k) {
+        if (B.poseWeightPaths[k].IsEmpty())
+            continue;
         const VtValue value(B.poseWeights[k]);
         pose->movedProperties[B.poseWeightPaths[k]] = value;
         B.resolvedInputs->SetProperty(B.poseWeightPaths[k], value);

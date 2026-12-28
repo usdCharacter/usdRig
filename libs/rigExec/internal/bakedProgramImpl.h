@@ -1522,6 +1522,7 @@ struct RigExecBakedProgramImpl {
     std::vector<PoseInterpolator> poseInterpolators;
     /// Every weight property the interpolators publish, its value this run,
     /// and property path -> slot for the blend channel that reads one.
+    /// An empty path is room for a pose made later.
     std::vector<SdfPath> poseWeightPaths;
     std::vector<float> poseWeights;
     std::map<SdfPath, int> poseWeightIndex;
@@ -1764,6 +1765,8 @@ struct RigExecBakedProgramImpl {
     bool groupGates = true;
     /// The evaluator's role mode and export keep-set when Build ran.
     RigExecBakedRoleMode roleMode = RigExecBakedRoleMode::Live;
+    /// Whether Build kept room for poses made later (SetEditRoom).
+    bool editRoom = false;
     std::set<SdfPath> exportKeep;
     /// Export: the attribute paths the pins rest on (GetExportPinnedPaths).
     std::set<SdfPath> exportPinnedPaths;
@@ -2031,6 +2034,9 @@ struct RigExecBakedProgramImpl {
     /// without op nodes.
     std::shared_ptr<const RigExecBakedOpProgram> opProgram;
     std::shared_ptr<eval::OpStepState> opState;
+    /// By pose interpolator: the state of the node it runs of its own, made
+    /// by its step. Never shared by a clone.
+    std::vector<std::shared_ptr<eval::OpStepState>> ownOpStates;
     /// The properties whose captured arrays an edit replaces in place, each
     /// under its owners; what has been replaced, null for nothing; and the
     /// ops, ascending, the next run owes a replacement.
@@ -3055,6 +3061,17 @@ std::string RigExecBakedConstraintFailure(const RigExecBakedProgramImpl &B,
 void RigExecBakedPlanComposeOps(RigExecBakedProgramImpl *program);
 /// The op node of compose family origin \p o (a pose walk origin), numbered
 /// \p o.
+/// Adds pose interpolator \p object as node \p node of \p builder.
+bool RigExecBakedAddInterpolatorOp(const RigExecBakedProgramImpl &B,
+                                   RigExecRigDescBuilder *builder,
+                                   eval::OpStepLayout *layout, size_t node,
+                                   uint32_t object, std::string *error);
+/// Makes the one-node program of pose interpolator \p object
+/// (RigExecBakedPoseInterpolator::own).
+bool
+RigExecBakedOwnInterpolator(const RigExecBakedProgramImpl &B, size_t object,
+                            std::shared_ptr<const RigExecBakedOpProgram> *own,
+                            std::string *error);
 bool RigExecBakedAddComposeOp(const RigExecBakedProgramImpl &B,
                               RigExecRigDescBuilder *builder,
                               eval::OpStepLayout *layout, size_t o,

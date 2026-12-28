@@ -407,7 +407,8 @@ AddInterpolatorOp(const RigExecBakedProgramImpl &B,
              uint8_t(read)});
     };
     feed(PoseInterpolatorEnabled(), R::Enabled);
-    if (!interp.valueInputs.empty())
+    // Room solves nothing, and the op asks for something to measure.
+    if (!interp.valueInputs.empty() || interp.spare)
         feed(PoseInterpolatorNumeric(), R::Numeric);
     if (payload.solve == PoseSolve::Network)
         feed(PoseInterpolatorMask(), R::Mask);
@@ -1143,6 +1144,15 @@ StoreComposeGroup(RigExecBakedProgramImpl &B, RigExecBakedStep *step,
 }
 
 } // namespace
+
+bool
+RigExecBakedAddInterpolatorOp(const RigExecBakedProgramImpl &B,
+                              RigExecRigDescBuilder *builder,
+                              eval::OpStepLayout *layout, size_t node,
+                              uint32_t object, std::string *error)
+{
+    return AddInterpolatorOp(B, builder, layout, node, object, error);
+}
 
 bool
 RigExecBakedAddComposeOp(const RigExecBakedProgramImpl &B,

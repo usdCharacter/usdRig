@@ -29,6 +29,15 @@ std::string RigExecBakedProgramDifference(const RigExecBakedProgramImpl &a,
                                           const RigExecBakedProgramImpl &b,
                                           size_t limit = 20);
 
+/// Whether \p step is room Build kept for an edit to fill, which runs nothing.
+bool RigExecBakedIsRoom(const RigExecBakedProgramImpl &program,
+                        const RigExecBakedStep &step);
+
+/// The steps an edit of \p program's inputs reached, as the facts name them:
+/// room for an edit to fill is not among them.
+std::vector<std::string>
+RigExecBakedProgramClosedSteps(const RigExecBakedProgramImpl &program);
+
 } // namespace rigExec
 
 #endif

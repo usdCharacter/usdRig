@@ -418,6 +418,7 @@ RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
     }
     impl->Follow();
     impl->evaluator = std::make_unique<RigExecRigEvaluator>(impl->stage, rig);
+    impl->evaluator->SetEditRoom(true);
     impl->evaluator->UseFromAnyThread();
     std::vector<std::string> errors;
     if (!impl->evaluator->Compile(&errors)) {

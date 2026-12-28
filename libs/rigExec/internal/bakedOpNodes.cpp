@@ -2420,6 +2420,75 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     return true;
 }
 
+bool
+RigExecBakedOwnInterpolator(const RigExecBakedProgramImpl &B, size_t object,
+                            std::shared_ptr<const RigExecBakedOpProgram> *own,
+                            std::string *error)
+{
+    auto op = std::make_shared<RigExecBakedOpProgram>();
+    eval::OpStepLayout &layout = op->layout;
+    RigExecRigDescBuilder builder;
+    if (!RigExecBakedAddInterpolatorOp(B, &builder, &layout, 0,
+                                       uint32_t(object), error))
+        return false;
+    std::string why;
+    op->desc = builder.Build(&why);
+    if (!op->desc)
+        return Fail(error, why);
+    RigExecCompileOptions options;
+    options.hostOrder = true;
+    options.hostCompiledOrder = true;
+    options.useSimd = B.useSimd;
+    layout.program = RigExecCompile(*op->desc, options, &why);
+    if (!layout.program)
+        return Fail(error, why);
+    op->useSimd = B.useSimd;
+    op->nodeRevision.assign(1, -1);
+    if (!eval::LayOutOpSteps(&layout, error))
+        return false;
+    *own = std::move(op);
+    return true;
+}
+
+namespace {
+
+/// The pose interpolator \p step runs, or -1.
+int
+InterpolatorOf(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step)
+{
+    const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
+    return origin && origin->family == RigExecBakedOpFamily::PoseInterpolator &&
+                   size_t(origin->object) < B.poseInterpolators.size()
+               ? origin->object
+               : -1;
+}
+
+/// Runs the node interpolator \p object has of its own.
+void
+RunOwnInterpolator(RigExecBakedProgramImpl *B, size_t object,
+                   RigExecBakedStep *step)
+{
+    const RigExecBakedOpProgram &op = *B->poseInterpolators[object].own;
+    std::shared_ptr<eval::OpStepState> &state = B->ownOpStates[object];
+    std::string error;
+    if (!state) {
+        auto made = std::make_shared<eval::OpStepState>();
+        if (BindOpRun(*B, op, made.get(), &error)) {
+            made->run->ReleaseOwner();
+            state = std::move(made);
+        }
+    }
+    const BakedOpHost host{*B, step};
+    if (state && eval::RunOpStep(op.layout, host, state.get(),
+                                 eval::OpStepKind(uint8_t(step->kind)), 0,
+                                 step->part, &error))
+        return;
+    step->failed = true;
+    step->diagnostics.push_back(error);
+}
+
+} // namespace
+
 std::vector<std::vector<uint32_t>>
 RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &B, size_t limit)
 {
@@ -2439,6 +2508,7 @@ RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &B, size_t limit)
             RigExecBakedDerivedOf(B, step) >= 0 ||
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
             RigExecBakedWaitsForGpu(B, step) ||
+            (B.editRoom && InterpolatorOf(B, step) >= 0) ||
             std::any_of(step.writes.begin(), step.writes.end(),
                         [](const RigExecBakedSlotRange &write) {
                             return write.domain == D::ChainBase;
@@ -2551,6 +2621,12 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
         step->failed = true;
         step->diagnostics.push_back("op nodes: the program holds none");
         return;
+    }
+    if (const int i = InterpolatorOf(B, *step); i >= 0) {
+        if (B.poseInterpolators[size_t(i)].own)
+            return RunOwnInterpolator(&B, size_t(i), step);
+        if (B.poseInterpolators[size_t(i)].spare)
+            return;
     }
     if (const int d = RigExecBakedDerivedOf(B, *step); d >= 0) {
         const auto &[c, k] = B.derivedIndex[size_t(d)];
@@ -2935,6 +3011,7 @@ RigExecBakedCloneOpState(const RigExecBakedProgramImpl &source,
 {
     clone->opProgram = source.opProgram;
     clone->opState.reset();
+    clone->ownOpStates.assign(clone->poseInterpolators.size(), nullptr);
     if (!source.opProgram || !source.opState)
         return true;
     auto state = std::make_shared<eval::OpStepState>();
