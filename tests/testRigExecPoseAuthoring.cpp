@@ -595,6 +595,29 @@ TestFiring()
     CHECK(rest.size() == 3 && find(rest, held).shape.IsEmpty());
     CHECK(find(rest, bend.shape).weight == a.weight &&
           find(rest, both).weight == c.weight);
+    // Turned off instead of muted, a shape still feeds its combination: the
+    // preview is the mesh the edit makes.
+    const auto mesh = [&](const RigExecSculptPose &pose) {
+        return eval.At(pose)
+            .movedProperties.at(kShapeMeshPoints)
+            .Get<VtVec3fArray>();
+    };
+    const VtVec3fArray shown = mesh({});
+    for (const SdfPathVector &some :
+         {SdfPathVector{twist.shape}, SdfPathVector{twist.shape, both},
+          SdfPathVector{bend.shape, twist.shape, held}}) {
+        RigExecSculptPose preview;
+        preview.overrides =
+            RigExecPreviewShapesOff(stage, kShapeRig, eval.At(), {}, some);
+        const VtVec3fArray before = mesh(preview);
+        RigExecSetShapesOn(stage, some, false);
+        const VtVec3fArray edited = mesh({});
+        CHECK(before == edited && edited != shown);
+        CHECK(RigExecPreviewShapesOff(stage, kShapeRig, eval.At(), {}, some)
+                  .empty());
+        RigExecSetShapesOn(stage, some, true);
+        CHECK(mesh({}) == shown);
+    }
     // A driven one is muted over its connection. What it leaves is the mesh
     // the rig makes with its offsets gone.
     muted.overrides = RigExecMuteShapes({twist.shape});

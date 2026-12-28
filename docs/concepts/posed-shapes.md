@@ -141,6 +141,18 @@ character without them; nothing is authored. Do not disable the shape's
 that are left, so the other shapes would change too. A combination that reads
 a muted shape is muted with it.
 
+## Turning shapes off at once
+
+`set_shapes_on` takes a shape out of the mover, so the rig compiles again.
+`RigWatcher.preview_off` (`RigExecPreviewShapesOff`) returns overrides that
+show the result before that: they hold the shapes at 0 like `mute_shapes`, and
+hold what a combination reads of them at the weight it had, since a
+combination goes on reading a shape that is off. Set them and draw, then make
+the edit where it does not block the drawing. Drop them before the rig
+evaluates the edit: a program without the shape refuses an override on it.
+They are for one pose; ask again at another. Turning a shape on has no
+preview: the program does not have it.
+
 ## Combinations
 
 `combine_shapes` drives a shape by the product, or the smallest, of the

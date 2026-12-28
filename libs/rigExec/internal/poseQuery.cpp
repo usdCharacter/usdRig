@@ -8,6 +8,7 @@
 #include "rigExecSchema/schemaNames.h"
 
 #include "pxr/base/vt/array.h"
+#include "pxr/base/work/loops.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
@@ -16,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -340,6 +342,76 @@ RigExecMuteShapes(const SdfPathVector &shapes)
     std::vector<std::pair<SdfPath, VtValue>> overrides;
     for (const SdfPath &shape : shapes) {
         overrides.emplace_back(shape.AppendProperty(_tWeight), VtValue(0.0f));
+    }
+    return overrides;
+}
+
+std::vector<std::pair<SdfPath, VtValue>>
+RigExecPreviewShapesOff(const UsdStagePtr &stage, const SdfPath &rig,
+                        const RigExecRigPose &result,
+                        const RigExecSculptPose &pose,
+                        const SdfPathVector &shapes)
+{
+    const UsdPrim root = stage ? stage->GetPrimAtPath(rig) : UsdPrim();
+    if (!root || root.GetTypeName() != SchemaTypeName::RigExecRoot) {
+        throw std::invalid_argument(rig.GetString() + " is not a RigExecRoot");
+    }
+    // Which of the shapes are on, and what reads their weights. Anything may,
+    // so every attribute is looked at; on several threads, as this answers a
+    // press.
+    const std::set<SdfPath> asked(shapes.begin(), shapes.end());
+    std::vector<UsdPrim> prims;
+    for (const UsdPrim &prim : UsdPrimRange(root)) {
+        prims.push_back(prim);
+    }
+    struct Found {
+        SdfPathVector on;
+        std::vector<std::pair<UsdAttribute, SdfPath>> readers;
+    };
+    std::vector<Found> found(prims.size());
+    WorkParallelForN(prims.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i) {
+            for (const SdfPath &input : _Targets(prims[i], _tBlendInputs)) {
+                if (asked.count(input)) {
+                    found[i].on.push_back(input);
+                }
+            }
+            for (const UsdAttribute &attribute :
+                 prims[i].GetAuthoredAttributes()) {
+                const SdfPathVector sources = _Connections(attribute);
+                if (sources.size() == 1 &&
+                    sources[0].GetNameToken() == _tWeight &&
+                    asked.count(sources[0].GetPrimPath())) {
+                    found[i].readers.emplace_back(attribute, sources[0]);
+                }
+            }
+        }
+    });
+    std::set<SdfPath> on;
+    std::vector<std::pair<UsdAttribute, SdfPath>> readers;
+    for (Found &each : found) {
+        on.insert(each.on.begin(), each.on.end());
+        readers.insert(readers.end(), each.readers.begin(), each.readers.end());
+    }
+    std::vector<std::pair<SdfPath, VtValue>> overrides =
+        RigExecMuteShapes({on.begin(), on.end()});
+    for (const auto &[attribute, weight] : readers) {
+        // Another shape's weight that is this one's goes on as well, and one
+        // that is to be off stays at 0.
+        double value = 0.0;
+        if (!on.count(weight.GetPrimPath()) ||
+            (attribute.GetName() == _tWeight &&
+             on.count(attribute.GetPrimPath()))) {
+            continue;
+        }
+        if (!RigExecEvaluatedNumber(stage, result, pose, weight, &value)) {
+            throw std::invalid_argument(weight.GetString() +
+                                        " does not evaluate to a number");
+        }
+        overrides.emplace_back(
+            attribute.GetPath(),
+            VtValue::CastToTypeid(
+                VtValue(value), attribute.GetTypeName().GetType().GetTypeid()));
     }
     return overrides;
 }

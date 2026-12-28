@@ -437,6 +437,19 @@ public:
         return Points({points.cbegin(), points.cend()});
     }
 
+    Values PreviewOff(const py::iterable &shapes,
+                      const std::optional<double> &time,
+                      const Values &overrides)
+    {
+        const RigExecSculptPose pose = ToPose(_stage, time, overrides);
+        Values out;
+        for (const auto &[path, value] : RigExecPreviewShapesOff(
+                 _stage, _rig, Evaluate(pose), pose, ToPaths(shapes))) {
+            out[Text(path)] = VtValue::Cast<double>(value).Get<double>();
+        }
+        return out;
+    }
+
     py::list Firing(const py::object &mesh, const std::optional<Ints> &points,
                     const std::optional<double> &time, const Values &overrides,
                     float minimumWeight)
@@ -1220,6 +1233,11 @@ BindPoses(py::module_ &m)
              "minimum_weight"_a = 1e-3f,
              "The shapes that are on, heaviest first; with points, only those\n"
              "that move one of them.")
+        .def("preview_off", &Watcher::PreviewOff, "shapes"_a,
+             "time"_a = py::none(), "overrides"_a = Values(),
+             "Overrides that show what set_shapes_on(..., False) will at this\n"
+             "pose, before the rig compiles it: combinations of the shapes\n"
+             "stay, where mute_shapes() takes them along.")
         .def("measure_driver", &Watcher::Measure, "driver"_a,
              "time"_a = py::none(), "overrides"_a = Values(),
              "Where a joint or control stands from its rest.")
