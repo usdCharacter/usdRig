@@ -18,7 +18,7 @@ moves, and authors the outcome in its own way when the stroke ends.
 | `sculptMirrorMap.h` | Which point answers which across a plane, from rest points |
 | `sculptBrush.h` | The brush tip, pointer samples and the stroke report |
 | `pointStroke.h` | Brushes that move points |
-| `weightStroke.h` | Brushes that paint a field or one influence of a skin |
+| `weightStroke.h` | Brushes that paint a field, or one or several influences of a skin |
 | `skinTable.h` | Skin weights as UsdSkel lays them out, and the rules every edit keeps |
 | `weightOps.h` | Flood, mirror, prune, normalise, limit, hammer and set, over a whole mesh |
 | `strokeRecord.h` | A stroke as text, to replay |
@@ -90,6 +90,17 @@ rows instead.
 A stroke is one even coat however often it crosses itself, unless
 `accumulate` is set. `End` also gives the old weights, for undo.
 
+## Several influences
+
+`Begin` takes a list of influences and paints them as one. Add, Subtract,
+Replace, Scale and Gradient change the total they have on a point. The
+members share it as they stood there when the stroke began, and evenly where
+none had any; the influences outside the group give or take the rest. A locked
+member counts toward the total and keeps its weight. In a row with too few
+pairs for an even share, the first in the list get in. Smooth, Sharpen and
+Average act on each member once `allInfluences` is off; by default they act on
+every unlocked influence, whichever are painted.
+
 ## Symmetry
 
 The mirror map pairs points by where they rest, so it holds in any pose or
@@ -99,7 +110,8 @@ shape. Points on the seam take the mean of the two sides. A skin stroke needs
 names that differ only in l and r or left and right where several rest in one
 place. It marks an influence without a partner with -1. Both a skin stroke and
 `RigExecMirrorWeights` refuse that: decide what such an influence mirrors to,
-itself for example, before passing the list on.
+itself for example, before passing the list on. With several influences, one
+without a partner paints its own side only.
 
 ## Threads, memory and time
 

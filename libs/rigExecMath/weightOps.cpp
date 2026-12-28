@@ -252,8 +252,7 @@ RigExecFloodWeights(const RigExecSculptTopology &topology,
     if (kind == Kind::Gradient || kind == Kind::Clone)
         return true;
     RigExecPaintedInfluences painted;
-    painted.influence[0] = influence;
-    painted.count = 1;
+    painted.Set(*skin, &influence, 1);
     if (kind == Kind::Smooth || kind == Kind::Sharpen) {
         // Every pass reads the table and fills a second one, then they trade.
         const RigExecSkinTable before = *skin;
@@ -364,8 +363,7 @@ RigExecSetSkinWeights(RigExecSkinTable *skin, int influence, const int *points,
         return false;
     Rows rows(skin, report);
     RigExecPaintedInfluences painted;
-    painted.influence[0] = influence;
-    painted.count = 1;
+    painted.Set(*skin, &influence, 1);
     RigExecSkinRow row;
     for (size_t i = 0; i < count; ++i) {
         const size_t p = size_t(points[i]);

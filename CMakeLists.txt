@@ -1136,12 +1136,13 @@ rigexec_add_test(NAME testRigExecHarmonicsKernel COMMAND testRigExecHarmonicsKer
 # The sculpt and weight brushes are USD-free; the op core lends its thread
 # pool and the allocation counter.
 foreach(_brushes testRigExecSculptBrushes testRigExecWeightBrushes
-        benchSculptBrushes)
+        testRigExecWeightGroups benchSculptBrushes)
     add_executable(${_brushes} tests/${_brushes}.cpp)
     target_link_libraries(${_brushes} PRIVATE rigExecMathKernels rigExecOpCore)
 endforeach()
 rigexec_add_test(NAME testRigExecSculptBrushes COMMAND testRigExecSculptBrushes)
 rigexec_add_test(NAME testRigExecWeightBrushes COMMAND testRigExecWeightBrushes)
+rigexec_add_test(NAME testRigExecWeightGroups COMMAND testRigExecWeightGroups)
 add_executable(testRigExecClothKernel tests/testRigExecClothKernel.cpp)
 target_link_libraries(testRigExecClothKernel PRIVATE rigExecGraph)
 rigexec_add_test(NAME testRigExecClothKernel COMMAND testRigExecClothKernel)

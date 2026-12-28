@@ -175,6 +175,20 @@ def main():
     del gone
     surface.points = points
 
+    # Several influences as one.
+    skin.locked = [False, True, False, False]
+    whole = sculpt.WeightBrush("replace", 2.0, value=0.4, strength=1.0)
+    paint.begin(surface, skin, whole, influence=np.array([2, 3]))
+    paint.dab(path((0, 0, 0), (0.2, 0, 0)))
+    text = paint.record()
+    paint.end()
+    assert "influences 2 2 3" in text
+    total = skin.influence_weights(2) + skin.influence_weights(3)
+    assert abs(total[count // 2] - 0.4) < 1e-5
+    assert np.allclose(skin.weights.sum(axis=1), 1, atol=1e-5)
+    assert np.array_equal(skin.influence_weights(1), weights[:, 1])
+    assert raises(ValueError, paint.begin, surface, skin, whole, influence=[])
+
     # Whole-mesh operations say what they did.
     skin.locked = []
     assert skin.limit(2)["unnormalized"] == 0

@@ -208,18 +208,23 @@ main(int argc, char **argv)
                      [&] { return points.Begin(&surface, brush, inputs); });
             };
             const auto playWeights = [&](const RigExecWeightBrush &brush,
-                                         const char *name, int influence,
+                                         const char *name,
+                                         const std::vector<int> &influences,
                                          const auto &samples) {
                 play(name, weights, samples, [&] {
-                    return influence < 0
+                    return influences.empty()
                                ? weights.Begin(&surface, field.data(), brush)
-                               : weights.Begin(&surface, &skin, influence,
+                               : weights.Begin(&surface, &skin, influences,
                                                brush);
                 });
             };
             if (replay) {
                 if (given.paintsWeights)
-                    playWeights(given.weightBrush, "recorded", given.influence,
+                    playWeights(given.weightBrush, "recorded",
+                                !given.influences.empty() ? given.influences
+                                : given.influence < 0
+                                    ? std::vector<int>{}
+                                    : std::vector<int>{given.influence},
                                 given.samples);
                 else
                     playPoints(given.pointBrush, "recorded", false,
@@ -240,10 +245,16 @@ main(int argc, char **argv)
             playPoints(draw, "draw volume", false, path);
             RigExecWeightBrush paint;
             paint.tip.radius = radius;
-            playWeights(paint, "field add", -1, path);
-            playWeights(paint, "skin add", 3, path);
+            playWeights(paint, "field add", {}, path);
+            playWeights(paint, "skin add", {3}, path);
+            const std::vector<int> five{3, 1, 4, 0, 6};
+            playWeights(paint, "5 influences", five, path);
             paint.kind = RigExecWeightBrushKind::Smooth;
-            playWeights(paint, "skin smooth", 3, path);
+            playWeights(paint, "skin smooth", {3}, path);
+            paint.allInfluences = false;
+            playWeights(paint, "smooth 1", {3}, path);
+            playWeights(paint, "smooth 5", five, path);
+            paint.allInfluences = true;
             for (auto kind :
                  {RigExecPointBrushKind::Grab, RigExecPointBrushKind::Draw,
                   RigExecPointBrushKind::Clay, RigExecPointBrushKind::Smooth,
@@ -254,9 +265,9 @@ main(int argc, char **argv)
             playPoints(draw, "draw linked", false, fast);
             draw.tip.distance = RigExecSculptDistance::Volume;
             playPoints(draw, "draw volume", false, fast);
-            playWeights(paint, "skin smooth", 3, fast);
+            playWeights(paint, "skin smooth", {3}, fast);
             paint.kind = RigExecWeightBrushKind::Add;
-            playWeights(paint, "skin add", 3, fast);
+            playWeights(paint, "skin add", {3}, fast);
         }
     }
     return 0;

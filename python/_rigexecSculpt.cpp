@@ -266,6 +266,14 @@ ToDict(const RigExecSkinReport &report)
     return py::dict("changed"_a = report.changed, "locked"_a = report.locked,
                     "unnormalized"_a = report.unnormalized);
 }
+/// One influence, or several in any sequence.
+std::vector<int>
+ToInfluences(const py::object &influences)
+{
+    if (!PySequence_Check(influences.ptr()))
+        return {influences.cast<int>()};
+    return influences.cast<std::vector<int>>();
+}
 py::object
 ToDict(const RigExecSculptHit &hit)
 {
@@ -787,14 +795,15 @@ BindStrokes(py::module_ &m)
 
     py::class_<WeightStroke>(
         m, "WeightStroke",
-        "Paints a float32 numpy array, one weight a point, or one influence\n"
-        "of a SkinTable, in place.")
+        "Paints a float32 numpy array, one weight a point, or influences of a\n"
+        "SkinTable, in place.")
         .def(py::init<>())
         .def(
             "begin",
             [](WeightStroke &s, const std::shared_ptr<Surface> &surface,
                const py::object &weights, const RigExecWeightBrush &brush,
-               int influence, const py::object &source, const py::object &mask,
+               const py::object &influence, const py::object &source,
+               const py::object &mask,
                const std::shared_ptr<RigExecSculptMirrorMap> &mirror,
                const py::object &mirrorInfluence) {
                 const auto inputs =
@@ -804,7 +813,8 @@ BindStrokes(py::module_ &m)
                 const bool ok =
                     py::isinstance<SkinTable>(weights)
                         ? s.stroke.Begin(over, weights.cast<SkinTable *>(),
-                                         influence, brush, inputs, &error)
+                                         ToInfluences(influence), brush, inputs,
+                                         &error)
                         : s.stroke.Begin(over,
                                          s.Field(weights, over->PointCount()),
                                          brush, inputs, &error);
@@ -814,7 +824,9 @@ BindStrokes(py::module_ &m)
             },
             py::arg("surface").none(false), "weights"_a, "brush"_a,
             "influence"_a = -1, "source"_a = py::none(), "mask"_a = py::none(),
-            "mirror"_a = nullptr, "mirror_influence"_a = py::none())
+            "mirror"_a = nullptr, "mirror_influence"_a = py::none(),
+            "influence is one of a SkinTable's or a list of them, painted as\n"
+            "one: see weightStroke.h.")
         .def(
             "replay",
             [](WeightStroke &s, const std::string &text,

@@ -16,6 +16,9 @@ struct RowScratch {
     /// Per influence, zero between uses, and the influences used.
     std::vector<double> sums;
     std::vector<int> used;
+    /// Per painted influence.
+    std::vector<int> influences;
+    std::vector<double> targets, shares, held;
 };
 RowScratch &
 Scratch()
@@ -90,6 +93,56 @@ RigExecRelaxedWeight(RigExecWeightBrushKind kind, float now, float average,
         now + (average - now) * (kind == Kind::Sharpen ? -amount : amount));
 }
 
+const char *
+RigExecPaintedInfluences::Set(const RigExecSkinTable &skin,
+                              const int *influences, size_t count,
+                              const std::vector<int> *mirrorInfluence)
+{
+    twoSided = false;
+    influence.clear();
+    sides.clear();
+    order[0].clear();
+    order[1].clear();
+    placeOf.assign(size_t(std::max(skin.influenceCount, 0)), -1);
+    const auto add = [this](int k, int side) {
+        int &place = placeOf[size_t(k)];
+        if (place < 0) {
+            place = int(influence.size());
+            influence.push_back(k);
+            sides.push_back(0);
+        }
+        if (!(sides[size_t(place)] >> side & 1))
+            order[side].push_back(place);
+        sides[size_t(place)] |= uint8_t(1 << side);
+    };
+    for (size_t i = 0; i < count; ++i) {
+        if (influences[i] < 0 || influences[i] >= skin.influenceCount)
+            return "the skin table has no such influence";
+        add(influences[i], 0);
+    }
+    if (influence.empty())
+        return "there is no influence to paint";
+    if (!mirrorInfluence)
+        return nullptr;
+    if (mirrorInfluence->size() != size_t(skin.influenceCount))
+        return "the mirrored influences do not match the table's";
+    bool any = false;
+    const size_t near = influence.size();
+    for (size_t i = 0; i < near; ++i) {
+        const int across = (*mirrorInfluence)[size_t(influence[i])];
+        if (across < 0 || across >= skin.influenceCount)
+            continue;
+        any = true;
+        add(across, 1);
+    }
+    if (!any)
+        return near == 1 ? "the influence has none on the other side"
+                         : "none of the influences has one on the other side";
+    for (uint8_t side : sides)
+        twoSided = twoSided || side != 3;
+    return nullptr;
+}
+
 bool
 RigExecSkinPainter::SumsToOne(const float *weights, int size)
 {
@@ -121,15 +174,19 @@ RigExecSkinPainter::Paint(const int *indices, const float *weights,
                           const double *goals, int *outIndices,
                           float *outWeights) const
 {
-    RigExecSkinRow &row = Scratch().row;
+    RowScratch &scratch = Scratch();
+    RigExecSkinRow &row = scratch.row;
     Read(indices, weights, &row);
-    int influences[2];
-    double targets[2];
+    const int most = painted.Count();
+    scratch.influences.resize(size_t(most));
+    scratch.targets.resize(size_t(most));
+    int *const influences = scratch.influences.data();
+    double *const targets = scratch.targets.data();
     int count = 0;
     bool moves = false;
     uint8_t flags = 0;
-    for (int k = 0; k < painted.count; ++k) {
-        const int influence = painted.influence[k];
+    for (int k = 0; k < most; ++k) {
+        const int influence = painted.influence[size_t(k)];
         const double now = double(RigExecSkinRowWeightKernel(row, influence));
         const bool wants = goals[k] >= 0.0 && goals[k] != now;
         if (_skin.IsLocked(influence)) {
@@ -154,6 +211,144 @@ RigExecSkinPainter::Paint(const int *indices, const float *weights,
     RigExecPaintSkinRowKernel(influences, targets, count, &row);
     return uint8_t(flags |
                    _Write(&row, indices, weights, outIndices, outWeights));
+}
+
+float
+RigExecSkinPainter::Total(const int *indices, const float *weights,
+                          const RigExecPaintedInfluences &painted,
+                          int side) const
+{
+    float sum = 0.0f;
+    for (int s = 0; s < _skin.elementSize; ++s) {
+        const int place = painted.placeOf[size_t(indices[s])];
+        if (place >= 0 && (painted.sides[size_t(place)] >> side & 1) &&
+            weights[s] > 0.0f)
+            sum += weights[s];
+    }
+    return sum;
+}
+
+uint8_t
+RigExecSkinPainter::PaintTotals(const int *indices, const float *weights,
+                                const RigExecPaintedInfluences &painted,
+                                const float *now, const float *goals,
+                                int *outIndices, float *outWeights) const
+{
+    std::vector<double> &shares = Scratch().shares;
+    shares.resize(size_t(painted.Count()));
+    uint8_t flags = 0;
+    if (painted.Single()) {
+        for (size_t k = 0; k < shares.size(); ++k)
+            shares[k] = double(goals[k]);
+    } else {
+        flags = _Share(indices, weights, painted, now, goals, shares.data());
+    }
+    return uint8_t(flags | Paint(indices, weights, painted, shares.data(),
+                                 outIndices, outWeights));
+}
+
+uint8_t
+RigExecSkinPainter::_Share(const int *indices, const float *weights,
+                           const RigExecPaintedInfluences &painted,
+                           const float *now, const float *goals,
+                           double *shares) const
+{
+    const size_t count = painted.influence.size();
+    const int sides = painted.twoSided ? 2 : 1;
+    std::vector<double> &held = Scratch().held;
+    held.assign(count, 0.0);
+    std::fill_n(shares, count, -1.0);
+    // Pairs of influences outside the group, and what weighs in them.
+    int lockedPairs = 0, otherPairs = 0;
+    double locked = 0.0;
+    for (int s = 0; s < _skin.elementSize; ++s) {
+        if (!(weights[s] > 0.0f) || !std::isfinite(weights[s]))
+            continue;
+        const int place = painted.placeOf[size_t(indices[s])];
+        const bool stays = _skin.IsLocked(indices[s]);
+        locked += stays ? double(weights[s]) : 0.0;
+        if (place >= 0)
+            held[size_t(place)] += double(weights[s]);
+        else
+            ++(stays ? lockedPairs : otherPairs);
+    }
+    // An influence on both sides takes the larger change.
+    const auto offer = [&](size_t k, double share) {
+        if (shares[k] < 0.0 ||
+            std::abs(share - held[k]) > std::abs(shares[k] - held[k]))
+            shares[k] = share;
+    };
+    uint8_t flags = 0;
+    bool enters[2] = {};
+    double wants[2] = {}, wanted = 0.0;
+    for (int side = 0; side < sides; ++side) {
+        if (!(goals[side] >= 0.0f) || goals[side] == now[side])
+            continue;
+        double kept = 0.0, free = 0.0;
+        bool open = false;
+        for (int place : painted.order[side]) {
+            const size_t k = size_t(place);
+            const bool stays = _skin.IsLocked(painted.influence[k]);
+            (stays ? kept : free) += held[k];
+            open = open || !stays;
+        }
+        wants[side] = double(goals[side]) - kept;
+        if (!open || wants[side] < 0.0)
+            flags |= RigExecSkinRowLocked;
+        wants[side] = std::max(0.0, wants[side]);
+        if (!open)
+            continue;
+        if (free > 0.0) {
+            for (int place : painted.order[side]) {
+                const size_t k = size_t(place);
+                if (held[k] > 0.0 && !_skin.IsLocked(painted.influence[k]))
+                    offer(k, held[k] / free * wants[side]);
+            }
+        } else if (wants[side] > 0.0) {
+            enters[side] = true;
+            wanted += wants[side];
+        }
+    }
+    if (!enters[0] && !enters[1])
+        return flags;
+    // Members new to the row share evenly the pairs it will have to spare.
+    int pairs = lockedPairs;
+    for (size_t k = 0; k < count; ++k) {
+        const double after = shares[k] >= 0.0 ? shares[k] : held[k];
+        pairs += after > 0.0 ? 1 : 0;
+        wanted += _skin.IsLocked(painted.influence[k]) ? 0.0 : after;
+    }
+    if (wanted < 1.0 - locked)
+        pairs += otherPairs;
+    const auto may = [&](size_t k) {
+        return !_skin.IsLocked(painted.influence[k]);
+    };
+    // Two sides that do not both fit whole get half each.
+    int entering = 0;
+    for (size_t k = 0; k < count; ++k)
+        entering += may(k) && ((enters[0] && (painted.sides[k] & 1)) ||
+                               (enters[1] && (painted.sides[k] & 2)))
+                        ? 1
+                        : 0;
+    const int spare = _skin.elementSize - pairs;
+    const int each =
+        entering <= spare
+            ? entering
+            : std::max(1, spare / (enters[0] && enters[1] ? 2 : 1));
+    for (int side = 0; side < sides; ++side) {
+        if (!enters[side])
+            continue;
+        int members = 0;
+        for (int place : painted.order[side])
+            members += members < each && may(size_t(place)) ? 1 : 0;
+        int in = 0;
+        for (int place : painted.order[side])
+            if (in < members && may(size_t(place))) {
+                offer(size_t(place), wants[side] / double(members));
+                ++in;
+            }
+    }
+    return flags;
 }
 
 uint8_t
@@ -230,6 +425,38 @@ RigExecSkinPainter::NeighborAverage(const RigExecSculptTopology &topology,
         sum += double(_skin.Weight(size_t(n), influence));
     return ring.empty() ? _skin.Weight(size_t(point), influence)
                         : float(sum / double(ring.size()));
+}
+
+void
+RigExecSkinPainter::NeighborAverages(const RigExecSculptTopology &topology,
+                                     int point,
+                                     const RigExecPaintedInfluences &painted,
+                                     float *averages) const
+{
+    const size_t count = painted.influence.size();
+    if (count == 1) {
+        *averages = NeighborAverage(topology, point, painted.influence[0]);
+        return;
+    }
+    const RigExecBorrowedSpan<int> ring = topology.Neighbors(point);
+    std::vector<double> &sums = Scratch().held;
+    sums.assign(count, 0.0);
+    const auto add = [&](int p) {
+        const size_t first = size_t(p) * size_t(_skin.elementSize);
+        for (size_t s = first; s < first + size_t(_skin.elementSize); ++s) {
+            const int place = painted.placeOf[size_t(_skin.indices[s])];
+            const float w = _skin.weights[s];
+            if (place >= 0 && w > 0.0f && std::isfinite(w))
+                sums[size_t(place)] += double(w);
+        }
+    };
+    for (int n : ring)
+        add(n);
+    if (ring.empty())
+        add(point);
+    const double share = ring.empty() ? 1.0 : double(ring.size());
+    for (size_t k = 0; k < count; ++k)
+        averages[k] = float(sums[k] / share);
 }
 
 } // namespace rigExec

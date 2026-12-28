@@ -154,6 +154,12 @@ RigExecWriteStrokeRecord(const RigExecStrokeRecord &record)
         }
         out << '\n';
     }
+    if (record.paintsWeights && !record.influences.empty()) {
+        out << "influences " << record.influences.size();
+        for (int influence : record.influences)
+            out << ' ' << influence;
+        out << '\n';
+    }
     for (const RigExecSculptSample &sample : record.samples) {
         out << "sample";
         EachNumber(sample, [&](const auto &value) {
@@ -232,6 +238,14 @@ RigExecReadStrokeRecord(const std::string &text, RigExecStrokeRecord *record,
                 take(v);
             (read.paintsWeights ? read.weightBrush.tip.curve
                                 : read.pointBrush.tip.curve) = std::move(curve);
+        } else if (word == "influences" && read.paintsWeights) {
+            size_t count = 0;
+            in >> count;
+            if (!in || count > 1u << 16)
+                return fail("the influences have no count");
+            read.influences.resize(count);
+            for (int &influence : read.influences)
+                in >> influence;
         } else {
             known = false;
             EachSetting(read, [&](const char *name, auto &value) {
@@ -294,8 +308,12 @@ RigExecReplayStroke(const RigExecStrokeRecord &record,
             *error = "the stroke moves points";
         return false;
     }
-    if (!stroke->Begin(surface, skin, record.influence, record.weightBrush,
-                       inputs, error))
+    const bool began = record.influences.empty()
+                           ? stroke->Begin(surface, skin, record.influence,
+                                           record.weightBrush, inputs, error)
+                           : stroke->Begin(surface, skin, record.influences,
+                                           record.weightBrush, inputs, error);
+    if (!began)
         return false;
     stroke->Dab(record.samples.data(), record.samples.size());
     return true;
