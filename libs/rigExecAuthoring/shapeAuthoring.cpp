@@ -16,6 +16,7 @@
 #include "pxr/usd/sdf/relationshipSpec.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/editTarget.h"
+#include "pxr/base/work/loops.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 
@@ -110,6 +111,29 @@ _Connections(const UsdAttribute &attribute)
         attribute.GetConnections(&sources);
     }
     return sources;
+}
+
+/// What \p of says of each of the prims that is not empty, in their order.
+/// Asked in parallel: a rig has thousands of prims, and what one points at
+/// has to be composed.
+template <class T, class Prims, class Of>
+std::vector<std::pair<UsdPrim, T>>
+_OfEach(const Prims &prims, const Of &of)
+{
+    const std::vector<UsdPrim> all(prims.begin(), prims.end());
+    std::vector<T> said(all.size());
+    WorkParallelForN(all.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i) {
+            said[i] = of(all[i]);
+        }
+    });
+    std::vector<std::pair<UsdPrim, T>> found;
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (!said[i].empty()) {
+            found.emplace_back(all[i], std::move(said[i]));
+        }
+    }
+    return found;
 }
 
 bool
@@ -944,21 +968,28 @@ _PointsAt(const UsdProperty &property)
 SdfPathVector
 _Pointing(const UsdStagePtr &stage, const SdfPathVector &paths)
 {
-    SdfPathVector pointing;
-    for (const UsdPrim &prim :
-         UsdPrimRange::Stage(stage, UsdPrimAllPrimsPredicate)) {
-        for (const UsdProperty &property : prim.GetAuthoredProperties()) {
-            const SdfPathVector targets = _PointsAt(property);
-            const bool points = std::any_of(
-                targets.begin(), targets.end(), [&](const SdfPath &t) {
-                    return std::any_of(
-                        paths.begin(), paths.end(),
-                        [&](const SdfPath &path) { return t.HasPrefix(path); });
-                });
-            if (points) {
-                pointing.push_back(property.GetPath());
+    const auto found = _OfEach<SdfPathVector>(
+        UsdPrimRange::Stage(stage, UsdPrimAllPrimsPredicate),
+        [&](const UsdPrim &prim) {
+            SdfPathVector of;
+            for (const UsdProperty &property : prim.GetAuthoredProperties()) {
+                const SdfPathVector targets = _PointsAt(property);
+                if (std::any_of(targets.begin(), targets.end(),
+                                [&](const SdfPath &t) {
+                                    return std::any_of(
+                                        paths.begin(), paths.end(),
+                                        [&](const SdfPath &path) {
+                                            return t.HasPrefix(path);
+                                        });
+                                })) {
+                    of.push_back(property.GetPath());
+                }
             }
-        }
+            return of;
+        });
+    SdfPathVector pointing;
+    for (const auto &[prim, of] : found) {
+        pointing.insert(pointing.end(), of.begin(), of.end());
     }
     return pointing;
 }
@@ -1135,21 +1166,30 @@ _RemoveCombination(const UsdStageRefPtr &stage, const UsdPrim &rig,
     _RequireValue(stage->GetPrimAtPath(shape), _tWeight, 0.0f);
 }
 
-/// Whether \p property takes its value from \p weight, through connections
-/// and the property movers under \p rig.
-bool
-_DependsOn(const UsdStagePtr &stage, const UsdPrim &rig,
-           const SdfPath &property, const SdfPath &weight)
+/// The movers under \p rig of anything but points, by what they move.
+std::map<SdfPath, std::vector<UsdPrim>>
+_PropertyMovers(const UsdPrim &rig)
 {
-    std::vector<UsdPrim> movers;
-    for (const UsdPrim &prim : UsdPrimRange(rig)) {
-        for (const SdfPath &target : _Targets(prim, _tMoves)) {
+    std::map<SdfPath, std::vector<UsdPrim>> movers;
+    for (const auto &[prim, targets] : _OfEach<SdfPathVector>(
+             UsdPrimRange(rig),
+             [](const UsdPrim &prim) { return _Targets(prim, _tMoves); })) {
+        for (const SdfPath &target : targets) {
             if (target.IsPropertyPath() && target.GetNameToken() != _tPoints) {
-                movers.push_back(prim);
-                break;
+                movers[target].push_back(prim);
             }
         }
     }
+    return movers;
+}
+
+/// Whether \p property takes its value from \p weight, through connections
+/// and \p movers.
+bool
+_DependsOn(const UsdStagePtr &stage,
+           const std::map<SdfPath, std::vector<UsdPrim>> &movers,
+           const SdfPath &property, const SdfPath &weight)
+{
     std::set<SdfPath> seen;
     SdfPathVector open{property};
     while (!open.empty()) {
@@ -1163,10 +1203,11 @@ _DependsOn(const UsdStagePtr &stage, const UsdPrim &rig,
         }
         const SdfPathVector next = _Connections(stage->GetAttributeAtPath(at));
         open.insert(open.end(), next.begin(), next.end());
-        for (const UsdPrim &mover : movers) {
-            if (!_Has(_Targets(mover, _tMoves), at)) {
-                continue;
-            }
+        const auto found = movers.find(at);
+        if (found == movers.end()) {
+            continue;
+        }
+        for (const UsdPrim &mover : found->second) {
             for (const UsdAttribute &a : mover.GetAuthoredAttributes()) {
                 const SdfPathVector more = _Connections(a);
                 open.insert(open.end(), more.begin(), more.end());
@@ -2118,7 +2159,7 @@ RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
         if (!attribute || attribute.GetTypeName() != SdfValueTypeNames->Float) {
             _Refuse(source, "is not a float property");
         }
-        if (_DependsOn(stage, owner.rig, source, weight)) {
+        if (_DependsOn(stage, _PropertyMovers(owner.rig), source, weight)) {
             _Refuse(source, "already takes its value from the shape's weight");
         }
     }
@@ -2154,6 +2195,7 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
     if (shapes.size() < 2) {
         _Refuse(shape, "a combination needs two or more shapes");
     }
+    const auto movers = _PropertyMovers(owner.rig);
     for (const SdfPath &other : shapes) {
         const UsdPrim prim = _Typed(stage, other, _tInput);
         if (std::count(shapes.begin(), shapes.end(), other) > 1) {
@@ -2162,7 +2204,7 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
         if (_RigOf(prim) != owner.rig) {
             _Refuse(other, "is in another rig");
         }
-        if (_DependsOn(stage, owner.rig, other.AppendProperty(_tWeight),
+        if (_DependsOn(stage, movers, other.AppendProperty(_tWeight),
                        weight)) {
             _Refuse(other,
                     "already takes its weight from " + shape.GetString());
