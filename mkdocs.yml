@@ -112,6 +112,8 @@ nav:
   - Get started:
       - guide/getting-started.md
       - guide/examples.md
+      - guide/agents.md
+      - guide/hanging-cables.md
       - Rolling ball tutorial: concepts/tutorial-rolling-ball.md
   - Animator tools:
       - tools/index.md
