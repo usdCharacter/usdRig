@@ -34,8 +34,9 @@ cloth.set_tethers(False)
   length, as a `point3f[]` primvar in the same point order. Without it, the
   drawn loop is what the cable tries to bend back to.
 - **Rest length**: a hanging cable settles a few percent longer than its rest.
-  If frame 1 has to match the drawing, scale each cable's rest along its length
-  until it settles at the drawn length. `check` prints both.
+  Step 6 corrects it.
+- **Names**: `rigexec.name_pieces(stage, strips, ["Power", "Signal", "Hose"])`
+  puts the cables' names into every report.
 - **Tethers off**: a tether ties each point to the nearest pinned point in the
   rest shape, even one on another cable.
 - **No attract, default damping**: see the table below.
@@ -92,21 +93,39 @@ rigexec.add_wrap(stage, "/Crane/Rig/Movers/TubeWrap", tubes, strips)
 Each tube is matched to the strip it runs along, so close cables do not grab
 each other's tubes.
 
-## 6. Check it
+## 6. Settle at the drawn length
 
 ```python
-print(rigexec.explain(stage, "/Crane/Rig"))
-print(rigexec.check(stage, "/Crane/Rig", samples=6, solid=["/Crane/Boom"]))
+rigexec.fit_rest(stage, cloth.path)
 ```
 
-A good result for cables: pins stray by 0, length within a few percent of what
-it is as drawn, worst jitter below half an edge, nothing new passing through.
+Plays the first frame a few times and scales each cable's rest shape until it
+settles at the length it is drawn at, to about 0.1%. Call it last, and again
+after changing gravity, substeps or a compliance.
+
+## 7. Check it, then try things
+
+```python
+print(rigexec.check(stage, "/Crane/Rig", solid=["/Crane/Boom"],
+                    picture="crane.png"))
+print(rigexec.try_settings(
+    stage, "/Crane/Rig",
+    {"compliance": [0.0005, 0.001, 0.003], "collisionDepth": [0.05, 0.08]},
+    solid=["/Crane/Boom"], picture="tries.png"))
+```
+
+A good result for cables: pins stray by 0, length within a few percent of the
+drawn length, worst shake below half an edge, nothing new passing through.
+Whatever is left, look it up below and
+[try a few values](agents.md#try-several-things-then-choose) for it, together
+with one that pulls the other way.
 
 ## When it looks wrong
 
 | You see | Usual cause | Change |
 |---|---|---|
 | Cables stand out in hoops instead of hanging | `inputs:attract` above 0 pulls them toward the shape entering the cloth, which has the ends moved and the middle left behind | `set_attract(0)` |
+| Cables hang beside where they are drawn, at the right length | They leave the plug at another angle than drawn | Pin one or two more rows at each end. On a robot arm five rows instead of three took the first frame from 16 mm off to 3 mm. It costs the cable freedom near the plug, so compare the shake and length too |
 | Cables shake, most where they touch something | Each frame simulates from its own start | `start_cloth` |
 | Still shakes where a cable is pressed between parts | Contact is too stiff | Contact `compliance` 0.002 to 0.003. At 0.01 cables sink into the parts they touch |
 | A swing never settles, or stops dead | `inputs:damping` | 2 is a cable in air; above 5 is syrup |
