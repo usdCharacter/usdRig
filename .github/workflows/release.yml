@@ -1,26 +1,36 @@
-# Bundled usdview releases for v<major>.<minor>.0 tags.
+# Release bundles and C++ SDKs for v<major>.<minor>.0 tags and rolling nightly
+# prereleases from main.
 #
 # Each platform job builds OpenUSD 26.08 WITH usdview and Python (a cache
 # lineage separate from usdrig.yml's C++-only prefix), builds usdRig with
-# its Python bindings, the usdNoodles editor and the usdRigView launcher,
-# assembles a relocatable bundle with packaging/assemble_bundle.py, signs
-# it when signing secrets are configured, and uploads one archive. The
-# publish job attaches the three archives plus SHA256SUMS.txt to a GitHub
-# Release. See packaging/README.md for the layout and the secret list.
+# Python bindings, UsdNoodles and the launcher, builds the USD-free runtime
+# (RIGEXEC_WITH_USD=OFF), assembles and smoke-tests four archives:
+#   1. usdRig-<ver>-<slug>              self-contained usdview GUI bundle
+#   2. usdRig-headless-<ver>-<slug>     headless Python + CLI bundle (no Qt)
+#   3. usdRig-runtime-sdk-<ver>-<slug>  USD-free C++ runtime SDK
+#   4. usdRig-sdk-<ver>-<slug>          full RIGEXEC_WITH_USD=ON C++ dev SDK
+# signs them when signing secrets are configured, and uploads them. The
+# publish job attaches all archives plus SHA256SUMS.txt to a GitHub Release
+# (prerelease for nightly, latest release for v<major>.<minor>.0).
 #
 # Patch tags (v0.3.1) never trigger this workflow: the tag glob plus the
-# gate job's strict vX.Y.0 check see to that.
+# gate job's strict check see to that. See packaging/README.md for layouts
+# and the secret list.
 
 name: release
 
 on:
   push:
     tags: ["v*.*.0"]
+  schedule:
+    # Rolling nightly prerelease from main when new commits have landed.
+    - cron: "0 5 * * *"
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version to build, e.g. v0.3.0"
+        description: "Release version (e.g. v0.3.0) or 'nightly'"
         required: true
+        default: "nightly"
         type: string
       publish:
         description: "Create/update the GitHub Release for that tag"
@@ -32,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -43,41 +53,67 @@ jobs:
     outputs:
       version: ${{ steps.check.outputs.version }}
       version-num: ${{ steps.check.outputs.version-num }}
+      is-nightly: ${{ steps.check.outputs.is-nightly }}
       publish: ${{ steps.check.outputs.publish }}
+      should-run: ${{ steps.check.outputs.should-run }}
     steps:
       - name: Checkout usdRig
         uses: actions/checkout@v4
 
-      - name: Check tag shape and CMake version agreement
+      - name: Resolve release mode and validate version
         id: check
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
+          should_run=true
+          is_nightly=false
           if [ "${{ github.event_name }}" = "push" ]; then
             version="$GITHUB_REF_NAME"
             publish=true
+          elif [ "${{ github.event_name }}" = "schedule" ]; then
+            version="nightly"
+            is_nightly=true
+            publish=true
+            head_sha="$(git rev-parse HEAD)"
+            # Skip scheduled rebuilds when main has not moved since the last
+            # published nightly tag.
+            nightly_sha="$(git ls-remote origin refs/tags/nightly 'refs/tags/nightly^{}' | awk 'END { print $1 }')"
+            if [ -n "$nightly_sha" ] && [ "$nightly_sha" = "$head_sha" ]; then
+              echo "nightly already points at $head_sha; skipping scheduled build"
+              should_run=false
+            fi
           else
             version="$INPUT_VERSION"
             publish="${{ inputs.publish }}"
+            if [ "$version" = "nightly" ]; then
+              is_nightly=true
+            fi
           fi
-          if ! echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.0$'; then
-            echo "not a v<major>.<minor>.0 version: $version" >&2
-            exit 1
+
+          if [ "$is_nightly" = "false" ]; then
+            if ! echo "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.0$'; then
+              echo "not a v<major>.<minor>.0 version or 'nightly': $version" >&2
+              exit 1
+            fi
+            cmake_version="$(sed -n \
+              's/^project(rigExec VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)"
+            if [ "v$cmake_version" != "$version" ]; then
+              echo "CMakeLists.txt declares $cmake_version but the release" >&2
+              echo "is $version; bump project(rigExec VERSION ...) first." >&2
+              exit 1
+            fi
           fi
-          cmake_version="$(sed -n \
-            's/^project(rigExec VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)"
-          if [ "v$cmake_version" != "$version" ]; then
-            echo "CMakeLists.txt declares $cmake_version but the release" >&2
-            echo "is $version; bump project(rigExec VERSION ...) first." >&2
-            exit 1
-          fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "version-num=${version#v}" >> "$GITHUB_OUTPUT"
+          echo "is-nightly=$is_nightly" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "should-run=$should_run" >> "$GITHUB_OUTPUT"
 
   build:
-    name: bundle (${{ matrix.slug }})
+    name: release artifacts (${{ matrix.slug }})
     needs: gate
+    if: needs.gate.outputs.should-run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -116,7 +152,7 @@ jobs:
 
       # PySide6/PyOpenGL must be in this interpreter before OpenUSD is
       # configured: --usdview enables usdview only when they import, and
-      # this interpreter's home is what the bundle ships as app/python.
+      # this interpreter's home is what the GUI bundle ships as app/python.
       - name: Install Python build and usdview dependencies
         shell: bash
         run: |
@@ -195,7 +231,7 @@ jobs:
           test -f usd-install/bin/usdview
           test -d usd-install/lib
 
-      - name: Build and install usdRig on Windows
+      - name: Build and install usdRig + runtime SDK on Windows
         if: runner.os == 'Windows'
         shell: cmd
         run: |
@@ -208,8 +244,14 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake --install build --prefix "%GITHUB_WORKSPACE%\usdrig-install"
           if errorlevel 1 exit /b 1
+          cmake -S . -B build-runtime -G Ninja -DCMAKE_BUILD_TYPE=Release -DRIGEXEC_WITH_USD=OFF -DRIGEXEC_BUILD_TESTS=OFF
+          if errorlevel 1 exit /b 1
+          cmake --build build-runtime --parallel ${{ matrix.jobs }}
+          if errorlevel 1 exit /b 1
+          cmake --install build-runtime --prefix "%GITHUB_WORKSPACE%\usdrig-runtime-install"
+          if errorlevel 1 exit /b 1
 
-      - name: Build and install usdRig on macOS / Linux
+      - name: Build and install usdRig + runtime SDK on macOS / Linux
         if: runner.os != 'Windows'
         shell: bash
         run: |
@@ -221,50 +263,105 @@ jobs:
             -DRIGEXEC_BUILD_TESTS=OFF -DRIGEXEC_BUILD_VIEWER_LAUNCHER=ON
           cmake --build build --parallel ${{ matrix.jobs }}
           cmake --install build --prefix "$GITHUB_WORKSPACE/usdrig-install"
+          cmake -S . -B build-runtime -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DRIGEXEC_WITH_USD=OFF -DRIGEXEC_BUILD_TESTS=OFF
+          cmake --build build-runtime --parallel ${{ matrix.jobs }}
+          cmake --install build-runtime --prefix "$GITHUB_WORKSPACE/usdrig-runtime-install"
 
-      - name: Test macOS bundle relocation and launcher checks
-        if: runner.os == 'macOS'
+      - name: Run packaging unit tests
+        shell: bash
         run: |
-          python3 packaging/test_assemble_bundle.py "$PWD/build/usdRigView"
-          python3 packaging/test_sign_macos.py
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            launcher="$PWD/build/usdRigView.exe"
+          else
+            launcher="$PWD/build/usdRigView"
+          fi
+          python packaging/test_assemble_bundle.py "$launcher"
+          python packaging/test_assemble_sdk.py
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            python packaging/test_sign_macos.py
+          fi
 
       # ---- Windows: assemble, smoke, sign, zip -------------------------
-      - name: Assemble bundle (Windows)
+      - name: Assemble GUI, headless, and SDK packages (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           VERSION_NUM: ${{ needs.gate.outputs.version-num }}
         run: |
-          $bundle = "dist/usdRig-$env:VERSION_NUM-windows-x64"
+          $gui = "dist/usdRig-$env:VERSION_NUM-windows-x64"
           python packaging/assemble_bundle.py `
+            --mode gui `
             --usd-install usd-install --rig-install usdrig-install `
             --python-home "$env:pythonLocation" `
             --launcher build/usdRigView.exe `
-            --output $bundle --version "$env:VERSION_NUM" `
+            --output $gui --version "$env:VERSION_NUM" `
             --platform windows --platform-slug windows-x64 `
             --source-root . --rig-build-dir build `
             --usdnoodles-dir build/python/UsdNoodles `
             --git-sha "${{ github.sha }}" --trim-dev
-          if ($LASTEXITCODE -ne 0) { throw "assemble_bundle failed" }
-          & "$bundle/usdRigView.exe" --usdRig-check
-          if ($LASTEXITCODE -ne 0) { throw "bundle check failed" }
+          if ($LASTEXITCODE -ne 0) { throw "assemble_bundle (gui) failed" }
+          & "$gui/usdRigView.exe" --usdRig-check
+          if ($LASTEXITCODE -ne 0) { throw "gui bundle check failed" }
 
-      - name: Smoke test bundle (Windows)
+          $headless = "dist/usdRig-headless-$env:VERSION_NUM-windows-x64"
+          python packaging/assemble_bundle.py `
+            --mode headless `
+            --usd-install usd-install --rig-install usdrig-install `
+            --python-home "$env:pythonLocation" `
+            --launcher build/usdRigView.exe `
+            --output $headless --version "$env:VERSION_NUM" `
+            --platform windows --platform-slug windows-x64 `
+            --source-root . --rig-build-dir build `
+            --git-sha "${{ github.sha }}" --trim-dev
+          if ($LASTEXITCODE -ne 0) { throw "assemble_bundle (headless) failed" }
+          & "$headless/usdRig.exe" --usdRig-check
+          if ($LASTEXITCODE -ne 0) { throw "headless bundle check failed" }
+
+          $runtimeSdk = "dist/usdRig-runtime-sdk-$env:VERSION_NUM-windows-x64"
+          python packaging/assemble_sdk.py `
+            --kind runtime --install-dir usdrig-runtime-install `
+            --output $runtimeSdk --version "$env:VERSION_NUM" `
+            --platform windows --platform-slug windows-x64 `
+            --source-root . --git-sha "${{ github.sha }}"
+          if ($LASTEXITCODE -ne 0) { throw "assemble_sdk (runtime) failed" }
+          python tools/check_licenses.py --install $runtimeSdk
+          if ($LASTEXITCODE -ne 0) { throw "runtime SDK license check failed" }
+
+          $devSdk = "dist/usdRig-sdk-$env:VERSION_NUM-windows-x64"
+          python packaging/assemble_sdk.py `
+            --kind sdk --install-dir usdrig-install `
+            --output $devSdk --version "$env:VERSION_NUM" `
+            --platform windows --platform-slug windows-x64 `
+            --source-root . --rig-build-dir build `
+            --openusd-version 26.08 --python-version 3.11 `
+            --git-sha "${{ github.sha }}"
+          if ($LASTEXITCODE -ne 0) { throw "assemble_sdk (sdk) failed" }
+          python tools/check_licenses.py --install $devSdk
+          if ($LASTEXITCODE -ne 0) { throw "full SDK license check failed" }
+
+      - name: Smoke test bundles (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           VERSION_NUM: ${{ needs.gate.outputs.version-num }}
           QT_QPA_PLATFORM: offscreen
         run: |
-          $bundle = "dist/usdRig-$env:VERSION_NUM-windows-x64"
-          foreach ($line in (& "$bundle/usdRigView.exe" --usdRig-print-env)) {
-            $name, $value = $line -split "=", 2
-            Set-Item "env:$name" $value
-          }
-          & "$bundle/app/python/python.exe" -c "from pxr import Plug, Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu; rigExecUsdview._LoadRigExecImaging(); import rigexec, numpy; from UsdNoodles.native import core, render; assert Plug.Registry().GetPluginWithName('rigExecUsdview'); s = Usd.Stage.Open('$bundle/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('bundle smoke OK')"
-          if ($LASTEXITCODE -ne 0) { throw "bundle python smoke failed" }
-          & "$bundle/app/python/python.exe" "$bundle/app/usd/bin/usdview" --help | Select-Object -First 5
+          $gui = "dist/usdRig-$env:VERSION_NUM-windows-x64"
+          & "$gui/usdRigView.exe" --usdRig-python -c "from pxr import Plug, Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu; rigExecUsdview._LoadRigExecImaging(); import rigexec, numpy; from UsdNoodles.native import core, render; assert Plug.Registry().GetPluginWithName('rigExecUsdview'); s = Usd.Stage.Open('$gui/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('gui bundle smoke OK')"
+          if ($LASTEXITCODE -ne 0) { throw "gui bundle python smoke failed" }
+          & "$gui/usdRigView.exe" --usdRig-tool rigExecBake --help | Select-Object -First 5
+          if ($LASTEXITCODE -ne 0) { throw "gui bundle --usdRig-tool failed" }
+          & "$gui/usdRigView.exe" --usdRig-python "$gui/app/usd/bin/usdview" --help | Select-Object -First 5
           if ($LASTEXITCODE -ne 0) { throw "usdview --help failed" }
+
+          $headless = "dist/usdRig-headless-$env:VERSION_NUM-windows-x64"
+          & "$headless/usdRig.exe" explain "$headless/app/examples/rigexec_flat.usda" | Select-Object -First 5
+          if ($LASTEXITCODE -ne 0) { throw "headless explain failed" }
+          & "$headless/usdRig.exe" --usdRig-python -c "import importlib.util; from pxr import Usd; import rigexec, numpy; assert importlib.util.find_spec('PySide6') is None, 'PySide6 leaked into headless bundle'; rigexec.load_schema_plugin(); s = Usd.Stage.Open('$headless/app/examples/rigexec_flat.usda'); assert s is not None; print('headless bundle smoke OK')"
+          if ($LASTEXITCODE -ne 0) { throw "headless python smoke failed" }
+          & "$headless/usdRig.exe" --usdRig-tool rigExecBake --help | Select-Object -First 5
+          if ($LASTEXITCODE -ne 0) { throw "headless --usdRig-tool failed" }
 
       # usdview --help exits before _configurePlugins loads the bundled
       # plug-ins, so only a real launch catches a plug-in whose DLLs the
@@ -281,6 +378,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "GUI launch failed for rigexec_flat.usda" }
           & "$bundle/usdRigView.exe" "$bundle/app/examples/ArmShotAnim.usda" --norender --quitAfterStartup
           if ($LASTEXITCODE -ne 0) { throw "GUI launch failed for ArmShotAnim.usda" }
+
+      - name: Smoke test SDK CMake consumers (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          VERSION_NUM: ${{ needs.gate.outputs.version-num }}
+        run: |
+          call bin\_vcvars.bat
+          if errorlevel 1 exit /b 1
+          set "RUNTIME_SDK=%GITHUB_WORKSPACE%\dist\usdRig-runtime-sdk-%VERSION_NUM%-windows-x64"
+          set "DEV_SDK=%GITHUB_WORKSPACE%\dist\usdRig-sdk-%VERSION_NUM%-windows-x64"
+          set "USD=%GITHUB_WORKSPACE%\usd-install"
+          cmake -S tests/installedEngine -B build-smoke-runtime -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%RUNTIME_SDK%"
+          if errorlevel 1 exit /b 1
+          cmake --build build-smoke-runtime --parallel ${{ matrix.jobs }}
+          if errorlevel 1 exit /b 1
+          ctest --test-dir build-smoke-runtime --output-on-failure
+          if errorlevel 1 exit /b 1
+          cmake -S tests/installedScene -B build-smoke-sdk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="%DEV_SDK%;%USD%" -DrigExec_USD_INSTALL_DIR="%USD%"
+          if errorlevel 1 exit /b 1
+          cmake --build build-smoke-sdk --parallel ${{ matrix.jobs }}
+          if errorlevel 1 exit /b 1
+          ctest --test-dir build-smoke-sdk --output-on-failure
+          if errorlevel 1 exit /b 1
 
       # The launcher must not inherit another USD/Python install from the
       # caller's environment (foreign pxr modules, plug-ins, or stale
@@ -310,7 +431,7 @@ jobs:
             throw "PXR_USD_WINDOWS_DLL_PATH does not pin the bundle: $dll"
           }
 
-      - name: Sign bundle (Windows, when configured)
+      - name: Sign packages (Windows, when configured)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
@@ -319,7 +440,6 @@ jobs:
           WINDOWS_SIGNING_CERT_PASSWORD: ${{ secrets.WINDOWS_SIGNING_CERT_PASSWORD }}
           WINDOWS_SIGNING_THUMBPRINT: ${{ secrets.WINDOWS_SIGNING_THUMBPRINT }}
         run: |
-          $bundle = "dist/usdRig-$env:VERSION_NUM-windows-x64"
           if ($env:WINDOWS_SIGNING_CERT_BASE64) {
             $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
             [IO.File]::WriteAllBytes($pfx,
@@ -330,20 +450,34 @@ jobs:
               -CertStoreLocation Cert:\CurrentUser\My -Password $secure
             $env:WINDOWS_SIGNING_THUMBPRINT = $cert.Thumbprint
           }
-          & packaging/sign-windows.ps1 -Bundle $bundle
+          foreach ($pkg in @(
+            "dist/usdRig-$env:VERSION_NUM-windows-x64",
+            "dist/usdRig-headless-$env:VERSION_NUM-windows-x64",
+            "dist/usdRig-runtime-sdk-$env:VERSION_NUM-windows-x64",
+            "dist/usdRig-sdk-$env:VERSION_NUM-windows-x64"
+          )) {
+            & packaging/sign-windows.ps1 -Bundle $pkg
+          }
 
-      - name: Zip bundle (Windows)
+      - name: Zip packages (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         env:
           VERSION_NUM: ${{ needs.gate.outputs.version-num }}
         run: |
-          Compress-Archive `
-            -Path "dist/usdRig-$env:VERSION_NUM-windows-x64" `
-            -DestinationPath "dist/usdRig-$env:VERSION_NUM-windows-x64.zip"
+          foreach ($name in @(
+            "usdRig-$env:VERSION_NUM-windows-x64",
+            "usdRig-headless-$env:VERSION_NUM-windows-x64",
+            "usdRig-runtime-sdk-$env:VERSION_NUM-windows-x64",
+            "usdRig-sdk-$env:VERSION_NUM-windows-x64"
+          )) {
+            Compress-Archive `
+              -Path "dist/$name" `
+              -DestinationPath "dist/$name.zip"
+          }
 
       # ---- macOS: assemble, smoke, sign + notarize, tar ----------------
-      - name: Assemble, smoke, sign and tar bundle (macOS)
+      - name: Assemble, smoke, sign and tar packages (macOS)
         if: runner.os == 'macOS'
         shell: bash
         env:
@@ -355,10 +489,11 @@ jobs:
           AC_API_KEY_ID: ${{ secrets.AC_API_KEY_ID }}
           AC_API_ISSUER_ID: ${{ secrets.AC_API_ISSUER_ID }}
           AC_API_KEY_BASE64: ${{ secrets.AC_API_KEY_BASE64 }}
-          # Published releases must ship signed + notarized: the
-          # signing script fails instead of warn-skipping when this
-          # is 1. Test dispatches (publish=false) may stay unsigned.
-          RIGEXEC_REQUIRE_NOTARIZATION: ${{ needs.gate.outputs.publish == 'true' && '1' || '0' }}
+          # Published stable releases must ship signed + notarized: the
+          # signing script fails instead of warn-skipping when this is 1.
+          # Nightly and test dispatches still sign + notarize whenever the
+          # secrets are configured.
+          RIGEXEC_REQUIRE_NOTARIZATION: ${{ needs.gate.outputs.publish == 'true' && needs.gate.outputs.is-nightly != 'true' && '1' || '0' }}
         run: |
           # Signing material never outlives this step, even on failure.
           cleanup_signing() {
@@ -369,23 +504,69 @@ jobs:
             fi
           }
           trap cleanup_signing EXIT
-          bundle="dist/usdRig-$VERSION_NUM-macos-arm64"
+
+          gui="dist/usdRig-$VERSION_NUM-macos-arm64"
           python3 packaging/assemble_bundle.py \
+            --mode gui \
             --usd-install usd-install --rig-install usdrig-install \
             --python-home "$pythonLocation" \
             --launcher build/usdRigView \
-            --output "$bundle" --version "$VERSION_NUM" \
+            --output "$gui" --version "$VERSION_NUM" \
             --platform macos --platform-slug macos-arm64 \
             --source-root . --rig-build-dir build \
             --usdnoodles-dir build/python/UsdNoodles \
             --git-sha "${{ github.sha }}" --trim-dev
-          exe="$bundle/usdRigView.app/Contents/MacOS/usdRigView"
+          exe="$gui/usdRigView.app/Contents/MacOS/usdRigView"
           "$exe" --usdRig-check
-          while IFS='=' read -r name value; do
-            export "$name=$value"
-          done < <("$exe" --usdRig-print-env)
-          "$bundle/usdRigView.app/Contents/Resources/app/python/bin/python3" \
-            -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$bundle/usdRigView.app/Contents/Resources/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('bundle smoke OK')"
+          "$exe" --usdRig-python \
+            -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$gui/usdRigView.app/Contents/Resources/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('gui bundle smoke OK')"
+          "$exe" --usdRig-tool rigExecBake --help | head -5
+
+          headless="dist/usdRig-headless-$VERSION_NUM-macos-arm64"
+          python3 packaging/assemble_bundle.py \
+            --mode headless \
+            --usd-install usd-install --rig-install usdrig-install \
+            --python-home "$pythonLocation" \
+            --launcher build/usdRigView \
+            --output "$headless" --version "$VERSION_NUM" \
+            --platform macos --platform-slug macos-arm64 \
+            --source-root . --rig-build-dir build \
+            --git-sha "${{ github.sha }}" --trim-dev
+          "$headless/usdRig" --usdRig-check
+          "$headless/usdRig" explain "$headless/app/examples/rigexec_flat.usda" | head -5
+          "$headless/usdRig" --usdRig-python \
+            -c "import importlib.util; from pxr import Usd; import rigexec, numpy; assert importlib.util.find_spec('PySide6') is None; rigexec.load_schema_plugin(); s = Usd.Stage.Open('$headless/app/examples/rigexec_flat.usda'); assert s is not None; print('headless bundle smoke OK')"
+          "$headless/usdRig" --usdRig-tool rigExecBake --help | head -5
+
+          runtime_sdk="dist/usdRig-runtime-sdk-$VERSION_NUM-macos-arm64"
+          python3 packaging/assemble_sdk.py \
+            --kind runtime --install-dir usdrig-runtime-install \
+            --output "$runtime_sdk" --version "$VERSION_NUM" \
+            --platform macos --platform-slug macos-arm64 \
+            --source-root . --git-sha "${{ github.sha }}"
+          python3 tools/check_licenses.py --install "$runtime_sdk"
+          cmake -S tests/installedEngine -B build-smoke-runtime -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/$runtime_sdk"
+          cmake --build build-smoke-runtime --parallel ${{ matrix.jobs }}
+          ctest --test-dir build-smoke-runtime --output-on-failure
+
+          dev_sdk="dist/usdRig-sdk-$VERSION_NUM-macos-arm64"
+          python3 packaging/assemble_sdk.py \
+            --kind sdk --install-dir usdrig-install \
+            --output "$dev_sdk" --version "$VERSION_NUM" \
+            --platform macos --platform-slug macos-arm64 \
+            --source-root . --rig-build-dir build \
+            --openusd-version 26.08 --python-version 3.11 \
+            --git-sha "${{ github.sha }}"
+          python3 tools/check_licenses.py --install "$dev_sdk"
+          cmake -S tests/installedScene -B build-smoke-sdk -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/$dev_sdk;$PWD/usd-install" \
+            -DrigExec_USD_INSTALL_DIR="$PWD/usd-install"
+          cmake --build build-smoke-sdk --parallel ${{ matrix.jobs }}
+          ctest --test-dir build-smoke-sdk --output-on-failure
+
           if [ -n "${MACOS_CERTIFICATE_BASE64:-}" ]; then
             keychain="$RUNNER_TEMP/signing.keychain-db"
             p12="$RUNNER_TEMP/certificate.p12"
@@ -412,28 +593,36 @@ jobs:
             export AC_API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8"
             echo "$AC_API_KEY_BASE64" | base64 --decode > "$AC_API_KEY_PATH"
           fi
-          bash packaging/sign-macos.sh "$bundle"
+
+          bash packaging/sign-macos.sh "$gui"
           # The pre-sign smoke proves nothing about the hardened
           # runtime: re-check the signed + notarized bundle launches.
           "$exe" --usdRig-check
-          while IFS='=' read -r name value; do
-            export "$name=$value"
-          done < <("$exe" --usdRig-print-env)
-          "$bundle/usdRigView.app/Contents/Resources/app/python/bin/python3" \
-            -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$bundle/usdRigView.app/Contents/Resources/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('signed bundle smoke OK')"
-          tar -C dist -czf "$bundle.tar.gz" "$(basename "$bundle")"
+          "$exe" --usdRig-python \
+            -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$gui/usdRigView.app/Contents/Resources/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('signed gui bundle smoke OK')"
 
-      - name: Verify extracted macOS bundle without host Python
+          bash packaging/sign-macos.sh --dir "$headless"
+          "$headless/usdRig" --usdRig-check
+          "$headless/usdRig" --usdRig-python \
+            -c "from pxr import Usd; import rigexec, numpy; rigexec.load_schema_plugin(); print('signed headless bundle smoke OK')"
+
+          for pkg in "$gui" "$headless" "$runtime_sdk" "$dev_sdk"; do
+            tar -C dist -czf "$pkg.tar.gz" "$(basename "$pkg")"
+          done
+
+      - name: Verify extracted macOS bundles without host Python
         if: runner.os == 'macOS'
         shell: bash
         env:
           VERSION_NUM: ${{ needs.gate.outputs.version-num }}
         run: |
-          # Test the archive users receive, at a different path containing spaces.
+          # Test the archives users receive, at a different path containing spaces.
           probe="$RUNNER_TEMP/relocated bundle"
           mkdir -p "$probe"
           tar -xzf "dist/usdRig-$VERSION_NUM-macos-arm64.tar.gz" -C "$probe"
+          tar -xzf "dist/usdRig-headless-$VERSION_NUM-macos-arm64.tar.gz" -C "$probe"
           exe="$probe/usdRig-$VERSION_NUM-macos-arm64/usdRigView.app/Contents/MacOS/usdRigView"
+          headless_exe="$probe/usdRig-headless-$VERSION_NUM-macos-arm64/usdRig"
           framework=/Library/Frameworks/Python.framework
           hidden="$RUNNER_TEMP/host-Python.framework"
           restore_python() {
@@ -461,35 +650,88 @@ jobs:
           codesign --verify --deep --strict "$app_bundle"
           codesign --verify --strict "$app_bundle/Contents/Resources/app/python/Python"
 
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            "$headless_exe" --usdRig-check
+          hstage="$probe/usdRig-headless-$VERSION_NUM-macos-arm64/app/examples/rigexec_flat.usda"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            "$headless_exe" explain "$hstage" | head -5
+
       # ---- Linux: assemble, smoke, tar ---------------------------------
-      - name: Assemble, smoke and tar bundle (Linux)
+      - name: Assemble, smoke and tar packages (Linux)
         if: runner.os == 'Linux'
         shell: bash
         env:
           VERSION_NUM: ${{ needs.gate.outputs.version-num }}
           QT_QPA_PLATFORM: offscreen
         run: |
-          bundle="dist/usdRig-$VERSION_NUM-linux-x64"
+          gui="dist/usdRig-$VERSION_NUM-linux-x64"
           python3 packaging/assemble_bundle.py \
+            --mode gui \
             --usd-install usd-install --rig-install usdrig-install \
             --python-home "$pythonLocation" \
             --launcher build/usdRigView \
-            --output "$bundle" --version "$VERSION_NUM" \
+            --output "$gui" --version "$VERSION_NUM" \
             --platform linux --platform-slug linux-x64 \
             --source-root . --rig-build-dir build \
             --usdnoodles-dir build/python/UsdNoodles \
             --git-sha "${{ github.sha }}" --trim-dev
-          "$bundle/usdRigView" --usdRig-check
-          while IFS='=' read -r name value; do
-            export "$name=$value"
-          done < <("$bundle/usdRigView" --usdRig-print-env)
-          "$bundle/app/python/bin/python3" \
-            -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$bundle/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('bundle smoke OK')"
-          "$bundle/app/python/bin/python3" "$bundle/app/usd/bin/usdview" \
+          "$gui/usdRigView" --usdRig-check
+          "$gui/usdRigView" --usdRig-python \
+            -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$gui/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('gui bundle smoke OK')"
+          "$gui/usdRigView" --usdRig-tool rigExecBake --help | head -5
+          "$gui/usdRigView" --usdRig-python "$gui/app/usd/bin/usdview" \
             --help | head -5
-          tar -C dist -czf "$bundle.tar.gz" "$(basename "$bundle")"
 
-      - name: Upload bundle archive
+          headless="dist/usdRig-headless-$VERSION_NUM-linux-x64"
+          python3 packaging/assemble_bundle.py \
+            --mode headless \
+            --usd-install usd-install --rig-install usdrig-install \
+            --python-home "$pythonLocation" \
+            --launcher build/usdRigView \
+            --output "$headless" --version "$VERSION_NUM" \
+            --platform linux --platform-slug linux-x64 \
+            --source-root . --rig-build-dir build \
+            --git-sha "${{ github.sha }}" --trim-dev
+          "$headless/usdRig" --usdRig-check
+          "$headless/usdRig" explain "$headless/app/examples/rigexec_flat.usda" | head -5
+          "$headless/usdRig" --usdRig-python \
+            -c "import importlib.util; from pxr import Usd; import rigexec, numpy; assert importlib.util.find_spec('PySide6') is None; rigexec.load_schema_plugin(); s = Usd.Stage.Open('$headless/app/examples/rigexec_flat.usda'); assert s is not None; print('headless bundle smoke OK')"
+          "$headless/usdRig" --usdRig-tool rigExecBake --help | head -5
+
+          runtime_sdk="dist/usdRig-runtime-sdk-$VERSION_NUM-linux-x64"
+          python3 packaging/assemble_sdk.py \
+            --kind runtime --install-dir usdrig-runtime-install \
+            --output "$runtime_sdk" --version "$VERSION_NUM" \
+            --platform linux --platform-slug linux-x64 \
+            --source-root . --git-sha "${{ github.sha }}"
+          python3 tools/check_licenses.py --install "$runtime_sdk"
+          cmake -S tests/installedEngine -B build-smoke-runtime -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/$runtime_sdk"
+          cmake --build build-smoke-runtime --parallel ${{ matrix.jobs }}
+          ctest --test-dir build-smoke-runtime --output-on-failure
+
+          dev_sdk="dist/usdRig-sdk-$VERSION_NUM-linux-x64"
+          python3 packaging/assemble_sdk.py \
+            --kind sdk --install-dir usdrig-install \
+            --output "$dev_sdk" --version "$VERSION_NUM" \
+            --platform linux --platform-slug linux-x64 \
+            --source-root . --rig-build-dir build \
+            --openusd-version 26.08 --python-version 3.11 \
+            --git-sha "${{ github.sha }}"
+          python3 tools/check_licenses.py --install "$dev_sdk"
+          cmake -S tests/installedScene -B build-smoke-sdk -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$PWD/$dev_sdk;$PWD/usd-install" \
+            -DrigExec_USD_INSTALL_DIR="$PWD/usd-install"
+          cmake --build build-smoke-sdk --parallel ${{ matrix.jobs }}
+          ctest --test-dir build-smoke-sdk --output-on-failure
+
+          for pkg in "$gui" "$headless" "$runtime_sdk" "$dev_sdk"; do
+            tar -C dist -czf "$pkg.tar.gz" "$(basename "$pkg")"
+          done
+
+      - name: Upload release archives
         uses: actions/upload-artifact@v4
         with:
           name: bundle-${{ matrix.slug }}
@@ -502,7 +744,7 @@ jobs:
   publish:
     name: publish GitHub Release
     needs: [gate, build]
-    if: needs.gate.outputs.publish == 'true'
+    if: needs.gate.outputs.should-run == 'true' && needs.gate.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -513,51 +755,75 @@ jobs:
 
       # Every value below is read from its source of truth at publish
       # time, so the notes cannot restate a stale version: the API
-      # version from CMakeLists.txt, the .rigexec format range from
-      # format.h, and the OpenUSD/Python pins from this workflow.
+      # version from CMakeLists.txt, the .rigexec format and ABI versions
+      # from the headers, and the OpenUSD/Python pins from this workflow.
       - name: Compatibility notes
         env:
           VERSION_NUM: ${{ needs.gate.outputs.version-num }}
+          IS_NIGHTLY: ${{ needs.gate.outputs.is-nightly }}
+          BUILD_SHA: ${{ github.sha }}
         run: |
           api="$(sed -n \
             's/^project(rigExec VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)"
           format="$(sed -n \
             's/^inline constexpr uint32_t RigExecFormatVersion = \([0-9]*\);/\1/p' \
             libs/rigExecBinary/format.h)"
-          oldest="$(sed -n \
-            's/^inline constexpr uint32_t RigExecFormatOldestReadable = \([0-9]*\);/\1/p' \
-            libs/rigExecBinary/format.h)"
+          registry_abi="$(sed -n \
+            's/^inline constexpr uint32_t kRigExecRegistryAbiVersion = \([0-9]*\);/\1/p' \
+            libs/rigExec/api/registry.h)"
+          binder_abi="$(sed -n \
+            's/^inline constexpr uint32_t kRigExecExternalOpBinderAbiVersion = \([0-9]*\);/\1/p' \
+            libs/rigExecScene/externalOps.h)"
           usd="$(grep -A5 'Checkout OpenUSD' .github/workflows/release.yml | \
             sed -n 's/.*ref: v\([0-9.]*\)/\1/p' | head -1)"
           python="$(sed -n \
             's/.*python-version: "\([0-9.]*\)"/\1/p' \
             .github/workflows/release.yml | head -1)"
-          for value in "$api" "$format" "$oldest" "$usd" "$python"; do
+          for value in "$api" "$format" "$registry_abi" "$binder_abi" "$usd" "$python"; do
             if [ -z "$value" ]; then
               echo "could not derive a compatibility version" >&2
               exit 1
             fi
           done
-          if [ "$api" != "$VERSION_NUM" ]; then
+          if [ "$IS_NIGHTLY" != "true" ] && [ "$api" != "$VERSION_NUM" ]; then
             echo "CMake API version $api != release $VERSION_NUM" >&2
             exit 1
           fi
+          short_sha="${BUILD_SHA:0:8}"
           cat > release-notes.md <<EOF
           ## Compatibility
 
           | | |
           |---|---|
-          | usdRig API | $api (0.x: APIs and file formats may change without notice) |
-          | OpenUSD | $usd with OpenExec (bundled in every download; no separate install needed) |
-          | Python | $python (bundled) |
-          | \`.rigexec\` format | writes format $format; reads formats $oldest-$format |
+          | usdRig API | $api (commit \`$short_sha\`; 0.x APIs and file formats may change without notice) |
+          | OpenUSD | $usd with OpenExec (bundled in GUI and headless downloads; required on \`CMAKE_PREFIX_PATH\` for \`usdRig-sdk\`) |
+          | Python | $python (bundled in GUI and headless downloads) |
+          | \`.rigexec\` format | \`$format\` (writer and reader) |
+          | Op plugin ABI | registry \`$registry_abi\`, binder \`$binder_abi\` |
           | Platforms | Windows x64, macOS Apple Silicon (macOS 13+), Linux Ubuntu x86-64 |
 
-          The macOS download is signed with Developer ID and notarized by Apple.
+          ## Downloads
+
+          | Archive | Audience | Quick start |
+          |---|---|---|
+          | \`usdRig-$VERSION_NUM-<platform>\` | Interactive \`usdview\` GUI + TouchPose + Shape Editor + UsdNoodles + Python/CLI | \`./usdRigView stage.usda\` (or \`--usdRig-python\` / \`--usdRig-tool\`) |
+          | \`usdRig-headless-$VERSION_NUM-<platform>\` | AI agents, CI, and headless Python/CLI automation (no Qt/PySide6) | \`./usdRig explain rig.usda\`, \`./usdRig --usdRig-python ...\`, \`./usdRig --usdRig-tool rigExecBake ...\` |
+          | \`usdRig-runtime-sdk-$VERSION_NUM-<platform>\` | Game engines (Godot, Unreal, Unity) and USD-free C++ playback (\`RIGEXEC_WITH_USD=OFF\`) | \`find_package(rigExec CONFIG REQUIRED)\` + \`rigExec::rigExecRuntime\` |
+          | \`usdRig-sdk-$VERSION_NUM-<platform>\` | C++ apps, DCC plugins, and external op plugins (\`RIGEXEC_WITH_USD=ON\`) | \`find_package(rigExec CONFIG REQUIRED)\` + \`rigExec::rigExecScene\` |
+
+          The macOS downloads are signed with Developer ID and notarized by Apple when signing credentials are configured.
           EOF
           cat release-notes.md
 
-      - name: Download all bundles
+      - name: Update rolling nightly tag
+        if: needs.gate.outputs.is-nightly == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f nightly "${{ github.sha }}"
+          git push -f origin refs/tags/nightly
+
+      - name: Download all release archives
         uses: actions/download-artifact@v4
         with:
           pattern: bundle-*
@@ -588,9 +854,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.gate.outputs.version }}
-          name: usdRig ${{ needs.gate.outputs.version }}
+          name: ${{ needs.gate.outputs.is-nightly == 'true' && 'usdRig nightly (main)' || format('usdRig {0}', needs.gate.outputs.version) }}
           body_path: release-notes.md
-          generate_release_notes: true
+          prerelease: ${{ needs.gate.outputs.is-nightly == 'true' }}
+          make_latest: ${{ needs.gate.outputs.is-nightly != 'true' && 'true' || 'false' }}
+          generate_release_notes: ${{ needs.gate.outputs.is-nightly != 'true' }}
           fail_on_unmatched_files: true
           files: |
             release-assets/usdRig-*.zip

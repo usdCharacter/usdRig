@@ -18,9 +18,12 @@ compiled operation graph in memory, without changing the source stage, then
 publishes the result through Hydra for playback in `usdview`. OpenUSD
 describes the rig; RigExec is the rigging layer that computes it.
 
-- 📦 **Try it now:** download a self-contained release bundle (no OpenUSD, Python,
-  or Qt install needed) from the [latest release](https://github.com/usdCharacter/usdRig/releases/latest) —
-  Windows `.zip`, macOS (Apple Silicon) and Linux (Ubuntu x86-64) `.tar.gz`.
+- 📦 **Try it now:** download precompiled bundles and C++ SDKs (GUI `usdview`,
+  headless Python/CLI for agents, USD-free Runtime SDK, and full C++ Dev SDK)
+  from [GitHub Releases](https://github.com/usdCharacter/usdRig/releases)
+  ([latest stable](https://github.com/usdCharacter/usdRig/releases/latest) or
+  the rolling `nightly` prerelease) — Windows `.zip`, macOS (Apple Silicon)
+  and Linux (Ubuntu x86-64) `.tar.gz`.
 - 📖 **Documentation:** [usdcharacter.github.io/usdRig](https://usdcharacter.github.io/usdRig/)
 - 🤖 **Rigging with an AI agent, or from Python:** start with the one-page
   [agent guide](docs/guide/agents.md).

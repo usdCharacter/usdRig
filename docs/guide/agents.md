@@ -8,6 +8,22 @@ One page for a program, or a person, writing a rig in Python. It covers what
 most rigs need; the [node pages](../index.md) have every parameter.
 [Hanging cables](hanging-cables.md) is the recipe for cables, straps and hoses.
 
+## Quick start without building OpenUSD
+
+Download a `usdRig-headless-*` archive from
+[GitHub Releases](https://github.com/usdCharacter/usdRig/releases) (latest
+stable or the rolling `nightly` prerelease from `main`), extract it, and run
+the bundled `usdRig` launcher directly — no OpenUSD, Python, Qt, or GPU setup
+is needed:
+
+```sh
+./usdRig --usdRig-check
+./usdRig explain rig.usda
+./usdRig check rig.usda --solid /Robot/Arm --picture sheet.png
+./usdRig --usdRig-python my_rig_builder.py
+./usdRig --usdRig-tool rigExecBake rig.usda -o rig.rigexec
+```
+
 ## The model in five lines
 
 - A rig is a `RigExecRoot` prim. Everything under it is data on the stage.

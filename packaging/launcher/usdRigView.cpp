@@ -16,14 +16,26 @@
 // child tools); on Windows PXR_USD_WINDOWS_DLL_PATH pins USD's own DLL
 // search to the bundle so PATH entries cannot shadow its libraries.
 //
-// Modes:
-//   usdRigView [stage.usda] [usdview flags...]   launch (default)
+// Modes (GUI bundle — usdRigView):
+//   usdRigView [stage.usda] [usdview flags...]   launch usdview (default)
+//   usdRigView --usdRig-python [python args...]  run bundled Python
+//   usdRigView --usdRig-tool <name> [args...]    run bundled CLI tool
 //   usdRigView --usdRig-check                    verify the bundle only
 //   usdRigView --usdRig-print-env                print the computed env
 //
-// With no arguments a blank stage is written to the temp directory and
-// opened, matching bin/launch_usdview.bat / bin/usdview.sh.
+// Modes (Headless bundle — usdRig):
+//   usdRig [explain|check|try|picture ...]       run python -m rigexec
+//   usdRig --usdRig-python [python args...]      run bundled Python
+//   usdRig --usdRig-tool <name> [args...]        run bundled CLI tool
+//   usdRig --usdRig-check                        verify the bundle only
+//   usdRig --usdRig-print-env                    print the computed env
+//
+// With no arguments a GUI bundle writes a blank stage to the temp directory
+// and opens it, matching bin/launch_usdview.bat / bin/usdview.sh. A headless
+// bundle prints usage.
 
+#include <algorithm>
+#include <cctype>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
@@ -53,6 +65,8 @@ namespace {
 namespace fs = std::filesystem;
 
 struct Bundle {
+    bool headless = false;
+    std::string launcherName = "usdRigView";
     fs::path root;
     fs::path app;
     fs::path python;
@@ -333,6 +347,15 @@ FindPython(const fs::path &app)
 #endif
 }
 
+std::string
+LowerAscii(std::string text)
+{
+    for (char &ch : text) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    return text;
+}
+
 Bundle
 LocateBundle()
 {
@@ -342,11 +365,14 @@ LocateBundle()
         bundle.problems.push_back("cannot determine the executable path");
         return bundle;
     }
+    const std::string stem = exe.stem().string();
+    bundle.headless = (LowerAscii(stem) == "usdrig");
+    bundle.launcherName = bundle.headless ? "usdRig" : "usdRigView";
     const fs::path exeDir = exe.parent_path();
 #if defined(__APPLE__)
     // <root>/usdRigView.app/Contents/MacOS/usdRigView with the payload in
-    // Contents/Resources/app; a plain directory bundle keeps the POSIX
-    // layout below, so local test bundles work on macOS too.
+    // Contents/Resources/app; a plain directory bundle (including headless
+    // bundles and local test bundles) keeps the POSIX layout below.
     if (exeDir.filename() == "MacOS" &&
         exeDir.parent_path().filename() == "Contents") {
         const fs::path contents = exeDir.parent_path();
@@ -368,32 +394,38 @@ LocateBundle()
     bundle.usdSitePackages = FindUsdSitePackages(app / "usd");
     bundle.imagingLibrary = app / "rig" / "lib" / ImagingFileName();
 
-    const fs::path sharedMenu =
-        app / "rig" / "lib" / "python" / "usdRigViewMenu.py";
-    if (!IsFile(sharedMenu)) {
-        bundle.problems.push_back("missing shared viewer menu: " +
-                                  sharedMenu.string());
-    }
-
     struct Requirement {
         fs::path path;
         const char *what;
     };
-    const Requirement required[] = {
+    std::vector<Requirement> required = {
         {bundle.python, "bundled Python interpreter"},
-        {bundle.usdview, "bundled usdview script"},
         {bundle.usdSitePackages, "USD Python packages (pxr)"},
         {bundle.imagingLibrary, "RigExec imaging library"},
         {app / "rig" / "lib" / "usd" / "rigExecSchema" / "resources" /
              "plugInfo.json",
          "RigExec schema plugInfo"},
-        {app / "rig" / "lib" / "usd" / "rigExecImaging" / "resources" /
-             "plugInfo.json",
-         "RigExec imaging plugInfo"},
-        {app / "plugins" / "touchPose" / "plugInfo.json", "TouchPose plug-in"},
-        {app / "plugins" / "shapeEditor" / "plugInfo.json",
-         "Shape Editor plug-in"},
     };
+    if (bundle.headless) {
+        required.push_back(
+            {app / "rig" / "lib" / "python" / "rigexec" / "__init__.py",
+             "rigexec Python package"});
+    } else {
+        const fs::path sharedMenu =
+            app / "rig" / "lib" / "python" / "usdRigViewMenu.py";
+        if (!IsFile(sharedMenu)) {
+            bundle.problems.push_back("missing shared viewer menu: " +
+                                      sharedMenu.string());
+        }
+        required.push_back({bundle.usdview, "bundled usdview script"});
+        required.push_back({app / "rig" / "lib" / "usd" / "rigExecImaging" /
+                                "resources" / "plugInfo.json",
+                            "RigExec imaging plugInfo"});
+        required.push_back({app / "plugins" / "touchPose" / "plugInfo.json",
+                            "TouchPose plug-in"});
+        required.push_back({app / "plugins" / "shapeEditor" / "plugInfo.json",
+                            "Shape Editor plug-in"});
+    }
     for (const Requirement &item : required) {
         if (!IsFile(item.path) && !IsDir(item.path)) {
             bundle.problems.push_back(std::string("missing ") + item.what +
@@ -529,8 +561,10 @@ BuildEnv(const Bundle &bundle)
 #endif
     env.emplace_back("PYTHONHOME", bundle.pythonHome.string());
     env.emplace_back("RIGEXEC_IMAGING_DLL", bundle.imagingLibrary.string());
-    env.emplace_back("TOUCHPOSE_PLUGIN_DIR",
-                     (app / "plugins" / "touchPose").string());
+    const fs::path touchPoseDir = app / "plugins" / "touchPose";
+    if (IsDir(touchPoseDir)) {
+        env.emplace_back("TOUCHPOSE_PLUGIN_DIR", touchPoseDir.string());
+    }
     env.emplace_back("PYTHONNOUSERSITE", "1");
     env.emplace_back("PYTHONDONTWRITEBYTECODE", "1");
     return env;
@@ -577,15 +611,98 @@ WriteBlankStage()
 int
 ReportProblems(const Bundle &bundle)
 {
+    const char *name = bundle.launcherName.c_str();
     for (const std::string &problem : bundle.problems) {
-        std::fprintf(stderr, "usdRigView: %s\n", problem.c_str());
+        std::fprintf(stderr, "%s: %s\n", name, problem.c_str());
     }
     std::fprintf(stderr,
-                 "usdRigView: this bundle cannot run as packaged; re-extract "
-                 "the whole archive and keep usdRigView beside its app "
+                 "%s: this bundle cannot run as packaged; re-extract "
+                 "the whole archive and keep %s beside its app "
                  "folder, and report non-relocatable dependencies to the "
-                 "publisher (re-extracting cannot fix those).\n");
+                 "publisher (re-extracting cannot fix those).\n",
+                 name, name);
     return 2;
+}
+
+bool
+IsValidToolName(const std::string &name)
+{
+    if (name.empty() || name == "." || name == "..") {
+        return false;
+    }
+    return name.find('/') == std::string::npos &&
+           name.find('\\') == std::string::npos;
+}
+
+bool
+IsPythonScript(const fs::path &path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    std::string line;
+    if (!std::getline(in, line)) {
+        return false;
+    }
+    if (line.size() < 2 || line[0] != '#' || line[1] != '!') {
+        return false;
+    }
+    return LowerAscii(line).find("python") != std::string::npos;
+}
+
+fs::path
+ResolveTool(const Bundle &bundle, const std::string &name)
+{
+    const fs::path dirs[] = {
+        bundle.app / "rig" / "bin",
+        bundle.app / "usd" / "bin",
+    };
+    for (const fs::path &dir : dirs) {
+        const fs::path direct = dir / name;
+        if (IsFile(direct)) {
+            return direct;
+        }
+#if defined(_WIN32)
+        const fs::path withExe = dir / (name + ".exe");
+        if (IsFile(withExe)) {
+            return withExe;
+        }
+#endif
+    }
+    return fs::path();
+}
+
+std::vector<std::string>
+ListToolsInDir(const fs::path &dir)
+{
+    std::vector<std::string> names;
+    std::error_code ec;
+    if (!IsDir(dir)) {
+        return names;
+    }
+    for (const fs::directory_entry &entry : fs::directory_iterator(dir, ec)) {
+        if (ec || !entry.is_regular_file(ec)) {
+            continue;
+        }
+        names.push_back(entry.path().filename().string());
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+void
+PrintHeadlessUsage(const Bundle &bundle)
+{
+    const char *name = bundle.launcherName.c_str();
+    std::printf(
+        "Usage:\n"
+        "  %s <explain|check|try|picture> [args...]   run python -m rigexec\n"
+        "  %s --usdRig-python [python args...]        run bundled Python\n"
+        "  %s --usdRig-tool <name> [tool args...]     run bundled CLI tool\n"
+        "  %s --usdRig-check                          verify the bundle\n"
+        "  %s --usdRig-print-env                      print bundle env\n",
+        name, name, name, name, name);
 }
 
 #if defined(_WIN32)
@@ -632,15 +749,14 @@ QuoteInto(std::wstring &out, const std::wstring &arg)
 }
 
 int
-LaunchWindows(const Bundle &bundle, const Env &env,
-              const std::vector<std::string> &args)
+LaunchProcess(const fs::path &program,
+              const std::vector<std::string> &programArgs, const Env &env,
+              const std::string &launcherName)
 {
     ApplyEnv(env);
     std::wstring cmdline;
-    QuoteInto(cmdline, Widen(bundle.python.string()));
-    cmdline += L' ';
-    QuoteInto(cmdline, Widen(bundle.usdview.string()));
-    for (const std::string &arg : args) {
+    QuoteInto(cmdline, Widen(program.string()));
+    for (const std::string &arg : programArgs) {
         cmdline += L' ';
         QuoteInto(cmdline, Widen(arg));
     }
@@ -651,9 +767,8 @@ LaunchWindows(const Bundle &bundle, const Env &env,
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(nullptr, mutableCmd.data(), nullptr, nullptr, TRUE, 0,
                         nullptr, nullptr, &startup, &process)) {
-        std::fprintf(stderr,
-                     "usdRigView: failed to start bundled Python "
-                     "(error %lu).\n",
+        std::fprintf(stderr, "%s: failed to start %s (error %lu).\n",
+                     launcherName.c_str(), program.string().c_str(),
                      static_cast<unsigned long>(GetLastError()));
         return 1;
     }
@@ -663,6 +778,30 @@ LaunchWindows(const Bundle &bundle, const Env &env,
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
     return static_cast<int>(code);
+}
+
+#else
+
+int
+LaunchProcess(const fs::path &program,
+              const std::vector<std::string> &programArgs, const Env &env,
+              const std::string &launcherName)
+{
+    ApplyEnv(env);
+    std::vector<std::string> execArgs;
+    execArgs.reserve(programArgs.size() + 1);
+    execArgs.push_back(program.string());
+    execArgs.insert(execArgs.end(), programArgs.begin(), programArgs.end());
+    std::vector<char *> raw;
+    raw.reserve(execArgs.size() + 1);
+    for (std::string &arg : execArgs) {
+        raw.push_back(arg.data());
+    }
+    raw.push_back(nullptr);
+    execv(raw.front(), raw.data());
+    std::fprintf(stderr, "%s: failed to exec %s: %s\n", launcherName.c_str(),
+                 program.string().c_str(), std::strerror(errno));
+    return 1;
 }
 
 #endif
@@ -676,15 +815,24 @@ main(int argc, char **argv)
     const bool checkMode = !args.empty() && args.front() == "--usdRig-check";
     const bool printEnvMode =
         !args.empty() && args.front() == "--usdRig-print-env";
+    const bool pythonMode = !args.empty() && args.front() == "--usdRig-python";
+    const bool toolMode = !args.empty() && args.front() == "--usdRig-tool";
 
     const Bundle bundle = LocateBundle();
     if (checkMode) {
         if (!bundle.problems.empty()) {
             return ReportProblems(bundle);
         }
-        std::printf("usdRigView bundle OK\n  python: %s\n  usdview: %s\n",
-                    bundle.python.string().c_str(),
-                    bundle.usdview.string().c_str());
+        if (bundle.headless) {
+            std::printf("%s bundle OK\n  mode: headless\n  python: %s\n",
+                        bundle.launcherName.c_str(),
+                        bundle.python.string().c_str());
+        } else {
+            std::printf("%s bundle OK\n  python: %s\n  usdview: %s\n",
+                        bundle.launcherName.c_str(),
+                        bundle.python.string().c_str(),
+                        bundle.usdview.string().c_str());
+        }
         return 0;
     }
     if (!bundle.problems.empty()) {
@@ -699,27 +847,85 @@ main(int argc, char **argv)
         return 0;
     }
 
+    if (pythonMode) {
+        std::vector<std::string> pyArgs(args.begin() + 1, args.end());
+        return LaunchProcess(bundle.python, pyArgs, env, bundle.launcherName);
+    }
+
+    if (toolMode) {
+        if (args.size() < 2) {
+            std::fprintf(stderr,
+                         "%s: --usdRig-tool requires a tool name "
+                         "(e.g. rigExecBake, rigExecPose)\n",
+                         bundle.launcherName.c_str());
+            const std::vector<std::string> rigTools =
+                ListToolsInDir(bundle.app / "rig" / "bin");
+            if (!rigTools.empty()) {
+                std::fprintf(stderr, "  rig tools:");
+                for (const std::string &tool : rigTools) {
+                    std::fprintf(stderr, " %s", tool.c_str());
+                }
+                std::fprintf(stderr, "\n");
+            }
+            return 2;
+        }
+        const std::string &toolName = args[1];
+        if (!IsValidToolName(toolName)) {
+            std::fprintf(stderr,
+                         "%s: invalid tool name (must be a bare filename): "
+                         "%s\n",
+                         bundle.launcherName.c_str(), toolName.c_str());
+            return 2;
+        }
+        const fs::path toolPath = ResolveTool(bundle, toolName);
+        if (toolPath.empty()) {
+            std::fprintf(stderr,
+                         "%s: tool not found in app/rig/bin or app/usd/bin: "
+                         "%s\n",
+                         bundle.launcherName.c_str(), toolName.c_str());
+            const std::vector<std::string> rigTools =
+                ListToolsInDir(bundle.app / "rig" / "bin");
+            if (!rigTools.empty()) {
+                std::fprintf(stderr, "  available rig tools:");
+                for (const std::string &tool : rigTools) {
+                    std::fprintf(stderr, " %s", tool.c_str());
+                }
+                std::fprintf(stderr, "\n");
+            }
+            return 2;
+        }
+        std::vector<std::string> tail(args.begin() + 2, args.end());
+        if (IsPythonScript(toolPath)) {
+            std::vector<std::string> pyArgs;
+            pyArgs.reserve(tail.size() + 1);
+            pyArgs.push_back(toolPath.string());
+            pyArgs.insert(pyArgs.end(), tail.begin(), tail.end());
+            return LaunchProcess(bundle.python, pyArgs, env,
+                                 bundle.launcherName);
+        }
+        return LaunchProcess(toolPath, tail, env, bundle.launcherName);
+    }
+
+    if (bundle.headless) {
+        if (args.empty() ||
+            (args.size() == 1 && (args[0] == "--help" || args[0] == "-h"))) {
+            PrintHeadlessUsage(bundle);
+            return 0;
+        }
+        std::vector<std::string> pyArgs;
+        pyArgs.reserve(args.size() + 2);
+        pyArgs.push_back("-m");
+        pyArgs.push_back("rigexec");
+        pyArgs.insert(pyArgs.end(), args.begin(), args.end());
+        return LaunchProcess(bundle.python, pyArgs, env, bundle.launcherName);
+    }
+
     if (args.empty()) {
         args.push_back(WriteBlankStage().string());
     }
-
-#if defined(_WIN32)
-    return LaunchWindows(bundle, env, args);
-#else
-    ApplyEnv(env);
-    std::vector<std::string> execArgs;
-    execArgs.push_back(bundle.python.string());
-    execArgs.push_back(bundle.usdview.string());
-    execArgs.insert(execArgs.end(), args.begin(), args.end());
-    std::vector<char *> raw;
-    raw.reserve(execArgs.size() + 1);
-    for (std::string &arg : execArgs) {
-        raw.push_back(arg.data());
-    }
-    raw.push_back(nullptr);
-    execv(raw.front(), raw.data());
-    std::fprintf(stderr, "usdRigView: failed to exec bundled Python: %s\n",
-                 std::strerror(errno));
-    return 1;
-#endif
+    std::vector<std::string> viewArgs;
+    viewArgs.reserve(args.size() + 1);
+    viewArgs.push_back(bundle.usdview.string());
+    viewArgs.insert(viewArgs.end(), args.begin(), args.end());
+    return LaunchProcess(bundle.python, viewArgs, env, bundle.launcherName);
 }
