@@ -350,18 +350,20 @@ jobs:
           $gui = "dist/usdRig-$env:VERSION_NUM-windows-x64"
           & "$gui/usdRigView.exe" --usdRig-python -c "from pxr import Plug, Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu; rigExecUsdview._LoadRigExecImaging(); import rigexec, numpy; from UsdNoodles.native import core, render; assert Plug.Registry().GetPluginWithName('rigExecUsdview'); s = Usd.Stage.Open('$gui/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('gui bundle smoke OK')"
           if ($LASTEXITCODE -ne 0) { throw "gui bundle python smoke failed" }
-          & "$gui/usdRigView.exe" --usdRig-tool rigExecBake --help | Select-Object -First 5
-          if ($LASTEXITCODE -ne 0) { throw "gui bundle --usdRig-tool failed" }
+          $guiBake = Join-Path $env:RUNNER_TEMP "gui-smoke.rigexec"
+          & "$gui/usdRigView.exe" --usdRig-tool rigExecBake "$gui/app/examples/rigexec_flat.usda" -o $guiBake
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $guiBake) -or (Get-Item $guiBake).Length -eq 0) { throw "gui bundle --usdRig-tool rigExecBake failed" }
           & "$gui/usdRigView.exe" --usdRig-python "$gui/app/usd/bin/usdview" --help | Select-Object -First 5
           if ($LASTEXITCODE -ne 0) { throw "usdview --help failed" }
 
           $headless = "dist/usdRig-headless-$env:VERSION_NUM-windows-x64"
-          & "$headless/usdRig.exe" explain "$headless/app/examples/rigexec_flat.usda" | Select-Object -First 5
+          & "$headless/usdRig.exe" explain "$headless/app/examples/rigexec_flat.usda"
           if ($LASTEXITCODE -ne 0) { throw "headless explain failed" }
           & "$headless/usdRig.exe" --usdRig-python -c "import importlib.util; from pxr import Usd; import rigexec, numpy; assert importlib.util.find_spec('PySide6') is None, 'PySide6 leaked into headless bundle'; rigexec.load_schema_plugin(); s = Usd.Stage.Open('$headless/app/examples/rigexec_flat.usda'); assert s is not None; print('headless bundle smoke OK')"
           if ($LASTEXITCODE -ne 0) { throw "headless python smoke failed" }
-          & "$headless/usdRig.exe" --usdRig-tool rigExecBake --help | Select-Object -First 5
-          if ($LASTEXITCODE -ne 0) { throw "headless --usdRig-tool failed" }
+          $headlessBake = Join-Path $env:RUNNER_TEMP "headless-smoke.rigexec"
+          & "$headless/usdRig.exe" --usdRig-tool rigExecBake "$headless/app/examples/rigexec_flat.usda" -o $headlessBake
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $headlessBake) -or (Get-Item $headlessBake).Length -eq 0) { throw "headless --usdRig-tool rigExecBake failed" }
 
       # usdview --help exits before _configurePlugins loads the bundled
       # plug-ins, so only a real launch catches a plug-in whose DLLs the
@@ -520,7 +522,10 @@ jobs:
           "$exe" --usdRig-check
           "$exe" --usdRig-python \
             -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$gui/usdRigView.app/Contents/Resources/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('gui bundle smoke OK')"
-          "$exe" --usdRig-tool rigExecBake --help | head -5
+          "$exe" --usdRig-tool rigExecBake \
+            "$gui/usdRigView.app/Contents/Resources/app/examples/rigexec_flat.usda" \
+            -o "$RUNNER_TEMP/gui-smoke.rigexec"
+          test -s "$RUNNER_TEMP/gui-smoke.rigexec"
 
           headless="dist/usdRig-headless-$VERSION_NUM-macos-arm64"
           python3 packaging/assemble_bundle.py \
@@ -533,10 +538,13 @@ jobs:
             --source-root . --rig-build-dir build \
             --git-sha "${{ github.sha }}" --trim-dev
           "$headless/usdRig" --usdRig-check
-          "$headless/usdRig" explain "$headless/app/examples/rigexec_flat.usda" | head -5
+          "$headless/usdRig" explain "$headless/app/examples/rigexec_flat.usda"
           "$headless/usdRig" --usdRig-python \
             -c "import importlib.util; from pxr import Usd; import rigexec, numpy; assert importlib.util.find_spec('PySide6') is None; rigexec.load_schema_plugin(); s = Usd.Stage.Open('$headless/app/examples/rigexec_flat.usda'); assert s is not None; print('headless bundle smoke OK')"
-          "$headless/usdRig" --usdRig-tool rigExecBake --help | head -5
+          "$headless/usdRig" --usdRig-tool rigExecBake \
+            "$headless/app/examples/rigexec_flat.usda" \
+            -o "$RUNNER_TEMP/headless-smoke.rigexec"
+          test -s "$RUNNER_TEMP/headless-smoke.rigexec"
 
           runtime_sdk="dist/usdRig-runtime-sdk-$VERSION_NUM-macos-arm64"
           python3 packaging/assemble_sdk.py \
@@ -654,7 +662,11 @@ jobs:
             "$headless_exe" --usdRig-check
           hstage="$probe/usdRig-headless-$VERSION_NUM-macos-arm64/app/examples/rigexec_flat.usda"
           env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-            "$headless_exe" explain "$hstage" | head -5
+            "$headless_exe" explain "$hstage"
+          env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+            "$headless_exe" --usdRig-tool rigExecBake "$hstage" \
+            -o "$RUNNER_TEMP/relocated-smoke.rigexec"
+          test -s "$RUNNER_TEMP/relocated-smoke.rigexec"
 
       # ---- Linux: assemble, smoke, tar ---------------------------------
       - name: Assemble, smoke and tar packages (Linux)
@@ -678,9 +690,12 @@ jobs:
           "$gui/usdRigView" --usdRig-check
           "$gui/usdRigView" --usdRig-python \
             -c "from pxr import Usd; import rigExecUsdview, shapeEditorUsdview, touchPoseUsdview, usdRigViewMenu, rigexec, numpy; s = Usd.Stage.Open('$gui/app/examples/rigexec_flat.usda'); assert s is not None; a = Usd.Stage.Open(str(s.GetRootLayer().realPath).replace('rigexec_flat.usda', 'ArmShotAnim.usda')); assert a and a.GetPrimAtPath('/Shot/HeroArm/Geom/ArmBody'); print('gui bundle smoke OK')"
-          "$gui/usdRigView" --usdRig-tool rigExecBake --help | head -5
-          "$gui/usdRigView" --usdRig-python "$gui/app/usd/bin/usdview" \
-            --help | head -5
+          "$gui/usdRigView" --usdRig-tool rigExecBake \
+            "$gui/app/examples/rigexec_flat.usda" \
+            -o "$RUNNER_TEMP/gui-smoke.rigexec"
+          test -s "$RUNNER_TEMP/gui-smoke.rigexec"
+          usdview_help="$("$gui/usdRigView" --usdRig-python "$gui/app/usd/bin/usdview" --help)"
+          printf '%s\n' "$usdview_help" | head -5
 
           headless="dist/usdRig-headless-$VERSION_NUM-linux-x64"
           python3 packaging/assemble_bundle.py \
@@ -693,10 +708,13 @@ jobs:
             --source-root . --rig-build-dir build \
             --git-sha "${{ github.sha }}" --trim-dev
           "$headless/usdRig" --usdRig-check
-          "$headless/usdRig" explain "$headless/app/examples/rigexec_flat.usda" | head -5
+          "$headless/usdRig" explain "$headless/app/examples/rigexec_flat.usda"
           "$headless/usdRig" --usdRig-python \
             -c "import importlib.util; from pxr import Usd; import rigexec, numpy; assert importlib.util.find_spec('PySide6') is None; rigexec.load_schema_plugin(); s = Usd.Stage.Open('$headless/app/examples/rigexec_flat.usda'); assert s is not None; print('headless bundle smoke OK')"
-          "$headless/usdRig" --usdRig-tool rigExecBake --help | head -5
+          "$headless/usdRig" --usdRig-tool rigExecBake \
+            "$headless/app/examples/rigexec_flat.usda" \
+            -o "$RUNNER_TEMP/headless-smoke.rigexec"
+          test -s "$RUNNER_TEMP/headless-smoke.rigexec"
 
           runtime_sdk="dist/usdRig-runtime-sdk-$VERSION_NUM-linux-x64"
           python3 packaging/assemble_sdk.py \
