@@ -2972,7 +2972,7 @@ rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
 
 add_executable(testRigExecWeightAuthoring tests/testRigExecWeightAuthoring.cpp)
 target_link_libraries(testRigExecWeightAuthoring PRIVATE
-    rigExec rigExecAuthoring)
+    rigExec rigExecAuthoring rigExecMathKernels)
 target_compile_definitions(testRigExecWeightAuthoring PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecWeightAuthoring

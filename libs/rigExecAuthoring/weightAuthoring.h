@@ -14,6 +14,8 @@
 #ifndef RIGEXEC_AUTHORING_WEIGHT_AUTHORING_H
 #define RIGEXEC_AUTHORING_WEIGHT_AUTHORING_H
 
+#include "rigExecMath/skinTable.h"
+
 #include "pxr/base/gf/vec3d.h"
 #include "pxr/base/vt/array.h"
 #include "pxr/pxr.h"
@@ -154,6 +156,19 @@ RigExecSkinWeights RigExecReadSkinWeights(const UsdStagePtr &stage,
 /// a rig with one bad point can still be edited at the others.
 void RigExecWriteSkinWeights(const UsdStagePtr &stage, const SdfPath &mover,
                              const RigExecSkinWeights &weights);
+
+/// The same table as the brushes and rigExecMath/weightOps.h edit it, with
+/// nothing locked: locks are not stored on the stage. Refused when a row names
+/// an influence the mover does not have.
+RigExecSkinTable RigExecReadSkinTable(const UsdStagePtr &stage,
+                                      const SdfPath &mover);
+
+/// RigExecWriteSkinWeights for such a table. However many influences an
+/// operation changed, a listener hears of one change of values. Taking an
+/// influence's weights away leaves it in rigExec:influences: dropping it would
+/// renumber every index and build the rig again.
+void RigExecWriteSkinTable(const UsdStagePtr &stage, const SdfPath &mover,
+                           const RigExecSkinTable &table);
 
 /// One joint's hold on a point.
 struct RigExecPointInfluence {

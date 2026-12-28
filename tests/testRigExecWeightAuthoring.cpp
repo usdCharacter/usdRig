@@ -3,12 +3,16 @@
 #include "rigExecAuthoring/weightAuthoring.h"
 
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExecMath/weightOps.h"
 #include "rigExecShapeStage.h"
 
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/weakBase.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/relationship.h"
 
 #include <cmath>
@@ -518,6 +522,70 @@ TestSkin()
           WeightOf(bare, 4, 1) == 1.0f);
 }
 
+struct Changes : public TfWeakBase {
+    size_t rounds = 0, resynced = 0;
+    TfNotice::Key key;
+
+    explicit Changes(const UsdStageRefPtr &stage)
+    {
+        key = TfNotice::Register(TfCreateWeakPtr(this), &Changes::Take,
+                                 UsdStageWeakPtr(stage));
+    }
+    ~Changes()
+    {
+        TfNotice::Revoke(key);
+    }
+    void Take(const UsdNotice::ObjectsChanged &notice, const UsdStageWeakPtr &)
+    {
+        ++rounds;
+        for (const SdfPath &path : notice.GetResyncedPaths()) {
+            resynced += path.IsPrimPath() ? 1 : 0;
+        }
+    }
+};
+
+/// A group of joints edited in memory and written once.
+void
+TestSkinTable()
+{
+    const UsdStageRefPtr stage = ShapeStage();
+    const auto joints = [&] {
+        SdfPathVector out;
+        stage->GetPrimAtPath(kSkin)
+            .GetRelationship(TfToken("rigExec:influences"))
+            .GetTargets(&out);
+        return out;
+    };
+    const SdfPathVector had = joints();
+    RigExecSkinTable table = RigExecReadSkinTable(stage, kSkin);
+    CHECK(table.PointCount() == kPoints && table.locked.empty() &&
+          size_t(table.influenceCount) == had.size());
+    const RigExecSkinTable was = table;
+    CHECK(RigExecPruneInfluences(&table, {0, 1, 2}, 0.2f));
+    RigExecInfluenceClip clip;
+    CHECK(RigExecCopyInfluences(was, {0}, &clip));
+    CHECK(RigExecPasteInfluences(clip, &table, {1, 2}));
+    CHECK(table.weights != was.weights);
+    {
+        Changes changes(stage);
+        RigExecWriteSkinTable(stage, kSkin, table);
+        CHECK(changes.rounds == 1 && changes.resynced == 0);
+    }
+    const RigExecSkinTable held = RigExecReadSkinTable(stage, kSkin);
+    CHECK(held.indices == table.indices && held.weights == table.weights);
+    // A joint without weights is still one of the skin's.
+    CHECK(joints() == had);
+    table.indices[0] = int(had.size());
+    CHECK(Refuses(stage, "has no influence",
+                  [&] { RigExecWriteSkinTable(stage, kSkin, table); }));
+    stage
+        ->GetAttributeAtPath(
+            kSkin.AppendProperty(TfToken("rigExec:jointIndices")))
+        .Set(VtIntArray(table.indices.begin(), table.indices.end()));
+    CHECK(Refuses(stage, "does not exist",
+                  [&] { RigExecReadSkinTable(stage, kSkin); }));
+}
+
 } // namespace
 
 int
@@ -536,6 +604,7 @@ main()
     TestSharedWeight();
     TestHidden();
     TestSkin();
+    TestSkinTable();
     std::printf("testRigExecWeightAuthoring: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }

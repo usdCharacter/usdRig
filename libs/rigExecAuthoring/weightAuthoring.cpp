@@ -1088,6 +1088,34 @@ RigExecWriteSkinWeights(const UsdStagePtr &stagePtr, const SdfPath &mover,
     _WriteSkin(stage, prim, weights, had ? &before : nullptr);
 }
 
+RigExecSkinTable
+RigExecReadSkinTable(const UsdStagePtr &stage, const SdfPath &mover)
+{
+    const RigExecSkinWeights skin = RigExecReadSkinWeights(stage, mover);
+    RigExecSkinTable table;
+    table.influenceCount =
+        int(_Targets(_Prim(stage, mover), _tInfluences).size());
+    table.elementSize = skin.elementSize;
+    table.indices.assign(skin.indices.cbegin(), skin.indices.cend());
+    table.weights.assign(skin.weights.cbegin(), skin.weights.cend());
+    std::string error;
+    if (!table.IsValid(&error)) {
+        _Refuse(mover, error);
+    }
+    return table;
+}
+
+void
+RigExecWriteSkinTable(const UsdStagePtr &stage, const SdfPath &mover,
+                      const RigExecSkinTable &table)
+{
+    RigExecSkinWeights skin;
+    skin.elementSize = table.elementSize;
+    skin.indices.assign(table.indices.begin(), table.indices.end());
+    skin.weights.assign(table.weights.begin(), table.weights.end());
+    RigExecWriteSkinWeights(stage, mover, skin);
+}
+
 std::vector<RigExecPointInfluence>
 RigExecFindPointInfluences(const UsdStagePtr &stage, const SdfPath &mover,
                            int point)

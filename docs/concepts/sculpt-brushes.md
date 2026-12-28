@@ -116,8 +116,11 @@ Each does what it can. `RigExecGroupReport` says what became of every
 influence (changed, unchanged, locked, or no other side), gives the changed
 rows as they are and as they were, and lists the points that were stuck.
 
-Removing takes the weights only. The influence stays in the table and holds
-nothing; dropping it would renumber every index.
+Removing takes the weights only. The joint stays in the mover's
+`rigExec:influences` and holds nothing, so the edit is one change of values and
+the rig is not built again; dropping the joint would renumber every index.
+`RigExecReadSkinTable` and `RigExecWriteSkinTable` (`weightAuthoring.h`) carry
+a table from and to the stage.
 
 An operation keeps nothing between calls, so any thread may run one, one at a
 time for a table. None changes `elementSize`.
