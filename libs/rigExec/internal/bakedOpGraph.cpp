@@ -713,8 +713,10 @@ PublishLeaves(RigExecBakedProgramImpl *program, bool all)
                        : 0;
         ++keyed;
     };
-    for (const auto id : part ? B.part->leaves : index->before)
-        publish(id);
+    // Of these only the provider leaves can hold an override's value.
+    if (!part)
+        for (const auto id : index->before)
+            publish(id);
     const size_t count = rekey.size();
     if (all)
         for (size_t k = 0; k < count; ++k)

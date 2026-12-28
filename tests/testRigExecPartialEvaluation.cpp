@@ -5,6 +5,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/poseQuery.h"
+#include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecShapeStage.h"
@@ -19,6 +20,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -120,6 +122,16 @@ FindRig(const UsdStageRefPtr &stage)
         }
     }
     return SdfPath();
+}
+
+/// What the last generation left at \p path for what reads after it.
+VtValue
+Resolved(const RigExecRigEvaluator &evaluator, const SdfPath &path)
+{
+    const VtValue *value =
+        RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram())
+            .resolvedInputs->Find(path);
+    return value ? *value : VtValue();
 }
 
 /// Through the poses of an animated character, each tried and dropped.
@@ -281,6 +293,8 @@ TestCharacter()
             }
         }
     }
+    const VtValue left = Resolved(tried, weight);
+    CHECK(!left.IsEmpty());
     {
         RigExecPartialEvaluation part(tried, time, frames, {weight});
         CHECK(part.IsValid() && part.Evaluate(turned));
@@ -316,10 +330,115 @@ TestCharacter()
                     frames.size(), refused, part.GetOperationCount(),
                     turned.size());
     }
+    CHECK(Resolved(tried, weight) == left);
     // Refused are the controls that a match of IK and FK shows elsewhere.
     CHECK(frames.size() > 100 && refused > 0);
     untouched.ClearInteractiveOverrides();
     CHECK(Same("every", untouched.Evaluate(time), tried.Evaluate(time)));
+}
+
+/// A joint that a constraint pulls as far as a volume weight says, whose
+/// inputs are arrays, sampled points and what a connection leads to. With
+/// \p chains, movers of properties run as well; with \p upstream, a scene index gives the connected input.
+void
+TestVolumes(bool chains, bool upstream)
+{
+    const UsdStageRefPtr stage =
+        UsdStage::Open(std::string(RIGEXEC_FIXTURES_DIR) +
+                       "/oneloop_s9_envelope_volumes.usda");
+    CHECK(stage);
+    if (!stage) {
+        return;
+    }
+    const SdfPath rig("/EnvelopeAsset/Rig"), geom("/EnvelopeAsset/Geom");
+    const SdfPath volume = rig.AppendPath(SdfPath("Weights/PoseBase"));
+    const SdfPath joint = rig.AppendPath(SdfPath("Joints/Base"));
+    // The range of the falloff comes from elsewhere.
+    const UsdAttribute range =
+        stage->GetPrimAtPath(rig.AppendPath(SdfPath("Channels")))
+            .CreateAttribute(TfToken("range"), SdfValueTypeNames->Float);
+    range.Set(4.0f);
+    stage
+        ->GetAttributeAtPath(
+            volume.AppendProperty(TfToken("inputs:falloffMax")))
+        .SetConnections({range.GetPath()});
+    // Off the middle of the volume, where its range counts.
+    stage
+        ->GetAttributeAtPath(geom.AppendPath(SdfPath("Samples"))
+                                 .AppendProperty(TfToken("points")))
+        .Set(VtVec3fArray{GfVec3f(1.0f, 0, 0)}, UsdTimeCode(1));
+    if (!chains) {
+        stage->GetPrimAtPath(rig.AppendPath(SdfPath("Properties")))
+            .SetActive(false);
+    }
+    RigExecRigEvaluator tried(stage, rig), untouched(stage, rig);
+    CHECK(tried.Compile() && untouched.Compile());
+    const UsdTimeCode time(1);
+    if (upstream) {
+        RigExecValueOverride given = Override(range.GetPath(), 0.0);
+        given.value = VtValue(6.0f);
+        tried.SetUpstreamInputs({given});
+        untouched.SetUpstreamInputs({given});
+    }
+    const SdfPath channel = rig.AppendPath(SdfPath("Channels.base"));
+    CHECK(tried.Evaluate(time).valid);
+    const VtValue left = Resolved(tried, channel);
+    const VtValue leftRange = Resolved(tried, range.GetPath());
+    CHECK(left.IsEmpty() == !chains && leftRange.IsEmpty() == !upstream);
+    const auto with = [](const SdfPath &path, const VtValue &value) {
+        RigExecValueOverride one = Override(path, 0.0);
+        one.value = value;
+        return Overrides{one};
+    };
+    const SdfPath samples =
+        volume.AppendProperty(TfToken("inputs:falloffSamples"));
+    const SdfPath points =
+        geom.AppendPath(SdfPath("Samples")).AppendProperty(TfToken("points"));
+    const std::vector<std::pair<const char *, Overrides>> cases = {
+        {"nothing", {}},
+        {"an array", with(samples, VtValue(VtFloatArray{0.25f, 0.25f}))},
+        {"another array", with(samples, VtValue(VtFloatArray{0.75f, 0.75f}))},
+        {"sampled points",
+         with(points, VtValue(VtVec3fArray{GfVec3f(1.0f, 0, 0)}))},
+        {"a connected input", with(range.GetPath(), VtValue(2.5f))},
+        {"another connected input", with(range.GetPath(), VtValue(8.0f))},
+        {"nothing again", {}}};
+    std::set<double> stood;
+    {
+        RigExecPartialEvaluation part(tried, time, {joint}, {});
+        CHECK(part.IsValid());
+        if (!part.IsValid()) {
+            std::printf("%s\n", part.GetReason().c_str());
+            return;
+        }
+        for (const auto &[what, overrides] : cases) {
+            const bool ran = part.Evaluate(overrides);
+            untouched.SetInteractiveOverrides(overrides);
+            const RigExecRigPose whole = untouched.Evaluate(time);
+            const RigExecPoseFrameReader reader(whole);
+            size_t index = 0;
+            if (&overrides == &cases[3].second) {
+                // No evaluation takes the points of a prim from an override.
+                CHECK(!whole.valid && !ran);
+                continue;
+            }
+            CHECK(whole.valid &&
+                  reader.FindIndex(RigExecFrameDomain::JointFrameFinal, joint,
+                                   &index));
+            const double expected =
+                reader.GetPointFrame(RigExecFrameDomain::JointFrameFinal, index)
+                    .points[0][0];
+            std::printf("%s: %g, apart %g\n", what, expected,
+                        ran ? part.GetFrame(0).points[0][0] : -999.0);
+            CHECK(ran && part.GetFrame(0).points[0][0] == expected);
+            stood.insert(expected);
+        }
+    }
+    CHECK(Resolved(tried, channel) == left &&
+          Resolved(tried, range.GetPath()) == leftRange);
+    // Each says something else, but for the refused one and the last.
+    CHECK(stood.size() + 2 == cases.size());
+    CHECK(Same("volumes", untouched.Evaluate(time), tried.Evaluate(time)));
 }
 
 struct Small {
@@ -434,6 +553,9 @@ main()
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     TestLimits();
     TestAlong();
+    TestVolumes(true, false);
+    TestVolumes(false, false);
+    TestVolumes(false, true);
     TestCharacter();
     std::printf(failures ? "%d failures\n" : "ok\n", failures);
     return failures ? 1 : 0;
