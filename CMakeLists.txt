@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.26)
-project(rigExec VERSION 0.2.0 LANGUAGES C CXX)
+project(rigExec VERSION 0.3.0 LANGUAGES C CXX)
 include(cmake/TestLabels.cmake)
 option(RIGEXEC_WITH_USD
        "Build the OpenUSD adapter, imaging, authoring, bake and USD tests" ON)
