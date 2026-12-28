@@ -820,7 +820,16 @@ struct RigExecBakedPropertyChain {
     std::vector<uint32_t> records;
     /// "property chain <target>", the head of every line the base emits.
     std::string linePrefix;
+    /// Room for a chain an edit makes, of as many revisions: it has no
+    /// target, and its steps run nothing (bakedSpliceChains.h).
+    bool spare = false;
 };
+
+/// How many revisions the chains kept as room have, a chain for each entry
+/// (RigExecRigEvaluator::SetEditRoom): a combination of n shapes is a chain
+/// of n revisions, or of 2n.
+inline constexpr int kRigExecBakedChainRoom[] = {2, 2, 2, 2, 3, 3, 4, 4, 4,
+                                                 4, 4, 4, 6, 6, 6, 8, 8};
 
 /// A phased record (RigExecPhasedConnection): its consumer reads the chain
 /// after `applied` revisions, converted to `consumerType`, unless an

@@ -933,6 +933,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
                 target = B.propertyChains[chain].target;
                 revision = int(part);
                 owner = B.propertyChains[chain].revisions[part - 1].mover;
+                if (B.propertyChains[chain].spare)
+                    expression = "room/chain/" + std::to_string(chain);
             } else if (const int f = RigExecBakedWeightFieldOf(B, bakedStep);
                        f >= 0) {
                 const auto &field = B.weightFields[size_t(f)];

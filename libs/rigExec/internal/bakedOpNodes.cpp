@@ -2655,6 +2655,8 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
     std::string error;
     size_t chain = 0, part = 0;
     const bool property = RigExecBakedPropertyPartOf(B, *step, &chain, &part);
+    if (property && B.propertyChains[chain].spare)
+        return;
     if (property) {
         step->lines.clear();
         RigExecBakedPropertyInputLines(B, chain, part, &step->lines);

@@ -39,7 +39,8 @@ public:
     {
         for (size_t node = 0; node < B.opNodeOrigins.size(); ++node)
             if (B.opNodeOrigins[node].family ==
-                RigExecBakedOpFamily::PoseInterpolator)
+                    RigExecBakedOpFamily::PoseInterpolator ||
+                B.opNodeOrigins[node].family == RigExecBakedOpFamily::Property)
                 _interpolatorNodes.push_back(int(node));
         const auto written = [this](const RigExecBakedStep &step) {
             std::map<int, uint32_t> count;
@@ -84,7 +85,8 @@ public:
     }
 
     /// \p step's key. One naming a node by its number alone counts none of
-    /// the interpolators' nodes: a program with room has more of them.
+    /// the interpolators' nodes or the property chains': a program with room
+    /// has more of them.
     std::string Step(const RigExecBakedStep &step) const
     {
         const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
@@ -443,6 +445,8 @@ void
 AddProperties(const Baked &B, const Names &names, Facts *facts)
 {
     for (const RigExecBakedPropertyChain &chain : B.propertyChains) {
+        if (chain.spare)
+            continue;
         std::string text = "property " + chain.target.GetString() + " " +
                            Num(chain.targetExists) + " " + Num(int(chain.arm));
         for (const RigExecBakedPropertyChain::Revision &revision :
@@ -655,6 +659,8 @@ RigExecBakedIsRoom(const RigExecBakedProgramImpl &B,
                    const RigExecBakedStep &step)
 {
     const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
+    if (origin && origin->family == RigExecBakedOpFamily::Property)
+        return B.propertyChains[size_t(origin->object)].spare;
     return origin && origin->family == RigExecBakedOpFamily::PoseInterpolator &&
            B.poseInterpolators[size_t(origin->object)].spare;
 }
