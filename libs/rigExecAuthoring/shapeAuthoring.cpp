@@ -735,19 +735,32 @@ _Edit(const _Owner &owner, const _EditFn &edit, float tolerance = 0.0f)
     return change.next.indices.size();
 }
 
-/// Whether the edit target already holds the opinion that stands on
-/// \p property: then a value it is given stands too.
+/// Whether a value given to \p property at the edit target stands: nothing
+/// stronger has one. False where that is not plain to see.
 bool
 _Stands(const UsdStagePtr &stage, const SdfPath &property)
 {
     const UsdAttribute attribute = stage->GetAttributeAtPath(property);
-    const SdfPropertySpecHandleVector stack =
-        attribute ? attribute.GetPropertyStack()
-                  : SdfPropertySpecHandleVector();
-    return !stack.empty() &&
-           stack[0]->GetLayer() == stage->GetEditTarget().GetLayer() &&
-           stack[0]->GetPath() ==
-               stage->GetEditTarget().MapToSpecPath(property);
+    if (!attribute) {
+        return false;
+    }
+    const UsdEditTarget &target = stage->GetEditTarget();
+    const SdfPropertySpecHandleVector stack = attribute.GetPropertyStack();
+    if (!stack.empty() && stack[0]->GetLayer() == target.GetLayer() &&
+        stack[0]->GetPath() == target.MapToSpecPath(property)) {
+        return true;
+    }
+    if (!target.GetMapFunction().IsIdentityPathMapping()) {
+        return false;
+    }
+    // A layer of the stage's own is stronger than all that an arc brings in,
+    // and among them the order says.
+    const SdfLayerHandleVector layers = stage->GetLayerStack();
+    const auto at =
+        std::find(layers.begin(), layers.end(), target.GetLayer());
+    return at != layers.end() &&
+           (stack.empty() || stack[0]->GetPath() != property ||
+            std::find(layers.begin(), at, stack[0]->GetLayer()) == at);
 }
 
 /// \p plan for each sample, authored as one change of the stage.
