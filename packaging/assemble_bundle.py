@@ -505,7 +505,7 @@ a GPU, or a system OpenUSD/Python install.
 {exe} --usdRig-check
 {exe} explain app/examples/rigexec_flat.usda
 {exe} --usdRig-python -c "import rigexec; print(rigexec.__file__)"
-{exe} --usdRig-tool rigExecBake --help
+{exe} --usdRig-tool rigExecBake app/examples/rigexec_flat.usda -o flat.rigexec
 ```
 
 - `{exe} <explain|check|try|picture> ...` runs `python -m rigexec ...`
@@ -553,7 +553,7 @@ argument is passed to usdview unchanged.
 
 ```sh
 {exe} --usdRig-python -m rigexec explain app/examples/rigexec_flat.usda
-{exe} --usdRig-tool rigExecBake --help
+{exe} --usdRig-tool rigExecBake app/examples/rigexec_flat.usda -o flat.rigexec
 ```
 
 ## Checking the download
