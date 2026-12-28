@@ -208,9 +208,15 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         return RigExecNoticeDisposition::Edited;
     }
     // Avar values in the rebuild index beside edits nothing captured: the
-    // values are patched and the rest owes one whole run, not a rebuild.
+    // values are patched and the rest owes one whole run, not a rebuild. A
+    // captured array changed beside them is replaced by neither.
+    std::set<SdfPath> replaced;
+    _bakedProgram->DryRunPinnedValueEdits(notice, &replaced);
+    const RigExecNoticeDisposition wholeRun =
+        replaced.empty() ? RigExecNoticeDisposition::StampBumped
+                         : RigExecNoticeDisposition::Stale;
     if (_bakedProgram->DryRunAvarValuesBesideOthers(notice)) {
-        return RigExecNoticeDisposition::StampBumped;
+        return wholeRun;
     }
     if (_bakedProgram->IsInvalidatedBy(notice)) {
         return RigExecNoticeDisposition::Stale;
@@ -221,7 +227,7 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         }
         return RigExecNoticeDisposition::Edited;
     }
-    return RigExecNoticeDisposition::StampBumped;
+    return wholeRun;
 }
 
 RigExecRigEvaluator::_DigestGate

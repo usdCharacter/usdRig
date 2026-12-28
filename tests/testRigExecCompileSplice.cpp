@@ -56,13 +56,24 @@ Drag(const SdfPath &prim, const char *attribute, const VtValue &value)
     return drag;
 }
 
+/// A mesh of several vertex groups, whose shapes a program keeps fixed.
+ShapeStageOptions
+Large()
+{
+    ShapeStageOptions options;
+    options.columns = 129;
+    options.rows = 65;
+    return options;
+}
+
 /// The character with a blend shape mover, a driven pose and shapes.
 struct Scene {
-    UsdStageRefPtr stage = ShapeStage();
+    UsdStageRefPtr stage;
     SdfPath mover;
     int made = 0;
 
-    explicit Scene(int shapes = 3)
+    explicit Scene(int shapes = 3, const ShapeStageOptions &options = {})
+        : stage(ShapeStage(options))
     {
         mover = RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
         for (int i = 0; i < shapes; ++i)
@@ -353,6 +364,22 @@ TestTogether()
     living.Step("a shape and a rest");
 }
 
+// A sculpt beside a pose that comes and goes with one undo: the rig is the one
+// compiled, and the offsets are not.
+void
+TestSculptBesideOthers()
+{
+    Scene s(3, Large());
+    Living living(&s);
+    const SdfLayerRefPtr before = s.Copy();
+    s.Offset(s.Shapes()[0].path, 90);
+    living.Step("a sculpt");
+    s.AddPose(0.8f);
+    s.Offset(s.Shapes()[1].path, 120);
+    s.Restore(before);
+    living.Step("a pose, and the sculpt undone with it");
+}
+
 // Random edits, one to three at a time.
 void
 TestRandom(unsigned seed, int steps)
@@ -462,8 +489,8 @@ main(int argc, char **argv)
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
     // A seed and a number of steps run one longer sequence.
-    std::vector<std::function<void()>> tests = {TestDifference, TestEachEdit,
-                                                TestTogether};
+    std::vector<std::function<void()>> tests = {
+        TestDifference, TestEachEdit, TestTogether, TestSculptBesideOthers};
     for (const unsigned seed : {1u, 2u, 3u})
         tests.push_back([seed] { TestRandom(seed, 25); });
     if (argc > 2)
