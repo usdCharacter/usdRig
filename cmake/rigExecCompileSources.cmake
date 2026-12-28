@@ -29,6 +29,7 @@ add_library(rigExecCompile OBJECT
     libs/rigExec/internal/bakedProgramBuild.cpp
     libs/rigExec/internal/bakedProgramBuildGraph.cpp
     libs/rigExec/internal/bakedProgramBuildPose.cpp
+    libs/rigExec/internal/bakedProgramCompare.cpp
     libs/rigExec/internal/bakedProgramDescribe.cpp
     libs/rigExec/internal/bakedProgramEdits.cpp
     libs/rigExec/internal/programView.cpp
