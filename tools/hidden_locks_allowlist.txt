@@ -101,6 +101,7 @@ libs/rigExec/internal/compileGolden.h | env | const char *mode = std::getenv("RI
 libs/rigExec/internal/compileGolden.h | env | const char *unit = std::getenv("RIGEXEC_GOLDEN_SUITE_NAME");
 
 libs/rigExec/internal/compileMemo.cpp | env | const bool _kVerifyReuse = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_REUSE", false);
+libs/rigExec/internal/rigEvaluatorSplice.cpp | env | const bool _verifySplice = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_SPLICE", false);
 
 
 libs/rigExec/internal/frameCache.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_FROZEN_STATIC", false);

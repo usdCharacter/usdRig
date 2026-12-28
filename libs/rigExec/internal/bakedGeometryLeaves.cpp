@@ -67,6 +67,26 @@
 
 namespace rigExec {
 
+namespace {
+
+/// Binds key \p k of \p leaves, whose rows stand, to the stage.
+void
+BindPathLeaf(const UsdStageRefPtr &stage, RigExecBakedPathLeaves *leaves,
+             size_t k)
+{
+    const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
+    leaves->attributes[k] = stage && key.path.IsPropertyPath()
+                                ? stage->GetAttributeAtPath(key.path)
+                                : UsdAttribute();
+    bool varying = false;
+    RigExecRevisionLeafHops(key, leaves->attributes[k], &leaves->hops[k],
+                            &varying);
+    leaves->varying[k] = varying ? 1 : 0;
+    leaves->values[k] = key.fallback;
+}
+
+} // namespace
+
 void
 RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
                            RigExecBakedPathLeaves *leaves)
@@ -78,17 +98,8 @@ RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
     leaves->values.assign(n, VtValue());
     // Each key's reads fill its own rows alone.
     const auto bind = [&](size_t begin, size_t end) {
-        for (size_t k = begin; k < end; ++k) {
-            const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
-            if (stage && key.path.IsPropertyPath()) {
-                leaves->attributes[k] = stage->GetAttributeAtPath(key.path);
-            }
-            bool varying = false;
-            RigExecRevisionLeafHops(key, leaves->attributes[k],
-                                    &leaves->hops[k], &varying);
-            leaves->varying[k] = varying ? 1 : 0;
-            leaves->values[k] = key.fallback;
-        }
+        for (size_t k = begin; k < end; ++k)
+            BindPathLeaf(stage, leaves, k);
     };
     // The provider leaves are thousands; a revision's few stay inline.
     constexpr size_t kParallelLeaves = 256;
@@ -201,6 +212,67 @@ PublishRevisionWeights(const RigExecBakedProgramImpl &B,
 // No run has read the key since its versions restarted.
 constexpr uint64_t kPathLeafUnread = std::numeric_limits<uint64_t>::max();
 } // namespace
+
+int
+RigExecBakedAddPathLeaf(const UsdStageRefPtr &stage,
+                        RigExecBakedPathLeaves *leaves,
+                        RigExecRevisionLeafKey key)
+{
+    size_t k = leaves->decl.keys.size();
+    if (!leaves->spare.empty()) {
+        k = size_t(leaves->spare.back());
+        leaves->spare.pop_back();
+        leaves->decl.keys[k] = std::move(key);
+    } else {
+        leaves->decl.keys.push_back(std::move(key));
+        const size_t n = k + 1;
+        leaves->attributes.resize(n);
+        leaves->hops.resize(n);
+        leaves->varying.resize(n, 0);
+        leaves->compiledRig.resize(n, 0);
+        leaves->overrideReached.resize(n, 0);
+        leaves->walks.resize(n, -1);
+        leaves->exactVersions.resize(n, -1);
+        leaves->exactRecordIndices.resize(n, -1);
+        leaves->exactValueTypes.resize(n, -1);
+        leaves->values.resize(n);
+        leaves->changed.resize(n, 0);
+        leaves->versions.resize(n, 0);
+        leaves->observed.resize(n);
+        leaves->observedVersions.resize(n, 0);
+        leaves->observedRuns.resize(n, kPathLeafUnread);
+        leaves->mustSample.resize(n, 0);
+        leaves->refs.resize(n, std::numeric_limits<uint32_t>::max());
+    }
+    leaves->hops[k].clear();
+    BindPathLeaf(stage, leaves, k);
+    leaves->mustSample[k] = 1;
+    return int(k);
+}
+
+void
+RigExecBakedDropPathLeaf(RigExecBakedPathLeaves *leaves, int key)
+{
+    const size_t k = size_t(key);
+    leaves->decl.keys[k] = RigExecRevisionLeafKey();
+    leaves->attributes[k] = UsdAttribute();
+    leaves->hops[k].clear();
+    leaves->varying[k] = 0;
+    leaves->compiledRig[k] = 0;
+    leaves->overrideReached[k] = 0;
+    leaves->values[k] = VtValue();
+    if (k < leaves->consumedValues.size())
+        leaves->consumedValues[k] = VtValue();
+    leaves->changed[k] = 0;
+    leaves->mustSample[k] = 0;
+    // A key keyed by the version alone tells what the next tenant reads from
+    // what this one did.
+    ++leaves->versions[k];
+    leaves->observed[k] = VtValue();
+    leaves->observedVersions[k] = 0;
+    leaves->observedRuns[k] = kPathLeafUnread;
+    leaves->spare.push_back(key);
+}
 
 void
 RigExecBakedResetPathLeafVersions(RigExecBakedPathLeaves *leaves)

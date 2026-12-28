@@ -294,6 +294,8 @@ RigExecFrameCacheCompiledRigSignature(const RigExecRigEvaluator &evaluator)
     }
     const uint64_t builds = uint64_t(evaluator.GetBakedProgramBuildCount());
     h = _HashBytes(h, &builds, sizeof(builds));
+    const uint64_t splices = uint64_t(evaluator.GetBakedProgramSpliceCount());
+    h = _HashBytes(h, &splices, sizeof(splices));
     // Structure only: the binding-table shapes, never the
     // constant values. A value patch moves the constant digest the
     // control half folds -- not this -- so it opens a new key namespace

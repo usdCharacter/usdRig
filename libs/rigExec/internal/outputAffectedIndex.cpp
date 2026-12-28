@@ -26,8 +26,11 @@ _OverridablePathSeeds(const RigExecBakedProgramImpl &program,
 bool
 RigExecOutputAffectedIndex::Describes(const RigExecProgramView &program) const
 {
-    return program && RigExecBakedProgramAccess::StepGraph(*program.Program())
-                              .cones.cone == _cones;
+    if (!program)
+        return false;
+    const RigExecBakedProgramImpl &B =
+        RigExecBakedProgramAccess::StepGraph(*program.Program());
+    return B.cones.cone == _cones && B.spliceSerial == _spliceSerial;
 }
 
 RigExecBakedClusterSet
@@ -67,6 +70,7 @@ RigExecOutputAffectedIndex::Build(const RigExecBakedProgramImpl &program,
         return;
     }
     _cones = program.cones.cone;
+    _spliceSerial = program.spliceSerial;
     const std::vector<RigExecBakedClusterSet> &cones = *_cones;
     _empty.Resize(_clusterCount);
     _varying.Resize(_clusterCount);

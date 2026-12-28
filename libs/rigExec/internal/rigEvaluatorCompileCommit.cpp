@@ -687,6 +687,8 @@ RigExecRigEvaluator::_CompileCommit(_CompileAttempt &attempt)
     if (_stage) {
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Compile.DigestGate", "compile");
         _rigState.digestGate = _MakeDigestGate(digestFootprints);
+        std::move(std::begin(digestParts), std::end(digestParts),
+                  std::begin(_rigState.digestGate.text));
     }
     return true;
 }

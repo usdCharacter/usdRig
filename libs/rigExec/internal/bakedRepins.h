@@ -54,6 +54,10 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
 bool RigExecBakedApplyRepins(RigExecBakedProgramImpl *program,
                              const std::vector<RigExecBakedRepin> &repins);
 
+/// Has the next run run op chain \p chain: its head, then every range over
+/// the plan.
+void RigExecBakedSeedChain(RigExecBakedProgramImpl *program, uint32_t chain);
+
 /// Points \p run at every value replaced since Build: a run bound anew or
 /// copied reads the ones Build captured.
 bool RigExecBakedBindRepins(const RigExecBakedProgramImpl &program,

@@ -1053,6 +1053,12 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
     }
 
+    // Last, so what else asked about a channel's paths holds them already.
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions)
+            for (const auto &channel : revision.blendChannels)
+                RigExecBakedFileChannelPaths(&B, channel.paths);
+
     if (B.scheduleReport) {
         const std::string report = RigExecBakedScheduleReport(B);
         std::fwrite(report.data(), 1, report.size(), stderr);

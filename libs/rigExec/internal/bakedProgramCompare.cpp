@@ -120,8 +120,21 @@ public:
         case RigExecBakedPathLeafOwner::Weight:
         case RigExecBakedPathLeafOwner::WeightField:
             return kind + B.weightObjects[ref.a].path.GetString();
+        case RigExecBakedPathLeafOwner::None:
+            break;
         }
         return kind;
+    }
+
+    /// Whether path leaf \p i is one a splice may take: it reads nothing.
+    bool Spare(size_t i) const
+    {
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[i];
+        if (ref.owner == RigExecBakedPathLeafOwner::None)
+            return true;
+        const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
+        return leaves && std::find(leaves->spare.begin(), leaves->spare.end(),
+                                   int(ref.key)) != leaves->spare.end();
     }
 
     std::string PathLeaf(size_t i) const
@@ -225,6 +238,8 @@ void
 AddLeaves(const Baked &B, const Names &names, Facts *facts)
 {
     for (size_t i = 0; i < B.pathLeafRefs.size(); ++i) {
+        if (names.Spare(i))
+            continue;
         const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[i];
         const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
         if (!leaves || ref.key >= leaves->decl.keys.size()) {
@@ -488,6 +503,8 @@ AddRoutes(const Baked &B, const Names &names, Facts *facts)
     if (const auto &index = B.sourceWatch.index)
         for (size_t w = 0; w < index->entries.size(); ++w) {
             const auto &entry = index->entries[w];
+            if (entry.kind == K::PathVersion && names.Spare(entry.at))
+                continue;
             std::string name = "watch " + Num(int(entry.kind)) + " ";
             if (entry.kind == K::Head)
                 name += names.Head(entry.at);

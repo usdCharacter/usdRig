@@ -286,6 +286,11 @@ struct RigExecBakedPathLeaves {
     /// Per key, the next sample must re-read it whatever else holds: a value
     /// edit reached one of its paths, or a sample skipped it.
     std::vector<char> mustSample;
+    /// Per key, its RigExecBakedProgramImpl::pathLeafRefs entry
+    /// (RigExecBakedNumberLeaves); and the keys that read nothing any more,
+    /// which the next one a splice declares takes (bakedSplice.h).
+    std::vector<uint32_t> refs;
+    std::vector<int> spare;
     /// What the last sample saw: whether there was one, its time, the
     /// program stamp, whether an interactive override stood, and the chain
     /// results' serial (RigExecBakedProgramImpl::pathLeafChainSerial).
@@ -347,6 +352,8 @@ enum class RigExecBakedPathLeafOwner : uint8_t {
     Weight,
     WeightField,
     Provider,
+    /// None yet: a number kept for the leaves a splice adds (bakedSplice.h).
+    None,
 };
 
 /// One path leaf: its owner (chain and revision, chain and derived target,
@@ -2006,6 +2013,12 @@ struct RigExecBakedGeomChunk {
     bool ok = false;
 };
 
+/// The paths a blend channel's bake asked about, by the index of the program
+/// that holds them (RigExecBakedProgramImpl::rebuild and its neighbours).
+struct RigExecBakedChannelPaths {
+    std::vector<SdfPath> rebuild, named, prims, routed;
+};
+
 /// One blend channel's stage handles, resolved once at Build.
 ///
 /// The channels themselves are per-frame reads -- a channel weight is
@@ -2016,6 +2029,8 @@ struct RigExecBakedGeomChunk {
 /// Float addition is not associative, so an order that differs from the
 /// dynamic walk's is a different last bit.
 struct RigExecBakedGeomBlendChannel {
+    /// What it adds to the invalidation index.
+    RigExecBakedChannelPaths paths;
     /// `inputs:weight` on the RigExecBlendInput prim. Invalid when the prim or
     /// the attribute is absent, which reads as the channel's default.
     UsdAttribute weight;

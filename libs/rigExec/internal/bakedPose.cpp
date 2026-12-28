@@ -3597,8 +3597,10 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
     // layouts. Each is filed under every path its read can reach, so a value
     // edit there or on its routed prim marks it (ApplyValueEdits).
     B.pathLeafRefs.clear();
+    B.sparePathLeaves.clear();
     const auto number = [&B](RigExecBakedPathLeaves &leaves,
                              RigExecBakedPathLeafRef ref) {
+        leaves.refs.clear();
         leaves.exactVersions.assign(leaves.decl.keys.size(), -1);
         leaves.exactRecordIndices.assign(leaves.decl.keys.size(), -1);
         leaves.exactValueTypes.assign(leaves.decl.keys.size(), -1);
@@ -3628,6 +3630,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                         }
             }
             ref.key = uint32_t(k);
+            leaves.refs.push_back(uint32_t(B.pathLeafRefs.size()));
             const uint32_t id =
                 uint32_t(B.leafRefs.size() + B.pathLeafRefs.size());
             B.pathLeafRefs.push_back(ref);

@@ -14,6 +14,7 @@
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/withScopedParallelism.h"
 #include "pxr/base/work/threadLimits.h"
+#include "pxr/base/arch/hash.h"
 #include "pxr/base/tf/diagnostic.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/staticTokens.h"
@@ -301,6 +302,14 @@ _FirstDigestDifference(const std::string &a, const std::string &b)
     return at;
 }
 
+/// A fixed width for \p text, so a splice can put another in its place.
+std::string
+_DigestHash(const std::string &text)
+{
+    return TfStringPrintf(
+        "%016llx", (unsigned long long)ArchHash64(text.data(), text.size()));
+}
+
 } // namespace
 
 namespace evaluatorDetail {
@@ -319,9 +328,84 @@ _DigestSplitVerifyRequested()
 
 } // namespace evaluatorDetail
 
+std::map<SdfPath, std::string>
+RigExecRigEvaluator::_DigestConnectedInputs(const UsdPrim &prim,
+                                            _DigestFootprint *footprint) const
+{
+    const TfToken &phaseField = _tokens->rigExecReadPhase;
+    const auto noteRead = [this, footprint](const SdfPath &path) {
+        const SdfPath read = path.GetPrimPath();
+        if (footprint && !read.IsEmpty() && !read.IsAbsoluteRootPath() &&
+            !read.HasPrefix(_rigPath)) {
+            footprint->read.insert(read);
+        }
+    };
+    _PathText pathText;
+    std::map<SdfPath, std::string> texts;
+    _ForEachConnectedInput(
+        prim,
+        [&](const UsdAttribute &input) {
+            std::string &digest = texts[input.GetPath()];
+            digest += pathText(input.GetPath());
+            digest += ':';
+            digest += input.GetTypeName().GetAsToken().GetString();
+            VtValue element;
+            if (input.GetMetadata(_tokens->rigExecInputElement, &element)) {
+                digest += "@element=";
+                digest += TfStringify(element);
+            }
+            if (input.HasAuthoredMetadata(phaseField)) {
+                VtValue phase;
+                input.GetMetadata(phaseField, &phase);
+                digest += "@phase=";
+                digest += TfStringify(phase);
+            }
+            SdfPathVector walked{input.GetPath()};
+            SdfPathVector sources = _AuthoredConnections(input);
+            for (;;) {
+                digest += "->";
+                for (const SdfPath &source : sources) {
+                    noteRead(source);
+                    digest += pathText(source);
+                    digest += ',';
+                }
+                if (sources.size() != 1 ||
+                    std::find(walked.begin(), walked.end(), sources[0]) !=
+                        walked.end()) {
+                    break;
+                }
+                const UsdAttribute next =
+                    _stage->GetAttributeAtPath(sources[0]);
+                if (!next) {
+                    digest += "missing";
+                    break;
+                }
+                digest += ':';
+                digest += next.GetTypeName().GetAsToken().GetString();
+                walked.push_back(sources[0]);
+                sources = _AuthoredConnections(next);
+            }
+            digest += '|';
+        },
+        [&noteRead](const SdfPath &path) { noteRead(path); });
+    return texts;
+}
+
+std::string
+RigExecRigEvaluator::_HashConnectedInputs(
+    const std::map<SdfPath, std::string> &inputs)
+{
+    std::string text;
+    for (const auto &[path, written] : inputs) {
+        text += written;
+    }
+    return _DigestHash(text);
+}
+
 std::string
 RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
-                                             _DigestFootprint *footprint) const
+                                             _DigestFootprint *footprint,
+                                             const SdfPath &blendMover) const
 {
     // Compiled rig identity: canonical mover paths, schema
     // types, targets, mover execution ordinals, and the structural dependency
@@ -590,6 +674,52 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         }
         digest += '|';
     };
+
+    // A blend shape mover's shapes, as the hash of what they come to.
+    const auto appendBlendInputs = [&](const UsdPrim &prim) {
+        const size_t begin = digest.size();
+        for (const SdfPath &inputPath :
+             appendRelTargets(prim, _tokens->rigExecBlendInputs, true)) {
+            const UsdPrim input = _stage->GetPrimAtPath(inputPath);
+            if (!input) {
+                continue;
+            }
+            for (const TfToken &field : _kDigestBlendInputFieldTokens) {
+                appendAttributeBinding(input, field);
+            }
+            for (const SdfPath &samplePath :
+                 appendRelTargets(input, _tokens->rigExecSamples, true)) {
+                const UsdPrim sample =
+                    _stage->GetPrimAtPath(samplePath.GetPrimPath());
+                if (!sample) {
+                    continue;
+                }
+                appendRelTargets(sample, _tokens->rigExecTargetPoints, true);
+                appendPhase(sample, _tokens->rigExecTargetPoints);
+                // WHICH blend shape a sparse sample names is structure,
+                // so it belongs in the compiled rig signature. Shape
+                // contents not hashed; blend sample cache catches edits.
+                appendRelTargets(sample, _tokens->rigExecBlendShape, true);
+                float activation = 1;
+                noteValueNamed(sample, _tokens->rigExecActivation);
+                if (UsdAttribute a =
+                        sample.GetAttribute(_tokens->rigExecActivation)) {
+                    a.Get(&activation);
+                }
+                // Activation edits are structural.
+                digest += std::to_string(activation);
+                digest += '|';
+            }
+        }
+        const std::string hash = _DigestHash(digest.substr(begin));
+        digest.resize(begin);
+        digest += hash;
+    };
+    if (!blendMover.IsEmpty()) {
+        if (const UsdPrim prim = _stage->GetPrimAtPath(blendMover))
+            appendBlendInputs(prim);
+        return digest;
+    }
 
     // Weight-object descriptor shape is compiled rig identity:
     // target, representation, policy, and canonical sparse support.
@@ -938,51 +1068,16 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // chain targets themselves are the movers segment's -- so the walk is
         // written to its end, hop by hop with each hop's type, and editing a
         // phase or rewiring any hop recompiles the rig.
-        _ForEachConnectedInput(
-            _stage->GetPrimAtPath(_rigPath),
-            [&](const UsdAttribute &input) {
-                digest += pathText(input.GetPath());
-                digest += ':';
-                digest += input.GetTypeName().GetAsToken().GetString();
-                VtValue element;
-                if (input.GetMetadata(_tokens->rigExecInputElement, &element)) {
-                    digest += "@element=";
-                    digest += TfStringify(element);
-                }
-                if (input.HasAuthoredMetadata(phaseField)) {
-                    VtValue phase;
-                    input.GetMetadata(phaseField, &phase);
-                    digest += "@phase=";
-                    digest += TfStringify(phase);
-                }
-                SdfPathVector walked{input.GetPath()};
-                SdfPathVector sources = _AuthoredConnections(input);
-                for (;;) {
-                    digest += "->";
-                    for (const SdfPath &source : sources) {
-                        noteRead(source);
-                        digest += pathText(source);
-                        digest += ',';
-                    }
-                    if (sources.size() != 1 ||
-                        std::find(walked.begin(), walked.end(), sources[0]) !=
-                            walked.end()) {
-                        break;
-                    }
-                    const UsdAttribute next =
-                        _stage->GetAttributeAtPath(sources[0]);
-                    if (!next) {
-                        digest += "missing";
-                        break;
-                    }
-                    digest += ':';
-                    digest += next.GetTypeName().GetAsToken().GetString();
-                    walked.push_back(sources[0]);
-                    sources = _AuthoredConnections(next);
-                }
-                digest += '|';
-            },
-            [&noteRead](const SdfPath &prim) { noteRead(prim); });
+        // By path rather than in the order of the walk: a splice replaces
+        // those of the prims it changes.
+        std::map<SdfPath, std::string> connected =
+            _DigestConnectedInputs(_stage->GetPrimAtPath(_rigPath), footprint);
+        const size_t connectedAt = digest.size();
+        digest += _HashConnectedInputs(connected);
+        if (footprint) {
+            footprint->connected = std::move(connected);
+            footprint->connectedAt = connectedAt;
+        }
         digest += '|';
 
         stampDigestRegion("Digest.OutputSets");
@@ -2344,39 +2439,19 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                  appendRelTargets(prim, _tokens->rigExecWeightObject, true)) {
                 appendWeightObject(w);
             }
-            for (const SdfPath &inputPath :
-                 appendRelTargets(prim, _tokens->rigExecBlendInputs, true)) {
-                const UsdPrim input = _stage->GetPrimAtPath(inputPath);
-                if (!input) {
-                    continue;
-                }
-                for (const TfToken &field : _kDigestBlendInputFieldTokens) {
-                    appendAttributeBinding(input, field);
-                }
-                for (const SdfPath &samplePath :
-                     appendRelTargets(input, _tokens->rigExecSamples, true)) {
-                    const UsdPrim sample =
-                        _stage->GetPrimAtPath(samplePath.GetPrimPath());
-                    if (!sample) {
-                        continue;
-                    }
-                    appendRelTargets(sample, _tokens->rigExecTargetPoints,
-                                     true);
-                    appendPhase(sample, _tokens->rigExecTargetPoints);
-                    // WHICH blend shape a sparse sample names is structure,
-                    // so it belongs in the compiled rig signature. Shape
-                    // contents not hashed; blend sample cache catches edits.
-                    appendRelTargets(sample, _tokens->rigExecBlendShape, true);
-                    float activation = 1;
-                    noteValueNamed(sample, _tokens->rigExecActivation);
-                    if (UsdAttribute a =
-                            sample.GetAttribute(_tokens->rigExecActivation)) {
-                        a.Get(&activation);
-                    }
-                    // Activation edits are structural.
-                    digest += std::to_string(activation);
-                    digest += '|';
-                }
+            if (footprint &&
+                prim.GetRelationship(_tokens->rigExecBlendInputs)) {
+                // Recorded apart: a splice writes only this again.
+                _DigestFootprint beside;
+                std::swap(beside, *footprint);
+                const size_t at = digest.size();
+                appendBlendInputs(prim);
+                beside.blends.push_back({prim.GetPath(), at,
+                                         std::make_shared<_DigestFootprint>(
+                                             std::move(*footprint))});
+                *footprint = std::move(beside);
+            } else {
+                appendBlendInputs(prim);
             }
             digest += ';';
         }
@@ -2391,13 +2466,6 @@ size_t
 RigExecRigEvaluator::_JoinStructureDigest(
     const std::string (&parts)[_DigestSegmentCount]) const
 {
-    // Segment order is the order one serial walk emits them in, so the
-    // concatenation is that walk's text and hashes to the digest it did.
-    std::string digest;
-    digest.reserve(parts[0].size() + parts[1].size() + parts[2].size());
-    for (const std::string &part : parts) {
-        digest += part;
-    }
     if (_kVerifyDigestMemo && _stage) {
         const std::string unmemoized =
             _ComputeStructureDigest(_DigestSolvers | _DigestUnmemoizedReads);
@@ -2412,6 +2480,8 @@ RigExecRigEvaluator::_JoinStructureDigest(
         }
     }
     if (_DigestSplitVerifyRequested() && _stage) {
+        // Segment order is the order one serial walk emits them in.
+        const std::string digest = parts[0] + parts[1] + parts[2];
         const std::string whole = _ComputeStructureDigest(_DigestAllSegments);
         if (whole != digest) {
             const size_t at = _FirstDigestDifference(whole, digest);
@@ -2423,7 +2493,11 @@ RigExecRigEvaluator::_JoinStructureDigest(
                 parts[1].size(), parts[2].size());
         }
     }
-    return std::hash<std::string>{}(digest);
+    uint64_t digest = 0;
+    for (const std::string &part : parts) {
+        digest = ArchHash64(part.data(), part.size(), digest);
+    }
+    return size_t(digest);
 }
 
 size_t
@@ -2454,7 +2528,11 @@ RigExecRigEvaluator::_SettleStructureDigest(_DigestGate *gate) const
     if (gate) {
         *gate = _MakeDigestGate(footprints);
     }
-    return _JoinStructureDigest(parts);
+    const size_t digest = _JoinStructureDigest(parts);
+    if (gate) {
+        std::move(std::begin(parts), std::end(parts), std::begin(gate->text));
+    }
+    return digest;
 }
 
 } // namespace rigExec
