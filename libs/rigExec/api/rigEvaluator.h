@@ -341,6 +341,11 @@ public:
         _ownerThread = std::thread::id();
     }
 
+    /// Takes up the stage's edits as the next Evaluate would, but never
+    /// compiles. False when that Evaluate may have to, which is then as it
+    /// would have been: a caller with a hand waiting has it done elsewhere.
+    bool TakeUpEdits();
+
     /// Evaluates one complete generation at an explicit time.
     RigExecRigPose Evaluate(UsdTimeCode time);
 

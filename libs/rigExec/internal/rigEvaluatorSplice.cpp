@@ -37,6 +37,7 @@ namespace {
 
 const TfToken _blendInputs(SchemaAttrText::rigExecBlendInputs);
 const TfToken _samples(SchemaAttrText::rigExecSamples);
+const TfToken _weight(SchemaAttrText::inputsWeight);
 const TfToken _moves(SchemaAttrText::rigExecMoves);
 const TfToken _poseInputs(SchemaAttrText::rigExecPoseInputs);
 const TfToken _readPhase(RigExecReadPhaseMetadataName);
@@ -148,6 +149,10 @@ RigExecRigEvaluator::_HoldForSplice(const UsdNotice::ObjectsChanged &notice,
             pending.movers.insert(path.GetPrimPath());
         else if (name == _samples)
             pending.renewed.insert(path.GetPrimPath());
+        else if (name == _weight && _stage->GetPrimAtPath(path.GetPrimPath()))
+            // Its first or last spec in a layer: the shape is read anew, if
+            // that is all it is.
+            pending.resynced.insert(path.GetPrimPath());
         else
             return false;
         return true;
@@ -211,11 +216,16 @@ RigExecRigEvaluator::_SpliceCompiledRig()
     // they are connected to they may read plainly.
     std::set<SdfPath> resynced;
     std::map<SdfPath, std::string> connected = gate.connected;
+    // One turned off over the layer that has it is as gone as one deleted.
+    const auto there = [this](const SdfPath &prim) {
+        const UsdPrim now = _stage->GetPrimAtPath(prim);
+        return now && now.IsActive() ? now : UsdPrim();
+    };
     for (const SdfPath &prim : _pendingSplice.resynced) {
         if (_Under(resynced, prim))
             continue;
         resynced.insert(prim);
-        const UsdPrim now = _stage->GetPrimAtPath(prim);
+        const UsdPrim now = there(prim);
         if ((now && !_OnlyShapes(now)) || RigExecBakedReadBesideShapes(B, prim))
             return false;
         connected.erase(connected.lower_bound(prim),
@@ -233,7 +243,7 @@ RigExecRigEvaluator::_SpliceCompiledRig()
         return false;
     for (const SdfPath &prim : resynced)
         for (auto &[path, text] :
-             _DigestConnectedInputs(_stage->GetPrimAtPath(prim), nullptr)) {
+             _DigestConnectedInputs(there(prim), nullptr)) {
             if (!path.HasPrefix(prim) || _ReadsPropertyChain(path))
                 return false;
             connected[path] = std::move(text);
@@ -368,6 +378,21 @@ RigExecRigEvaluator::_SpliceCompiledRig()
     ++_bakedProgramSplices;
     _spliceUnverified = _verifySplice;
     return true;
+}
+
+bool
+RigExecRigEvaluator::TakeUpEdits()
+{
+    if (!_rigState.Compiled())
+        return false;
+    if (_rigState.StructureDirty()) {
+        if (!_SpliceCompiledRig()) {
+            _ReleaseSplice();
+            return false;
+        }
+        _rigState.Transition(_CompiledRigState::Edge::Settled);
+    }
+    return _bakedProgram && !_programState.Stale();
 }
 
 bool
