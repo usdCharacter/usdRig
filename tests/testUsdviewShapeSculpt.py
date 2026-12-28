@@ -193,6 +193,46 @@ def testUsdviewInputFunction(app):
     app._processEvents()
     _Check(session.ExportToString() == posed, "one undo takes it all back")
 
+    # Two shapes at once, and Clear on both.
+    other = next(name for name in (
+        tab.tree.topLevelItem(i).text(0) for i in
+        range(tab.tree.topLevelItemCount())) if name != SHAPE)
+
+    def Offsets(name):
+        from rigexec import shapes
+        shape = next(s for s in tab.rigged.Shapes(tab.Time())
+                     if s.name == name)
+        dense = np.zeros_like(points)
+        indices, offsets = shapes.read_deltas(stage,
+                                              shape.samples[-1]["path"])
+        dense[indices] = offsets
+        return dense
+    first = [Offsets(name) for name in (SHAPE, other)]
+    Pick(SHAPE)
+    Row(other).setSelected(True)
+    Drag(start, across)
+    given = [Offsets(name) - then for name, then in zip((SHAPE, other), first)]
+    _Check(np.abs(given[0]).max() > 0.01 * tab.radius.value() and
+           np.abs(given[0] - given[1]).max() <
+           1e-4 * tab.radius.value(),
+           "a drag on two shapes gives both the same: %s" % tab.status.text())
+    _Shot(app, panel, "several")
+    tab.undoButton.click()
+    app._processEvents()
+    _Check(session.ExportToString() == posed, "as one undo step")
+    Row(SHAPE).setSelected(True)
+    Row(other).setSelected(True)
+    tab.clearButton.click()
+    app._processEvents()
+    _Check(not Offsets(SHAPE).any() and not Offsets(other).any() and
+           "cleared 2 samples" in tab.status.text(),
+           "Clear empties both: %s" % tab.status.text())
+    if session.ExportToString() != posed:
+        tab.undoButton.click()
+        app._processEvents()
+    _Check(session.ExportToString() == posed, "as one undo step")
+    Pick(SHAPE)
+
     # Esc half way, and a press beside the mesh.
     Drag(start, across, release=False)
     _Check(tab.brush.stroke is not None and

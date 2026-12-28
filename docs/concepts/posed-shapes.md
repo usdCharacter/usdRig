@@ -66,6 +66,54 @@ A measurement holds until something other than the sample's own offsets
 changes how the points answer. `update` then returns false and `refine`
 refuses: measure again.
 
+## Several shapes at once
+
+A pose often has several shapes on. `open` takes a list of samples, the lead
+first, and measures them together, in as many evaluations as one:
+
+```python
+posed = session.open([elbow, shoulder, both])
+print(posed.measure()["shares"], posed.refused)
+result = posed.refine(indices, moves)
+edits = shapes.add_deltas(stage, posed.samples, result["indices"],
+                          result["offsets"])
+```
+
+`refine` finds one offset, and every sample gets it. The offset is the one for
+which all of them together put the mesh where it was drawn, so with weights of
+1 and 0.5 each gets two thirds of what one shape at full weight would need. A
+sample whose shape is off gets it too and shows it in its own pose. `shares` is
+how much of each sample's offsets its shape adds now; the pose is refused when
+all of them add nearly nothing. `refused` names the samples that could not take
+part and why: no sample, one that is named twice, or one of another mesh. Two
+samples that share one `UsdSkelBlendShape` are measured as such, and
+it is edited once.
+
+`scaled_points(factor)` is the mesh with the offsets of all of them multiplied,
+to preview a scale without authoring it.
+
+A brush that works on offsets instead of on the picture (`eraseDelta`,
+`smoothDelta`, `amplifyDelta`) has something else to do to each shape. Give
+`rigexec.sculpt.PointStroke.begin` the offsets each sample holds as `own`, one
+array a sample, with `scaled_points(0)` as `base`; after `end`, `own_deltas(k)`
+is the change of the `k` th, for `add_each`.
+
+These edit many in one change of the stage, and return a dict for each, in
+order, with `done` and the `reason` when it was not. The others are still
+edited:
+
+| Call | What it does to each |
+| --- | --- |
+| `add_deltas`, `erase_deltas`, `scale_deltas`, `prune_deltas` with a list of samples | The same edit. A scale of 0 clears them |
+| `add_each`, `replace_each` | Its own offsets |
+| `mirror_each(stage, [(sample, to), ...], ...)` | Mirrors it, into `to` when that is not `None`. All are read before any is written, so two sides can be swapped |
+| `remove_shapes` | Removes a shape or an in-between, in the order that works: a combination goes before the shapes it reads |
+| `duplicate_shapes(stage, [(shape, name), ...])` | Copies it; `made` is the copy |
+| `set_shapes_on(stage, paths, on)` | Turns it off, or on again where it was. It keeps its offsets and what drives it, and `list_shapes` lists it last with `on` false |
+
+Turning shapes on or off, like adding and removing them, compiles the rig
+again. The edits of offsets do not.
+
 ## Poses
 
 | Call | Use |
@@ -149,11 +197,13 @@ refuses in its own words at the bottom of the panel.
 | In-between | Adds one to the picked shape at the weight it has now |
 | Combine | Adds a shape that fires when every picked one does |
 | Mirror | Reflects the picked sample across the axis beside it: one half onto the other, both swapped, or into the shape named for the other side |
+| Clear | Empties the offsets of every picked sample |
 | Paint | Gives the left mouse button in the viewport to the brush |
 
 The brush sculpts the picked sample (the last one of a picked shape) on the
 posed mesh, or paints the weights of one joint, drawn as dots from blue to
-red. Alt keeps the camera, Ctrl inverts the brush and Esc drops the stroke;
+red. With several picked it sculpts all of them, as
+[above](#several-shapes-at-once), and names the ones it left out. Alt keeps the camera, Ctrl inverts the brush and Esc drops the stroke;
 one stroke is one undo step. A press beside the mesh goes to usdview.
 
 The panel's evaluators are its own and compile the rig when the tab is first

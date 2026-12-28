@@ -123,14 +123,18 @@ class RiggedMesh(object):
             self._watcher = shapes.RigWatcher(self.stage, self.rig)
         return self._watcher
 
-    def Posed(self, sample):
-        """The rigexec PosedShape of `sample`."""
+    def Posed(self, samples):
+        """The rigexec PosedShape of a sample, or of a list of them with the
+        lead first."""
         from rigexec import shapes
+        samples = (samples,) if isinstance(samples, str) else tuple(samples)
         if self._session is None:
             self._session = shapes.SculptSession(self.stage, self.rig)
-        if sample not in self._posed:
-            self._posed[sample] = self._session.open(sample)
-        return self._posed[sample]
+        if samples not in self._posed:
+            if len(self._posed) >= 8:      # each keeps a measurement
+                self._posed.clear()
+            self._posed[samples] = self._session.open(samples)
+        return self._posed[samples]
 
     def Surface(self, points):
         from rigexec import sculpt
@@ -360,6 +364,32 @@ def Mirror(rigged, shape, sample, axis, how, undo=None):
     return moved, len(unmatched), to or sample
 
 
+def _Written(stage, info):
+    """The attributes an edit of a sample's offsets writes."""
+    held = info["source"]
+    if info["dense"]:
+        return [held if "." in held else held + ".points"]
+    # The arrays that go point by point with the offsets follow them.
+    return [held + ".offsets", held + ".pointIndices"] + [
+        str(attr.GetPath()) for attr in
+        stage.GetPrimAtPath(held).GetAuthoredAttributes()
+        if attr.GetName() == "normalOffsets" or
+        attr.GetName().startswith("inbetweens:")]
+
+
+def Clear(rigged, samples, undo=None):
+    """Empties the offsets of samples, as one step. Returns rigexec's dicts,
+    one each: `done`, and the `reason` where one could not be."""
+    from rigexec import shapes
+    recorder = rigExecUndo.EditRecorder(rigged.stage, [
+        path for shape in rigged.Shapes() for info in shape.samples
+        if info["path"] in samples for path in _Written(rigged.stage, info)])
+    return Recorded(recorder, undo, "Clear %s" % (
+        Name(samples[0]) if len(samples) == 1 else
+        "%d Samples" % len(samples)),
+        lambda: shapes.scale_deltas(rigged.stage, list(samples), 0.0))
+
+
 def Combine(rigged, chosen, name="", mode="product", undo=None):
     """A new shape that fires when all of `chosen` do."""
     from rigexec import shapes
@@ -444,46 +474,61 @@ class _Stroke(object):
 
 
 class PointStroke(_Stroke):
-    """A stroke on the posed mesh that ends up in one sample's offsets."""
+    """A stroke on the posed mesh that ends up in one sample's offsets.
 
-    def __init__(self, rigged, shape, sample, time=None):
+    `also` is more (Shape, sample) to give the same offsets, so that all of
+    them together put the mesh where it was drawn; the brushes that work on
+    offsets work on each one's own. `left_out` is {sample: why} for those that
+    could not take part, once it has begun.
+    """
+
+    def __init__(self, rigged, shape, sample, time=None, also=()):
         from rigexec import sculpt
         self.shape = shape
-        self.sample = sample
+        self.samples = [sample] + [other for _, other in also]
+        self.left_out = {}
         self.stroke = sculpt.PointStroke()
-        info = next(s for s in shape.samples if s["path"] == sample)
-        # What holds the offsets: a BlendShape, or a whole target mesh.
-        held = info["source"]
-        if info["dense"]:
-            written = [held if "." in held else held + ".points"]
-        else:
-            written = [held + ".offsets", held + ".pointIndices"]
-        super(PointStroke, self).__init__(rigged, written, time)
+        written = []
+        for one, path in [(shape, sample)] + list(also):
+            written += _Written(rigged.stage, next(
+                s for s in one.samples if s["path"] == path))
+        super(PointStroke, self).__init__(
+            rigged, list(dict.fromkeys(written)), time)
 
     def Target(self):
-        return {"sample": self.sample}
+        target = {"sample": self.samples[0]}
+        if len(self.samples) > 1:
+            target["also"] = self.samples[1:]
+        return target
 
     def Begin(self, brush, axis=None, replay=None):
         from rigexec import shapes
         rigged = self.rigged
-        self.posed = rigged.Posed(self.sample)
+        self.posed = rigged.Posed(self.samples)
+        self.left_out = self.posed.refused
+        self.samples = self.posed.samples
         measured = self.posed.measure(time=TimeValue(self.time))
         if not measured["ok"]:
             raise ValueError(measured["reason"])
         self.start = self.posed.points
         kind = replay.split("\n")[1].split()[1] if replay else brush.kind
+        self.before = []
+        for sample in self.samples:
+            indices, offsets = shapes.read_deltas(rigged.stage, sample)
+            self.before.append(np.zeros_like(self.start))
+            self.before[-1][indices] = offsets
         base = None
+        self.each = False
         if PointBrushes()[kind]["needs_base"]:
-            base = rigged.Points(self.time, shapes.mute_shapes(
-                [self.shape.path]))
-        indices, offsets = shapes.read_deltas(rigged.stage, self.sample)
-        self.before = np.zeros_like(self.start)
-        self.before[indices] = offsets
+            self.each = len(self.samples) > 1
+            base = self.posed.scaled_points(0.0) if self.each else \
+                rigged.Points(self.time, shapes.mute_shapes([self.shape.path]))
         self.touched = np.zeros(len(self.start), bool)
         self.previewed = False
         surface = rigged.Surface(self.start)
         given = dict(base=base, mirror=None if axis is None else
-                     rigged.MirrorMap(axis))
+                     rigged.MirrorMap(axis),
+                     own=self.before if self.each else None)
         if replay:
             self.stroke.replay(replay, surface, **given)
             self.touched[:] = (surface.points != self.start).any(axis=1)
@@ -503,33 +548,53 @@ class PointStroke(_Stroke):
         moves = self.surface.points[at] - self.start[at]
         solved, offsets = self.posed.solve(at, moves)
         if len(solved):
-            shapes.replace_deltas(self.rigged.stage, self.sample, solved,
-                                  self.before[solved] + offsets)
+            self._Put(solved, offsets)
             self.previewed = True
+
+    def _Put(self, at, offsets):
+        """The offsets there were, and `offsets` more, at some points."""
+        from rigexec import shapes
+        _Require(shapes.replace_each(
+            self.rigged.stage, self.samples,
+            [(at, before[at] + offsets) for before in self.before]))
 
     def End(self, undo=None):
         """Authors the stroke. Returns rigexec's refine report, or None when
-        the brush moved nothing."""
+        the brush moved nothing or worked on each shape's own offsets."""
         from rigexec import shapes
         stage = self.rigged.stage
         changed, moves = self.stroke.end()
         try:
             if self.previewed:
-                at = np.nonzero(self.touched)[0]
-                shapes.replace_deltas(stage, self.sample, at, self.before[at])
+                self._Put(np.nonzero(self.touched)[0], 0.0)
             refined = None
-            if len(changed):
+            if self.each:
+                _Require(shapes.add_each(stage, self.samples, [
+                    self.stroke.own_deltas(k)
+                    for k in range(len(self.samples))]))
+            elif len(changed):
                 refined = self.posed.refine(changed, moves)
                 if not refined["ok"]:
                     raise ValueError(refined["reason"])
-                shapes.add_deltas(stage, self.sample, refined["indices"],
-                                  refined["offsets"])
+                _Require(shapes.add_deltas(
+                    stage, self.samples, refined["indices"],
+                    refined["offsets"]))
         except Exception:
             self._undo.Abort()
             raise
-        self._Close(undo, "Sculpt %s" % Name(self.shape.path),
+        name = Name(self.shape.path)
+        if len(self.samples) > 1:
+            name += " and %d More" % (len(self.samples) - 1)
+        self._Close(undo, "Sculpt %s" % name,
                     (changed, moves))
         return refined
+
+
+def _Require(edits):
+    """Raises the reason of the first sample that was not edited."""
+    for edit in edits:
+        if not edit["done"]:
+            raise ValueError(edit["reason"])
 
 
 def JointWeights(rigged, joint):
@@ -678,12 +743,15 @@ def Replay(stage, record, undo=None, pose=True, rigged=None):
     time = None if time is None else Usd.TimeCode(time)
     target = record["target"]
     if "sample" in target:
-        shape = next((s for s in rigged.Shapes(time) for info in s.samples
-                      if info["path"] == target["sample"]), None)
-        if shape is None:
-            raise ValueError("%s is not a sample of the mesh's shapes" %
-                             target["sample"])
-        stroke = PointStroke(rigged, shape, target["sample"], time)
+        owners = {info["path"]: s for s in rigged.Shapes(time)
+                  for info in s.samples}
+        samples = [target["sample"]] + target.get("also", [])
+        for sample in samples:
+            if sample not in owners:
+                raise ValueError("%s is not a sample of the mesh's shapes" %
+                                 sample)
+        stroke = PointStroke(rigged, owners[samples[0]], samples[0], time,
+                             [(owners[s], s) for s in samples[1:]])
     else:
         joint = next((j for j in rigged.Joints() if (j.mover, j.path) ==
                       (target["mover"], target["joint"])), None)
