@@ -650,6 +650,7 @@ RigExecBakedProgram::_BuildEntry(_BuildAttempt &build)
     // what the first prologue will (a value admitted later flips a role and
     // the evaluator rebuilds).
     B.roleMode = E.GetBakedRoleMode();
+    B.editRoom = E.GetEditRoom() && B.roleMode == RigExecBakedRoleMode::Live;
     B.exportKeep = E.GetBakedExportKeep();
     B.upstream.clear();
     for (const RigExecValueOverride &o : E._upstreamAdmitted) {

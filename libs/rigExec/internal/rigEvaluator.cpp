@@ -143,6 +143,17 @@ RigExecRigEvaluator::SetBakedRoleMode(RigExecBakedRoleMode mode,
     _programState.Transition(_ProgramState::Edge::Staled);
 }
 
+void
+RigExecRigEvaluator::SetEditRoom(bool room)
+{
+    _AssertOwnerThread();
+    if (room == _editRoom) {
+        return;
+    }
+    _editRoom = room;
+    _programState.Transition(_ProgramState::Edge::Staled);
+}
+
 RigExecScopedBakedRoleMode::RigExecScopedBakedRoleMode(
     RigExecRigEvaluator &evaluator, RigExecBakedRoleMode mode,
     std::set<SdfPath> exportKeep)

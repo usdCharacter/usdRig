@@ -99,6 +99,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace rigExec {
 
 struct RigExecBakedProgramImpl;
+struct RigExecBakedOpProgram;
 
 template <class T> struct RigExecBakedInput {
     T constant{};
@@ -1590,6 +1591,11 @@ struct RigExecBakedPoseInterpolator : RigExecPoseInterpolatorRecord {
     int weightBegin = 0, weightEnd = 0;
     std::vector<int> poseSlots;
     std::vector<int> disabledSlots;
+    /// Room for an interpolator an edit makes: its step runs nothing.
+    bool spare = false;
+    /// The one node this interpolator runs in place of the program's, once an
+    /// edit has changed what it solves.
+    std::shared_ptr<const RigExecBakedOpProgram> own;
 };
 
 struct RigExecBakedAvarBinding {

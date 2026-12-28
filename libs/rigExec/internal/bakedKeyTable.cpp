@@ -324,7 +324,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
                 moved.push_back(HostKey(B.propertyRecords[r].consumer));
     }
     for (const SdfPath &path : B.poseWeightPaths)
-        moved.push_back(HostKey(path));
+        if (!path.IsEmpty())
+            moved.push_back(HostKey(path));
     auto &fields = table->domains[size_t(D::WeightField)];
     for (const auto &chain : B.chains) {
         moved.push_back(HostKey(chain.target));

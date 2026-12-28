@@ -37,23 +37,37 @@ class Names {
 public:
     explicit Names(const Baked &program) : B(program)
     {
+        for (size_t node = 0; node < B.opNodeOrigins.size(); ++node)
+            if (B.opNodeOrigins[node].family ==
+                RigExecBakedOpFamily::PoseInterpolator)
+                _interpolatorNodes.push_back(int(node));
         const auto written = [this](const RigExecBakedStep &step) {
             std::map<int, uint32_t> count;
             for (const RigExecBakedSlotRange &range : step.writes)
                 for (uint32_t slot = range.begin; slot < range.end; ++slot)
                     _writers[{int(range.domain), slot}] =
-                        step.descriptorKey + "/" + Num(int(range.domain)) +
-                        "." + Num(count[int(range.domain)]++);
+                        Step(step) + "/" + Num(int(range.domain)) + "." +
+                        Num(count[int(range.domain)]++);
         };
         for (const RigExecBakedStep &step : B.steps)
             written(step);
         for (const RigExecBakedStep &step : B.excludedSteps)
             written(step);
+        // A pose's weight stands in any slot of its interpolator's.
+        for (size_t slot = 0; slot < B.poseWeightPaths.size(); ++slot)
+            _writers[{int(RigExecBakedSlotDomain::PoseWeight),
+                      uint32_t(slot)}] =
+                B.poseWeightPaths[slot].IsEmpty()
+                    ? std::string()
+                    : "pose weight " + B.poseWeightPaths[slot].GetString();
         for (const auto &[path, slot] : B.headOverrideSlots)
             _overrides[slot] = path.GetString();
         _leaves.reserve(B.leafRefs.size());
         frozenDetail::_ForEachPatchableInput(B, [this](const auto &input) {
             const size_t id = _leaves.size();
+            if (id < B.leafRefs.size())
+                _typed[{int(B.leafRefs[id].type), B.leafRefs[id].index}] =
+                    uint32_t(id);
             const int type =
                 id < B.leafRefs.size() ? int(B.leafRefs[id].type) : -1;
             _leaves.push_back(
@@ -67,6 +81,23 @@ public:
         const auto found = _writers.find({int(domain), slot});
         return found != _writers.end() ? found->second
                                        : Num(int(domain)) + ":" + Num(slot);
+    }
+
+    /// \p step's key. One naming a node by its number alone counts none of
+    /// the interpolators' nodes: a program with room has more of them.
+    std::string Step(const RigExecBakedStep &step) const
+    {
+        const RigExecBakedStepIdentity id = RigExecBakedIdentityOf(B, step);
+        const std::string numbered = "op/" + Num(id.object);
+        if (id.kind != RigExecBakedOpOriginKind::OpNode ||
+            step.label != numbered)
+            return step.descriptorKey;
+        const auto below =
+            std::lower_bound(_interpolatorNodes.begin(),
+                             _interpolatorNodes.end(), id.object) -
+            _interpolatorNodes.begin();
+        return "op/" + Num(id.object - int(below)) +
+               step.descriptorKey.substr(numbered.size());
     }
 
     std::string Version(int64_t id) const
@@ -168,6 +199,13 @@ public:
         return Head(uint32_t(path - B.pathLeafRefs.size()));
     }
 
+    /// The bound input that is entry \p at of the leaves of \p type.
+    std::string Typed(int type, uint32_t at) const
+    {
+        const auto found = _typed.find({type, at});
+        return found != _typed.end() ? _leaves[found->second] : "unbound";
+    }
+
     std::string Walk(int index) const
     {
         if (index < 0)
@@ -210,6 +248,8 @@ private:
     std::map<std::pair<int, uint32_t>, std::string> _writers;
     std::map<uint32_t, std::string> _overrides;
     std::vector<std::string> _leaves;
+    std::map<std::pair<int, uint32_t>, uint32_t> _typed;
+    std::vector<int> _interpolatorNodes;
 };
 
 using Facts = std::vector<std::string>;
@@ -413,6 +453,24 @@ AddProperties(const Baked &B, const Names &names, Facts *facts)
             text += " > " + names.Record(record);
         facts->push_back(std::move(text));
     }
+    for (const RigExecBakedPoseInterpolator &interp : B.poseInterpolators) {
+        if (interp.spare)
+            continue;
+        const auto provider = [&B](int slot) {
+            return slot < 0 ? std::string("none")
+                            : B.paths[size_t(slot)].GetString();
+        };
+        std::string text = "interpolator " + interp.path.GetString() + " " +
+                           interp.pathText + " of " +
+                           provider(interp.driverSlot) + " in " +
+                           provider(interp.parentSlot);
+        for (const int slot : interp.poseSlots)
+            text += " " + B.poseWeightPaths[size_t(slot)].GetString();
+        text += " off";
+        for (const int slot : interp.disabledSlots)
+            text += " " + B.poseWeightPaths[size_t(slot)].GetString();
+        facts->push_back(std::move(text));
+    }
     for (const auto &[path, slot] : B.poseWeightIndex)
         facts->push_back(
             "pose weight " + path.GetString() + " " +
@@ -427,11 +485,15 @@ AddSteps(const Baked &B, const Names &names, Facts *facts)
     const auto &values = B.opAdapter.values;
     for (size_t i = 0; i < B.steps.size(); ++i) {
         const RigExecBakedStep &step = B.steps[i];
+        if (RigExecBakedIsRoom(B, step))
+            continue;
         std::set<std::string> parts;
         const auto slots = [&](const char *what, const auto &ranges) {
             for (const RigExecBakedSlotRange &range : ranges)
                 for (uint32_t slot = range.begin; slot < range.end; ++slot)
-                    parts.insert(what + names.Slot(range.domain, slot));
+                    if (const std::string name = names.Slot(range.domain, slot);
+                        !name.empty())
+                        parts.insert(what + name);
         };
         slots("reads ", step.reads);
         slots("writes ", step.writes);
@@ -456,7 +518,7 @@ AddSteps(const Baked &B, const Names &names, Facts *facts)
                      ? names.Leaf(uint32_t(B.leafOfOverride[size_t(number)]))
                      : std::string("none")));
         for (const int pred : step.preds)
-            parts.insert("after " + B.steps[size_t(pred)].descriptorKey);
+            parts.insert("after " + names.Step(B.steps[size_t(pred)]));
         parts.insert("varying " + Num(step.varyingInputs) +
                      Num(step.varyingLeaves) + Num(step.alwaysRuns) +
                      Num(step.isHead));
@@ -474,23 +536,23 @@ AddSteps(const Baked &B, const Names &names, Facts *facts)
                     parts.insert("is no reader of what it reads");
             }
             for (const uint32_t pred : op.predecessors)
-                parts.insert("op after " + B.steps[size_t(pred)].descriptorKey);
+                parts.insert("op after " + names.Step(B.steps[size_t(pred)]));
             parts.insert("constant source " +
                          Num(i < B.opAdapter.constantSource.size()
                                  ? B.opAdapter.constantSource[i]
                                  : -1));
         }
         for (const std::string &part : parts)
-            facts->push_back("step " + step.descriptorKey + " " + part);
+            facts->push_back("step " + names.Step(step) + " " + part);
     }
     for (const RigExecBakedStep &step : B.excludedSteps)
-        facts->push_back("excluded " + step.descriptorKey);
+        facts->push_back("excluded " + names.Step(step));
     for (const auto &[id, readers] : graph.readers)
         for (const uint32_t reader : readers) {
             const auto &reads = graph.ops[reader].descriptor.reads;
             if (std::find(reads.begin(), reads.end(), id) == reads.end())
                 facts->push_back("reader of a value it does not read: " +
-                                 B.steps[reader].descriptorKey);
+                                 names.Step(B.steps[reader]));
         }
 }
 
@@ -512,17 +574,21 @@ AddRoutes(const Baked &B, const Names &names, Facts *facts)
                 name += names.PathLeaf(entry.at);
             else if (entry.kind == K::Override)
                 name += names.Override(entry.at);
+            else if (entry.kind == K::Typed)
+                name += names.Typed(entry.type, entry.at);
             else
                 name += Num(entry.type) + "." + Num(entry.at);
             for (uint32_t r = index->begin[w]; r < index->begin[w + 1]; ++r)
-                facts->push_back(name + " wakes " +
-                                 B.steps[index->ops[r]].descriptorKey);
+                if (!RigExecBakedIsRoom(B, B.steps[index->ops[r]]))
+                    facts->push_back(name + " wakes " +
+                                     names.Step(B.steps[index->ops[r]]));
         }
     const auto reach = [&](const std::string &name,
                            const std::vector<int> &steps) {
         for (const int step : steps)
-            facts->push_back("reach " + name + " " +
-                             B.steps[size_t(step)].descriptorKey);
+            if (!RigExecBakedIsRoom(B, B.steps[size_t(step)]))
+                facts->push_back("reach " + name + " " +
+                                 names.Step(B.steps[size_t(step)]));
     };
     for (size_t v = 0; v < B.cones.headReaders.size(); ++v)
         reach(names.Version(int64_t(v)), B.cones.headReaders[v]);
@@ -582,6 +648,27 @@ RigExecBakedProgramDifference(const RigExecBakedProgramImpl &a,
     if (lines > limit)
         text += "and " + std::to_string(lines - limit) + " more\n";
     return text;
+}
+
+bool
+RigExecBakedIsRoom(const RigExecBakedProgramImpl &B,
+                   const RigExecBakedStep &step)
+{
+    const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
+    return origin && origin->family == RigExecBakedOpFamily::PoseInterpolator &&
+           B.poseInterpolators[size_t(origin->object)].spare;
+}
+
+std::vector<std::string>
+RigExecBakedProgramClosedSteps(const RigExecBakedProgramImpl &B)
+{
+    const Names names(B);
+    std::vector<std::string> closed;
+    for (size_t i = 0; i < B.steps.size(); ++i)
+        if (B.closedSteps.Test(int(i)) && !RigExecBakedIsRoom(B, B.steps[i]))
+            closed.push_back(names.Step(B.steps[i]));
+    std::sort(closed.begin(), closed.end());
+    return closed;
 }
 
 } // namespace rigExec

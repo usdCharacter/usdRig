@@ -888,6 +888,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             break;
         case K::PoseInterpolator:
             owner = B.poseInterpolators[size_t(step.object)].path;
+            if (owner.IsEmpty())
+                expression = "room/" + std::to_string(step.object);
             break;
         case K::FrameMatrix: {
             const auto &record = B.frameRecords[size_t(step.object)];

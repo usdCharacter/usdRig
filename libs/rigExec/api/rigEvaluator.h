@@ -565,6 +565,15 @@ public:
         return _acceptsGpuDeformPublications;
     }
 
+    /// Whether this evaluator's programs keep room for poses made later: a
+    /// new pose is then taken up without a compile. Costs a few empty steps.
+    /// A change builds the program again. A bake keeps none.
+    void SetEditRoom(bool room);
+    bool GetEditRoom() const
+    {
+        return _editRoom;
+    }
+
     /// The rig prim this evaluator was constructed with, for tools that
     /// report on the bake (a .rigexec file's rig field names it).
     const SdfPath &GetRigPath() const
@@ -1715,6 +1724,7 @@ private:
 
     bool _publishWeightFields = true;
     bool _acceptsGpuDeformPublications = false;
+    bool _editRoom = false;
     /// Notified at each observer point; see evaluationObserver.h.
     std::vector<std::unique_ptr<RigExecEvaluationObserver>> _observers;
     template <class Fn> void _Notify(const Fn &fn)

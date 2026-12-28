@@ -175,6 +175,8 @@ public:
               RigExecSculptSession::Open(scene->stage, scene->rig, nullptr))
     {
         CHECK(_session);
+        // With room for poses, which the ones it is held against have not.
+        _evaluator.SetEditRoom(true);
         Step("first compile");
     }
 
@@ -275,15 +277,24 @@ private:
         std::printf("FAIL %s: %s\n", name.c_str(), what.c_str());
     }
 
-    static std::set<std::string> _Closed(const RigExecRigEvaluator &evaluator)
+    static std::vector<std::string>
+    _Closed(const RigExecRigEvaluator &evaluator)
+    {
+        return RigExecBakedProgramClosedSteps(
+            RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram()));
+    }
+
+    /// The steps the last run ran, but for room, which runs nothing.
+    static size_t _Ran(const RigExecRigEvaluator &evaluator,
+                       const RigExecRigPose &pose)
     {
         const RigExecBakedProgramImpl &B =
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram());
-        std::set<std::string> closed;
+        size_t room = 0;
         for (size_t i = 0; i < B.steps.size(); ++i)
-            if (B.closedSteps.Test(int(i)))
-                closed.insert(B.steps[i].descriptorKey);
-        return closed;
+            room += i < B.opExecution.ran.size() && B.opExecution.ran[i] &&
+                    RigExecBakedIsRoom(B, B.steps[i]);
+        return pose.executedOpCount - room;
     }
 
     /// The sculpt session that lives through the edits poses a shape as one
@@ -349,11 +360,12 @@ private:
         if (!ours.valid || !theirs.valid)
             return;
         if (work) {
-            if (ours.executedOpCount != theirs.executedOpCount)
-                _Fail(name + ", " + what,
-                      "ran " + std::to_string(ours.executedOpCount) +
-                          " ops, not " +
-                          std::to_string(theirs.executedOpCount));
+            const size_t ran = _Ran(_evaluator, ours),
+                         wanted = _Ran(fresh, theirs);
+            if (ran != wanted)
+                _Fail(name + ", " + what, "ran " + std::to_string(ran) +
+                                              " ops, not " +
+                                              std::to_string(wanted));
             if (_Closed(_evaluator) != _Closed(fresh))
                 _Fail(name + ", " + what, "dirtied other steps");
         }
@@ -371,6 +383,7 @@ private:
     RigExecRigEvaluator _evaluator;
     size_t _steps = 0;
     std::shared_ptr<RigExecSculptSession> _session;
+    size_t _steps = 0;
 };
 
 std::string Living::last;
