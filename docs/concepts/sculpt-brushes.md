@@ -20,7 +20,7 @@ moves, and authors the outcome in its own way when the stroke ends.
 | `pointStroke.h` | Brushes that move points |
 | `weightStroke.h` | Brushes that paint a field, or one or several influences of a skin |
 | `skinTable.h` | Skin weights as UsdSkel lays them out, and the rules every edit keeps |
-| `weightOps.h` | Flood, mirror, prune, normalise, limit, hammer and set, over a whole mesh |
+| `weightOps.h` | Flood, mirror, prune, normalise, limit, hammer and set, over a whole mesh; remove, copy, paste and more for a group of influences |
 | `strokeRecord.h` | A stroke as text, to replay |
 
 ## A stroke
@@ -101,6 +101,27 @@ pairs for an even share, the first in the list get in. Smooth, Sharpen and
 Average act on each member once `allInfluences` is off; by default they act on
 every unlocked influence, whichever are painted.
 
+`weightOps.h` has whole-mesh operations for such a group:
+
+| Operation | What it does |
+| --- | --- |
+| `RigExecRemoveInfluences` | Gives their weight to the unlocked others on each point, or takes in what the points around it hold |
+| `RigExecPruneInfluences` | Drops their weights below a threshold |
+| `RigExecSmoothInfluences` | Evens out each |
+| `RigExecMirrorInfluences` | Copies each to its partner, from the side it is on |
+| `RigExecCopyInfluences`, `RigExecPasteInfluences` | Carry weights to the same or other influences; onto a different number, the total is shared |
+| `RigExecInfluencesAt`, `RigExecInfluencesBeside` | Which influences hold some points, and which share points with the group |
+
+Each does what it can. `RigExecGroupReport` says what became of every
+influence (changed, unchanged, locked, or no other side), gives the changed
+rows as they are and as they were, and lists the points that were stuck.
+
+Removing takes the weights only. The influence stays in the table and holds
+nothing; dropping it would renumber every index.
+
+An operation keeps nothing between calls, so any thread may run one, one at a
+time for a table. None changes `elementSize`.
+
 ## Symmetry
 
 The mirror map pairs points by where they rest, so it holds in any pose or
@@ -111,7 +132,8 @@ names that differ only in l and r or left and right where several rest in one
 place. It marks an influence without a partner with -1. Both a skin stroke and
 `RigExecMirrorWeights` refuse that: decide what such an influence mirrors to,
 itself for example, before passing the list on. With several influences, one
-without a partner paints its own side only.
+without a partner paints its own side only, and `RigExecMirrorInfluences`
+passes over it and says so.
 
 ## Threads, memory and time
 
