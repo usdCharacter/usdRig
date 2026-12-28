@@ -49,9 +49,13 @@ def make_trees(base: Path, platform: str) -> dict:
     touch(usd / "lib" / "usd_usd.dll", "lib\n")
     if platform == "windows":
         touch(usd / "Lib" / "site-packages" / "pxr" / "__init__.py")
+        touch(usd / "Lib" / "site-packages" / "pxr" / "Usdviewq" /
+              "__init__.py")
     else:
         touch(usd / "lib" / "python3.11" / "site-packages" / "pxr" /
               "__init__.py")
+        touch(usd / "lib" / "python3.11" / "site-packages" / "pxr" /
+              "Usdviewq" / "__init__.py")
     rig = base / "rig-install"
     imaging = {"windows": "rigExecImaging.dll",
                "macos": "librigExecImaging.dylib",
@@ -67,12 +71,20 @@ def make_trees(base: Path, platform: str) -> dict:
     if platform == "windows":
         touch(python_home / "python.exe", "py\n")
         touch(python_home / "Lib" / "os.py")
+        touch(python_home / "Lib" / "site-packages" / "numpy" / "__init__.py")
+        touch(python_home / "Lib" / "site-packages" / "OpenGL" / "__init__.py")
         for name in ("msvcp140.dll", "vcruntime140.dll"):
             touch(python_home / "Lib" / "site-packages" / "PySide6" / name,
                   "runtime\n")
     else:
         touch(python_home / "bin" / "python3", "py\n")
         touch(python_home / "lib" / "python3.11" / "os.py")
+        site = python_home / "lib" / "python3.11" / "site-packages"
+        touch(site / "numpy" / "__init__.py")
+        touch(site / "PySide6" / "__init__.py")
+        touch(site / "shiboken6" / "__init__.py")
+        touch(site / "OpenGL" / "__init__.py")
+        touch(site / "pybind11" / "__init__.py")
     source = base / "checkout"
     for plugin in ("touchPose", "shapeEditor"):
         touch(source / "plugin" / plugin / "plugInfo.json", "{}\n")
@@ -135,12 +147,14 @@ def build_framework_python(python_home: Path, extra_dep: bool = False,
 
 
 def assemble(base: Path, platform: str, launcher: Path, archive=True,
-             customize=None):
+             customize=None, mode: str = "gui"):
     trees = make_trees(base, platform)
     if customize is not None:
         customize(trees)
-    output = base / f"bundle-{platform}"
+    prefix = "headless" if mode == "headless" else "bundle"
+    output = base / f"{prefix}-{platform}"
     cmd = [sys.executable, str(ASSEMBLE),
+           "--mode", mode,
            "--usd-install", str(trees["usd"]),
            "--rig-install", str(trees["rig"]),
            "--python-home", str(trees["python"]),
@@ -154,7 +168,7 @@ def assemble(base: Path, platform: str, launcher: Path, archive=True,
            "--git-sha", "deadbeef"]
     if archive:
         suffix = ".zip" if platform == "windows" else ".tar.gz"
-        cmd += ["--archive", str(base / f"bundle-{platform}{suffix}")]
+        cmd += ["--archive", str(base / f"{prefix}-{platform}{suffix}")]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     return proc, output, trees
 
@@ -528,6 +542,135 @@ class AssembleBundleTest(unittest.TestCase):
                            dll_path.split(os.pathsep) if entry]
             self.assertIn((app / "usd" / "lib").resolve(), dll_entries)
             self.assertIn((app / "rig" / "lib").resolve(), dll_entries)
+
+    def test_headless_layouts_strip_gui_and_keep_runtime(self):
+        for platform in ("windows", "macos", "linux"):
+            sub = self.base / f"hl-{platform}"
+            sub.mkdir()
+            proc, output, _ = assemble(sub, platform, self._launcher(),
+                                       mode="headless")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            launcher_name = "usdRig.exe" if platform == "windows" else "usdRig"
+            self.assertTrue((output / launcher_name).is_file())
+            self.assertFalse((output / "usdRigView.app").exists())
+            self.assertFalse((output / "app" / "usd" / "bin" /
+                              "usdview").exists())
+            self.assertFalse((output / "app" / "plugins").exists())
+            self.assertFalse((output / "app" / "icons").exists())
+            self.assertFalse((output / "app" / "rig" / "lib" / "python" /
+                              "rigExecUsdview").exists())
+            self.assertFalse((output / "app" / "rig" / "lib" / "python" /
+                              "usdRigViewMenu.py").exists())
+            self.assertTrue((output / "app" / "rig" / "lib" / "python" /
+                             "rigexec" / "__init__.py").is_file())
+            self.assertTrue((output / "app" / "examples" /
+                             "rigexec_flat.usda").is_file())
+            if platform == "windows":
+                site = output / "app" / "python" / "Lib" / "site-packages"
+                self.assertTrue((site / "numpy" / "__init__.py").is_file())
+                self.assertFalse((site / "PySide6").exists())
+                self.assertFalse((site / "OpenGL").exists())
+                for lib in ("usd", "rig"):
+                    self.assertTrue(
+                        (output / "app" / lib / "lib" / "msvcp140.dll").is_file())
+            else:
+                site = (output / "app" / "python" / "lib" / "python3.11" /
+                        "site-packages")
+                self.assertTrue((site / "numpy" / "__init__.py").is_file())
+                for stripped in ("PySide6", "shiboken6", "OpenGL", "pybind11"):
+                    self.assertFalse((site / stripped).exists(),
+                                     f"{stripped} leaked into {platform} headless")
+            manifest = json.loads(
+                (output / "bundle-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["bundle"], "usdRig-headless")
+            self.assertEqual(manifest["mode"], "headless")
+            self.assertEqual(manifest["launcher"], launcher_name)
+
+    def test_real_launcher_headless_and_cli_modes(self):
+        if not self.launcher:
+            self.skipTest("no usdRigView binary passed")
+        proc, output, _ = assemble(self.base, HOST_PLATFORM, self.launcher,
+                                   archive=False, mode="headless")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        exe = output / ("usdRig.exe" if HOST_PLATFORM == "windows"
+                        else "usdRig")
+        ok = subprocess.run([str(exe), "--usdRig-check"],
+                            capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("usdRig bundle OK", ok.stdout)
+        self.assertIn("mode: headless", ok.stdout)
+
+        usage = subprocess.run([str(exe), "--help"],
+                               capture_output=True, text=True)
+        self.assertEqual(usage.returncode, 0, usage.stderr)
+        self.assertIn("--usdRig-python", usage.stdout)
+        self.assertIn("--usdRig-tool", usage.stdout)
+
+        env_res = subprocess.run([str(exe), "--usdRig-print-env"],
+                                 capture_output=True, text=True)
+        self.assertEqual(env_res.returncode, 0, env_res.stderr)
+        env_values = dict(line.split("=", 1) for line in
+                          env_res.stdout.splitlines() if "=" in line)
+        self.assertNotIn("TOUCHPOSE_PLUGIN_DIR", env_values)
+
+        bad_tool = subprocess.run([str(exe), "--usdRig-tool", "../escape"],
+                                  capture_output=True, text=True)
+        self.assertEqual(bad_tool.returncode, 2)
+        self.assertIn("invalid tool name", bad_tool.stderr)
+
+        missing_tool = subprocess.run([str(exe), "--usdRig-tool", "noSuchTool"],
+                                      capture_output=True, text=True)
+        self.assertEqual(missing_tool.returncode, 2)
+        self.assertIn("tool not found", missing_tool.stderr)
+
+        if os.name == "posix":
+            # Replace fake python3 and rigExecPose with echo stubs so we can
+            # verify --usdRig-python, --usdRig-tool (binary + python script),
+            # and default headless `-m rigexec` forwarding end-to-end.
+            py_stub = output / "app" / "python" / "bin" / "python3"
+            py_stub.write_text('#!/bin/sh\necho "PY:$*"\n', encoding="utf-8")
+            py_stub.chmod(0o755)
+            tool_stub = output / "app" / "rig" / "bin" / "rigExecPose"
+            tool_stub.write_text('#!/bin/sh\necho "TOOL:$*"\n',
+                                 encoding="utf-8")
+            tool_stub.chmod(0o755)
+            usd_script = output / "app" / "usd" / "bin" / "usdcat"
+            usd_script.parent.mkdir(parents=True, exist_ok=True)
+            usd_script.write_text("#!/build-machine/bin/python3\nprint('x')\n",
+                                  encoding="utf-8")
+            usd_script.chmod(0o755)
+
+            py_run = subprocess.run([str(exe), "--usdRig-python", "-c", "1"],
+                                    capture_output=True, text=True)
+            self.assertEqual(py_run.returncode, 0, py_run.stderr)
+            self.assertEqual(py_run.stdout.strip(), "PY:-c 1")
+
+            default_run = subprocess.run([str(exe), "explain", "rig.usda"],
+                                         capture_output=True, text=True)
+            self.assertEqual(default_run.returncode, 0, default_run.stderr)
+            self.assertEqual(default_run.stdout.strip(),
+                             "PY:-m rigexec explain rig.usda")
+
+            tool_run = subprocess.run(
+                [str(exe), "--usdRig-tool", "rigExecPose", "--help"],
+                capture_output=True, text=True)
+            self.assertEqual(tool_run.returncode, 0, tool_run.stderr)
+            self.assertEqual(tool_run.stdout.strip(), "TOOL:--help")
+
+            script_run = subprocess.run(
+                [str(exe), "--usdRig-tool", "usdcat", "stage.usda"],
+                capture_output=True, text=True)
+            self.assertEqual(script_run.returncode, 0, script_run.stderr)
+            self.assertIn(str(usd_script), script_run.stdout)
+            self.assertTrue(script_run.stdout.startswith("PY:"))
+
+        # Removing rigexec package must break headless --usdRig-check.
+        (output / "app" / "rig" / "lib" / "python" / "rigexec" /
+         "__init__.py").unlink()
+        broken = subprocess.run([str(exe), "--usdRig-check"],
+                                capture_output=True, text=True)
+        self.assertEqual(broken.returncode, 2)
+        self.assertIn("rigexec Python package", broken.stderr)
 
 
 if __name__ == "__main__":

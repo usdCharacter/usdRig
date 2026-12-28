@@ -947,6 +947,11 @@ if (TARGET usdRigView)
         LABELS "fast" TIMEOUT 120)
 endif()
 
+rigexec_add_test(NAME testRigExecSdkPackaging COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_assemble_sdk.py")
+set_tests_properties(testRigExecSdkPackaging PROPERTIES
+    LABELS "fast" TIMEOUT 120)
+
 rigexec_add_test(NAME testRigExecMacSigning COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_sign_macos.py")
 set_tests_properties(testRigExecMacSigning PROPERTIES
