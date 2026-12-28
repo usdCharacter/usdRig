@@ -106,6 +106,14 @@ ToPaths(const py::iterable &objects)
     return out;
 }
 
+/// Whether \p object is a list of paths where one path would do as well.
+bool
+IsSeveral(const py::handle &object)
+{
+    return py::isinstance<py::list>(object) ||
+           py::isinstance<py::tuple>(object);
+}
+
 std::string
 Text(const SdfPath &path)
 {
@@ -228,6 +236,34 @@ FromDeltas(const Deltas &deltas)
 {
     return py::make_tuple(Array(deltas.indices.data(), deltas.indices.size()),
                           Points(deltas.offsets));
+}
+
+/// (indices, offsets) for each of several samples.
+std::vector<RigExecShapeDeltas>
+ToEach(const py::iterable &deltas)
+{
+    std::vector<RigExecShapeDeltas> out;
+    for (const py::handle &one : deltas) {
+        const auto pair = one.cast<std::pair<Ints, Floats>>();
+        out.push_back(ToDeltas<RigExecShapeDeltas>(pair.first, pair.second));
+    }
+    return out;
+}
+
+/// What an edit of several did, a dict for each.
+py::list
+FromEdits(const std::vector<RigExecShapeEdit> &edits)
+{
+    py::list out;
+    for (const RigExecShapeEdit &edit : edits) {
+        out.append(
+            py::dict("path"_a = Text(edit.path), "done"_a = edit.IsDone(),
+                     "reason"_a = edit.reason, "points"_a = edit.points,
+                     "shared"_a = Text(edit.shared), "made"_a = Text(edit.made),
+                     "unmatched"_a =
+                         Array(edit.unmatched.data(), edit.unmatched.size())));
+    }
+    return out;
 }
 
 UsdTimeCode
@@ -571,6 +607,8 @@ struct Session {
 struct Sculpt {
     std::shared_ptr<Session> on;
     std::unique_ptr<RigExecPosedShape> shape;
+    /// The samples left out, and why.
+    std::map<std::string, std::string> refused;
 };
 
 std::shared_ptr<Session>
@@ -594,13 +632,19 @@ OpenShape(const std::shared_ptr<Session> &on, const py::object &sample)
 {
     auto out = std::make_unique<Sculpt>();
     out->on = on;
-    const SdfPath path = ToPath(sample);
+    const SdfPathVector paths = IsSeveral(sample)
+                                    ? ToPaths(sample.cast<py::iterable>())
+                                    : SdfPathVector{ToPath(sample)};
     std::string reason;
+    std::vector<std::pair<SdfPath, std::string>> refused;
     out->shape = Long(on->busy, [&] {
-        return RigExecPosedShape::Open(on->session, path, &reason);
+        return RigExecPosedShape::Open(on->session, paths, &reason, &refused);
     });
     if (!out->shape) {
         throw py::value_error(reason);
+    }
+    for (const auto &[path, why] : refused) {
+        out->refused[Text(path)] = why;
     }
     return out;
 }
@@ -614,7 +658,9 @@ BindSculpt(py::module_ &m)
         "a large one and can be done on another thread while nothing edits\n"
         "the stage; open() then finds any sample of any shape at once.")
         .def(py::init(&OpenSession), "stage"_a, "rig"_a)
-        .def("open", &OpenShape, "sample"_a, "A PosedShape of the sample.")
+        .def("open", &OpenShape, "sample"_a,
+             "A PosedShape of the sample, or of a list of them that move one\n"
+             "mesh, the lead first.")
         .def(
             "prepare",
             [](Session &self) {
@@ -630,12 +676,21 @@ BindSculpt(py::module_ &m)
         m, "PosedShape",
         "Sculpting one sample of a shape on the posed mesh. measure() at the\n"
         "start of a stroke, solve() while it moves, refine() at its end, then\n"
-        "author the offsets with add_deltas() and call update().")
+        "author the offsets with add_deltas() and call update(). With several\n"
+        "samples all of them are given the same offsets, and together they\n"
+        "put the mesh where it was drawn.")
         .def(py::init([](const py::object &stage, const py::object &rig,
                          const py::object &sample) {
                  return OpenShape(OpenSession(stage, rig), sample);
              }),
              "stage"_a, "rig"_a, "sample"_a)
+        .def_property_readonly(
+            "samples",
+            [](const Sculpt &self) { return Texts(self.shape->GetSamples()); },
+            "The samples that are open, the lead first.")
+        .def_property_readonly(
+            "refused", [](const Sculpt &self) { return self.refused; },
+            "{sample: why it was left out}.")
         .def(
             "measure",
             [](Sculpt &self, const std::optional<Ints> &points,
@@ -657,7 +712,7 @@ BindSculpt(py::module_ &m)
                 }
                 return py::dict(
                     "ok"_a = m.ok, "reason"_a = m.reason, "effect"_a = m.effect,
-                    "point_count"_a = m.pointCount,
+                    "shares"_a = m.shares, "point_count"_a = m.pointCount,
                     "singular"_a = Array(m.singular.data(), m.singular.size()),
                     "limited"_a = Array(m.limited.data(), m.limited.size()),
                     "bytes"_a = m.bytes, "seconds"_a = m.seconds);
@@ -666,7 +721,8 @@ BindSculpt(py::module_ &m)
             "overrides"_a = Values(), "minimum_effect"_a = 0.05f,
             "singular_ratio"_a = 1e-3f,
             "Measures how each point answers an offset at a pose. singular\n"
-            "points cannot be moved; limited ones have offsets held back.")
+            "points cannot be moved; limited ones have offsets held back.\n"
+            "shares is how much of each sample's offsets its shape adds.")
         .def(
             "update",
             [](Sculpt &self) {
@@ -681,6 +737,22 @@ BindSculpt(py::module_ &m)
                 return Points(self.shape->GetPosedPoints());
             },
             "The deformed mesh at the measured pose.")
+        .def(
+            "scaled_points",
+            [](Sculpt &self, float factor) {
+                std::vector<GfVec3f> points;
+                std::string reason;
+                if (!Long(self.on->busy, [&] {
+                        return self.shape->EvaluateScaled(factor, &points,
+                                                          &reason);
+                    })) {
+                    throw py::value_error(reason);
+                }
+                return Points(points);
+            },
+            "factor"_a,
+            "The deformed mesh with the samples' offsets multiplied. Authors\n"
+            "nothing.")
         .def(
             "solve",
             [](const Sculpt &self, const Ints &indices, const Floats &moves) {
@@ -741,16 +813,18 @@ BindShapes(py::module_ &m)
                                             "dense"_a = sample.dense,
                                             "source"_a = Text(sample.source)));
                 }
-                out.append(py::dict("path"_a = Text(info.path),
-                                    "weight"_a = info.weight,
-                                    "weight_source"_a = Text(info.weightSource),
-                                    "combined"_a = Texts(info.combinedShapes),
-                                    "samples"_a = samples));
+                out.append(py::dict(
+                    "path"_a = Text(info.path), "weight"_a = info.weight,
+                    "weight_source"_a = Text(info.weightSource),
+                    "interpolator"_a = Text(info.interpolator),
+                    "on"_a = info.on, "combined"_a = Texts(info.combinedShapes),
+                    "samples"_a = samples));
             }
             return out;
         },
         "stage"_a, "mover"_a,
-        "The shapes of a blend-shape mover, as authored.");
+        "The shapes of a blend-shape mover, as authored; those that are turned "
+        "off last.");
     m.def(
         "find_mover",
         [](const py::object &stage, const py::object &rig,
@@ -799,6 +873,37 @@ BindShapes(py::module_ &m)
         },
         "stage"_a, "shape"_a);
     m.def(
+        "remove_shapes",
+        [](const py::object &stage, const py::iterable &paths) {
+            return FromEdits(
+                RigExecRemoveShapes(ToStage(stage), ToPaths(paths)));
+        },
+        "stage"_a, "paths"_a,
+        "Removes shapes and samples in one change of the stage, a combination\n"
+        "with the shapes it reads if they are named. Returns a dict for each:\n"
+        "path, done, and the reason when not.");
+    m.def(
+        "duplicate_shapes",
+        [](const py::object &stage,
+           const std::vector<std::pair<py::object, std::string>> &shapes) {
+            std::vector<std::pair<SdfPath, std::string>> given;
+            for (const auto &[shape, name] : shapes) {
+                given.emplace_back(ToPath(shape), name);
+            }
+            return FromEdits(RigExecDuplicateShapes(ToStage(stage), given));
+        },
+        "stage"_a, "shapes"_a,
+        "Duplicates each (shape, new name); made is the new shape.");
+    m.def(
+        "set_shapes_on",
+        [](const py::object &stage, const py::iterable &shapes, bool on) {
+            return FromEdits(
+                RigExecSetShapesOn(ToStage(stage), ToPaths(shapes), on));
+        },
+        "stage"_a, "shapes"_a, "on"_a,
+        "Turns shapes off, or on again. One that is off keeps its offsets and\n"
+        "what drives it, and moves nothing. mute_shapes() only looks.");
+    m.def(
         "add_in_between",
         [](const py::object &stage, const py::object &shape, float activation,
            const std::string &name) {
@@ -823,13 +928,40 @@ BindShapes(py::module_ &m)
     m.def(
         "add_deltas",
         [](const py::object &stage, const py::object &sample,
-           const Ints &indices, const Floats &offsets) {
-            return RigExecAddShapeDeltas(
-                ToStage(stage), ToPath(sample),
-                ToDeltas<RigExecShapeDeltas>(indices, offsets));
+           const Ints &indices, const Floats &offsets) -> py::object {
+            const auto deltas = ToDeltas<RigExecShapeDeltas>(indices, offsets);
+            if (IsSeveral(sample)) {
+                return FromEdits(RigExecAddShapeDeltas(
+                    ToStage(stage), ToPaths(sample.cast<py::iterable>()),
+                    deltas));
+            }
+            return py::int_(
+                RigExecAddShapeDeltas(ToStage(stage), ToPath(sample), deltas));
         },
         "stage"_a, "sample"_a, "indices"_a, "offsets"_a,
-        "Adds offsets. Returns how many points the sample then moves.");
+        "Adds offsets. Returns how many points the sample then moves.\n\n"
+        "This, erase_deltas, scale_deltas and prune_deltas also take a list "
+        "of\n"
+        "samples, which are edited alike in one change of the stage. Returns\n"
+        "a dict for each then: path, done, reason, points, and shared, the\n"
+        "one before it that has the same offsets.");
+    m.def(
+        "add_each",
+        [](const py::object &stage, const py::iterable &samples,
+           const py::iterable &deltas) {
+            return FromEdits(RigExecAddShapeDeltas(
+                ToStage(stage), ToPaths(samples), ToEach(deltas)));
+        },
+        "stage"_a, "samples"_a, "deltas"_a,
+        "Adds to each sample its own (indices, offsets).");
+    m.def(
+        "replace_each",
+        [](const py::object &stage, const py::iterable &samples,
+           const py::iterable &deltas, bool wholeShape) {
+            return FromEdits(RigExecReplaceShapeDeltas(
+                ToStage(stage), ToPaths(samples), ToEach(deltas), wholeShape));
+        },
+        "stage"_a, "samples"_a, "deltas"_a, "whole_shape"_a = false);
     m.def(
         "replace_deltas",
         [](const py::object &stage, const py::object &sample,
@@ -843,22 +975,35 @@ BindShapes(py::module_ &m)
     m.def(
         "erase_deltas",
         [](const py::object &stage, const py::object &sample,
-           const Ints &points, const std::optional<Floats> &amounts) {
-            return RigExecEraseShapeDeltas(ToStage(stage), ToPath(sample),
-                                           ToInts(points), ToFloats(amounts));
+           const Ints &points,
+           const std::optional<Floats> &amounts) -> py::object {
+            if (IsSeveral(sample)) {
+                return FromEdits(RigExecEraseShapeDeltas(
+                    ToStage(stage), ToPaths(sample.cast<py::iterable>()),
+                    ToInts(points), ToFloats(amounts)));
+            }
+            return py::int_(
+                RigExecEraseShapeDeltas(ToStage(stage), ToPath(sample),
+                                        ToInts(points), ToFloats(amounts)));
         },
         "stage"_a, "sample"_a, "points"_a, "amounts"_a = py::none());
     m.def(
         "scale_deltas",
         [](const py::object &stage, const py::object &sample, float factor,
-           const std::optional<Ints> &points) {
-            if (IsNothing(points)) {
-                return CountDeltas(stage, sample);
+           const std::optional<Ints> &points) -> py::object {
+            const bool nothing = IsNothing(points);
+            if (IsSeveral(sample)) {
+                return FromEdits(RigExecScaleShapeDeltas(
+                    ToStage(stage), ToPaths(sample.cast<py::iterable>()),
+                    nothing ? 1.0f : factor, ToInts(points)));
             }
-            return RigExecScaleShapeDeltas(ToStage(stage), ToPath(sample),
-                                           factor, ToInts(points));
+            return py::int_(nothing ? CountDeltas(stage, sample)
+                                    : RigExecScaleShapeDeltas(
+                                          ToStage(stage), ToPath(sample),
+                                          factor, ToInts(points)));
         },
-        "stage"_a, "sample"_a, "factor"_a, "points"_a = py::none());
+        "stage"_a, "sample"_a, "factor"_a, "points"_a = py::none(),
+        "Multiplies offsets; 0 clears them.");
     m.def(
         "mirror_deltas",
         [](const py::object &stage, const py::object &sample,
@@ -878,6 +1023,26 @@ BindShapes(py::module_ &m)
         "sources"_a = py::none(), "to"_a = py::none(),
         "(points the result moves, points with no opposite to go to).");
     m.def(
+        "mirror_each",
+        [](const py::object &stage,
+           const std::vector<std::pair<py::object, py::object>> &pairs,
+           const Ints &pointMap, int axis, const std::string &mode,
+           const std::optional<Ints> &sources) {
+            std::vector<RigExecShapeMirrorPair> given;
+            for (const auto &[sample, to] : pairs) {
+                given.push_back({ToPath(sample), ToPath(to)});
+            }
+            return FromEdits(RigExecMirrorShapeDeltas(
+                ToStage(stage), given, ToInts(pointMap), axis,
+                Named<RigExecShapeMirror>(
+                    mode, {{"mirror", RigExecShapeMirror::Mirror},
+                           {"flip", RigExecShapeMirror::Flip}}),
+                ToInts(sources)));
+        },
+        "stage"_a, "pairs"_a, "point_map"_a, "axis"_a, "mode"_a = "mirror",
+        "sources"_a = py::none(),
+        "mirror_deltas for each (sample, to or None), in one change.");
+    m.def(
         "copy_deltas",
         [](const py::object &stage, const py::object &from,
            const py::object &to, bool add, const std::optional<Ints> &points) {
@@ -891,9 +1056,15 @@ BindShapes(py::module_ &m)
         "points"_a = py::none());
     m.def(
         "prune_deltas",
-        [](const py::object &stage, const py::object &sample, float tolerance) {
-            return RigExecPruneShapeDeltas(ToStage(stage), ToPath(sample),
-                                           tolerance);
+        [](const py::object &stage, const py::object &sample,
+           float tolerance) -> py::object {
+            if (IsSeveral(sample)) {
+                return FromEdits(RigExecPruneShapeDeltas(
+                    ToStage(stage), ToPaths(sample.cast<py::iterable>()),
+                    tolerance));
+            }
+            return py::int_(RigExecPruneShapeDeltas(ToStage(stage),
+                                                    ToPath(sample), tolerance));
         },
         "stage"_a, "sample"_a, "tolerance"_a);
     m.def(

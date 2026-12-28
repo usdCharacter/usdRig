@@ -291,10 +291,12 @@ struct PointStroke {
     RigExecStrokeRecord record;
     Loan surface;
     Floats base, source;
+    std::vector<Floats> own;
 
     RigExecPointStrokeInputs Inputs(const std::shared_ptr<Surface> &over,
                                     const py::object &basePoints,
                                     const py::object &sourcePoints,
+                                    const py::object &ownOffsets,
                                     const RigExecSculptMirrorMap::Ptr &mirror)
     {
         if (stroke.IsActive())
@@ -309,6 +311,13 @@ struct PointStroke {
         if (!sourcePoints.is_none()) {
             source = sourcePoints.cast<Floats>();
             inputs.source = ToPoints(source, count, "source");
+        }
+        own.clear();
+        if (!ownOffsets.is_none()) {
+            own = ownOffsets.cast<std::vector<Floats>>();
+        }
+        for (const Floats &offsets : own) {
+            inputs.own.push_back(ToPoints(offsets, count, "own"));
         }
         inputs.record = &record;
         return inputs;
@@ -722,23 +731,29 @@ BindStrokes(py::module_ &m)
             [](PointStroke &s, const std::shared_ptr<Surface> &surface,
                const RigExecPointBrush &brush, const py::object &base,
                const py::object &source,
-               const std::shared_ptr<RigExecSculptMirrorMap> &mirror) {
-                const auto inputs = s.Inputs(surface, base, source, mirror);
+               const std::shared_ptr<RigExecSculptMirrorMap> &mirror,
+               const py::object &own) {
+                const auto inputs =
+                    s.Inputs(surface, base, source, own, mirror);
                 std::string error;
                 if (!s.stroke.Begin(surface->Edit(), brush, inputs, &error))
                     throw py::value_error(error);
                 s.surface = Loan(surface, &surface->lent);
             },
             py::arg("surface").none(false), "brush"_a, "base"_a = py::none(),
-            "source"_a = py::none(), "mirror"_a = nullptr)
+            "source"_a = py::none(), "mirror"_a = nullptr, "own"_a = py::none(),
+            "own: with a brush that needs a base, offsets it edits along with\n"
+            "the surface, one array a shape; see own_deltas().")
         .def(
             "replay",
             [](PointStroke &s, const std::string &text,
                const std::shared_ptr<Surface> &surface, const py::object &base,
                const py::object &source,
-               const std::shared_ptr<RigExecSculptMirrorMap> &mirror) {
+               const std::shared_ptr<RigExecSculptMirrorMap> &mirror,
+               const py::object &own) {
                 const RigExecStrokeRecord record = ToRecord(text);
-                const auto inputs = s.Inputs(surface, base, source, mirror);
+                const auto inputs =
+                    s.Inputs(surface, base, source, own, mirror);
                 std::string error;
                 if (!RigExecReplayStroke(record, &s.stroke, surface->Edit(),
                                          inputs, &error))
@@ -746,7 +761,7 @@ BindStrokes(py::module_ &m)
                 s.surface = Loan(surface, &surface->lent);
             },
             "text"_a, py::arg("surface").none(false), "base"_a = py::none(),
-            "source"_a = py::none(), "mirror"_a = nullptr,
+            "source"_a = py::none(), "mirror"_a = nullptr, "own"_a = py::none(),
             "Begins the stroke record() wrote and plays all of it; end it.")
         .def(
             "dab",
@@ -765,6 +780,15 @@ BindStrokes(py::module_ &m)
                 return s.Tell({done.indices, done.deltas, done.maskDeltas});
             },
             "The points the stroke changed, ascending, and by how much.")
+        .def(
+            "own_deltas",
+            [](PointStroke &s, size_t k) {
+                const RigExecSculptDeltas done = s.stroke.OwnDeltas(k);
+                return py::make_tuple(
+                    Array(done.indices),
+                    Points(done.deltas.data(), done.deltas.size()));
+            },
+            "k"_a, "What the stroke that ended did to the k th of begin's own.")
         .def("cancel",
              [](PointStroke &s) {
                  const RigExecSculptChange back = s.stroke.Cancel();

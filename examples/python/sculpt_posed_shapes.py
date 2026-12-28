@@ -4,8 +4,9 @@
 Goes to each pose, moves points of the deformed arm, and lets rigexec.shapes
 find the offsets the shape needs before the skinning to put them there. Then
 adds an in-between at half the elbow's bend, and a combination that fires
-only when elbow and shoulder are both at their poses, and prints how far the
-deformed points are from where they were put.
+only when elbow and shoulder are both at their poses, sculpts all three shapes
+with one stroke there, and prints how far the deformed points are from where
+they were put.
 
 Usage:
     python sculpt_posed_shapes.py [output.usda]
@@ -39,9 +40,10 @@ def push(points, center, radius, amount):
     return indices, direction * (falloff * amount)[:, None]
 
 
-def sculpt(stage, sample, amount):
-    """One stroke on the posed arm, around its elbow. Returns the errors."""
-    posed = shapes.PosedShape(stage, RIG, sample)
+def sculpt(stage, samples, amount):
+    """One stroke on the posed arm, around its elbow, that gives every one of
+    the samples the same offsets. Returns the largest error."""
+    posed = shapes.PosedShape(stage, RIG, samples)
     measured = posed.measure()
     if not measured["ok"]:
         raise RuntimeError(measured["reason"])
@@ -51,12 +53,17 @@ def sculpt(stage, sample, amount):
     result = posed.refine(indices, moves)
     if not result["ok"]:
         raise RuntimeError(result["reason"])
-    shapes.add_deltas(stage, sample, result["indices"], result["offsets"])
+    for edit in shapes.add_deltas(stage, posed.samples, result["indices"],
+                                  result["offsets"]):
+        if not edit["done"]:
+            raise RuntimeError(edit["reason"])
     posed.update()
     left = posed.points[indices] - (points[indices] + moves)
     error = float(np.linalg.norm(left, axis=1).max())
     print("%-52s effect %.3f  points %3d  largest error %.1e"
-          % (sample, measured["effect"], len(indices), error))
+          % (samples[0] if len(samples) == 1 else
+             "%d samples" % len(samples), measured["effect"], len(indices),
+             error))
     return error
 
 
@@ -76,7 +83,7 @@ def run(out):
     errors = []
 
     shapes.go_to_pose(stage, elbow_pose)
-    errors.append(sculpt(stage, elbow["samples"][-1]["path"], 0.25))
+    errors.append(sculpt(stage, [elbow["samples"][-1]["path"]], 0.25))
 
     # At half the bend the shape already moves the points half way; the
     # in-between starts there and is corrected on its own. The shape's weight
@@ -85,18 +92,20 @@ def run(out):
     watcher = shapes.RigWatcher(stage, RIG)
     weight = watcher.firing(MESH)[0]["weight"]
     between = shapes.add_in_between(stage, elbow["path"], weight)
-    errors.append(sculpt(stage, between, 0.1))
+    errors.append(sculpt(stage, [between], 0.1))
     shapes.go_to_pose(stage, elbow_pose, 0)
 
     shapes.go_to_pose(stage, shoulder_pose)
-    errors.append(sculpt(stage, shoulder["samples"][-1]["path"], 0.1))
+    errors.append(sculpt(stage, [shoulder["samples"][-1]["path"]], 0.1))
 
     # A product of the two poses, of two different interpolators.
     both = shapes.create_shape(stage, mover, "ElbowBendShoulderRaise")
     shapes.combine_shapes(stage, both, [elbow["path"], shoulder["path"]])
     shapes.go_to_pose(stage, elbow_pose)
     sample = shapes.list_shapes(stage, mover)[-1]["samples"][-1]["path"]
-    errors.append(sculpt(stage, sample, 0.15))
+    errors.append(sculpt(stage, [sample], 0.15))
+    errors.append(sculpt(stage, [shape["samples"][-1]["path"] for shape in
+                                 shapes.list_shapes(stage, mover)], 0.05))
 
     print("at both poses:")
     for shape in shapes.RigWatcher(stage, RIG).firing(MESH):
