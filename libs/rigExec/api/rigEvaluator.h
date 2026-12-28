@@ -1402,6 +1402,10 @@ private:
     RigExecStaticInputCache _staticInputs;
     /// Uncommitted manipulation values; see SetInteractiveOverrides.
     std::vector<RigExecValueOverride> _interactiveOverrides;
+    /// Whether the last generation completed with the overrides and upstream
+    /// values that stand, and the stage edit serial it ran at.
+    bool _generationStands = false;
+    uint64_t _generationSerial = 0;
     /// SetUpstreamInputs' list as given, the admitted part of it (sorted by
     /// path, one entry per attribute) and the drop lines each generation
     /// reports.
@@ -1874,6 +1878,7 @@ private:
     size_t GetHistoryTickCountForTesting() const;
 
     friend class RigExecBakedProgram;
+    friend class RigExecPartialEvaluation;
     friend class RigExecInputReplayHeldProgram;
     friend struct RigExecEvaluatorTesting;
 };

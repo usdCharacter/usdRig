@@ -172,6 +172,7 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
 {
     const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     TF_PY_ALLOW_THREADS_IN_SCOPE();
+    _generationStands = false;
     _programState.Transition(_ProgramState::Edge::GenerationBegan);
     RIGEXEC_PROFILE_SCOPE_CAT(
         _profiler,
@@ -306,6 +307,8 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
     }
     _NoteWindowCaptures(time);
     ++_bakedGenerations;
+    _generationStands = true;
+    _generationSerial = _stageEditSerial;
     _programState.Transition(_ProgramState::Edge::Published);
     return pose;
 }

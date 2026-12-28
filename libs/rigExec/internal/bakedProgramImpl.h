@@ -363,6 +363,20 @@ RigExecBakedRead(const RigExecBakedInput<T> &input,
     return value;
 }
 
+/// What a RigExecPartialEvaluation runs: some of the canonical ops, closed
+/// under predecessors, and what of the program's state they read. The rest is
+/// neither compared nor published, and holds what the last generation left.
+struct RigExecBakedPart {
+    std::vector<char> ops;
+    /// The operation values without a writer that one of them reads, but for
+    /// the provider leaves.
+    std::vector<RigExecValueId> leaves;
+    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, those one of them keys.
+    std::vector<uint32_t> sourceEntries;
+    /// Whether one of them resolves a weight object.
+    bool weights = false;
+};
+
 // Sampled leaves.
 // One leaf per binding frozenDetail::_ForEachPatchableInput visits, numbered
 // in its order. RigExecBakedSampleLeaves fills them on the owning thread
@@ -1629,6 +1643,11 @@ struct RigExecBakedProgramImpl {
     /// Set for a history tick: the masked graph runs, windowed bodies
     /// capture, and nothing is published.
     bool historyTick = false;
+    /// The op of opGraph that writes each operation value, or -1. Built by the
+    /// first RigExecPartialEvaluation of a compile, which empties it.
+    std::vector<int32_t> valueWriters;
+    /// Set while a RigExecPartialEvaluation runs. Nothing is published.
+    const RigExecBakedPart *part = nullptr;
     /// Per windowed op, written only by that op's body: the packet captured
     /// at this run's tick.
     std::vector<RigExecWindowPacketPtr> windowCaptures;

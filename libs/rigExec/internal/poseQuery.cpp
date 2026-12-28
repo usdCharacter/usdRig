@@ -2,6 +2,7 @@
 // the contract.
 #include "rigExec/api/poseQuery.h"
 
+#include "rigExec/api/partialEvaluation.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/blendShares.h"
 #include "rigExec/internal/valueAddress.h"
@@ -159,6 +160,21 @@ _Gather(const UsdStagePtr &stage, const UsdPrim &sample, float share,
     }
 }
 
+std::vector<RigExecValueOverride>
+_Listed(const RigExecSculptPose &pose)
+{
+    std::vector<RigExecValueOverride> overrides;
+    overrides.reserve(pose.overrides.size());
+    for (const auto &[path, value] : pose.overrides) {
+        RigExecValueOverride entry;
+        entry.prim = path.GetPrimPath();
+        entry.attribute = path.GetNameToken();
+        entry.value = value;
+        overrides.push_back(std::move(entry));
+    }
+    return overrides;
+}
+
 /// Sets \p pose's overrides on an evaluator and puts back what stood.
 class _Overrides {
 public:
@@ -172,15 +188,7 @@ public:
     }
     void Set(const RigExecSculptPose &pose)
     {
-        std::vector<RigExecValueOverride> overrides;
-        for (const auto &[path, value] : pose.overrides) {
-            RigExecValueOverride entry;
-            entry.prim = path.GetPrimPath();
-            entry.attribute = path.GetNameToken();
-            entry.value = value;
-            overrides.push_back(std::move(entry));
-        }
-        _evaluator.SetInteractiveOverrides(std::move(overrides));
+        _evaluator.SetInteractiveOverrides(_Listed(pose));
     }
 
 private:
@@ -423,6 +431,26 @@ RigExecEvaluateAlong(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
 {
     std::vector<float> out;
     out.reserve(poses.size());
+    // A pose's weight does not take the whole rig.
+    const UsdPrim prim =
+        stage ? stage->GetPrimAtPath(property.GetPrimPath()) : UsdPrim();
+    if (prim && prim.GetTypeName() == SchemaTypeName::RigExecPose &&
+        property.GetNameToken() == SchemaAttrText::outputsWeight &&
+        !poses.empty() &&
+        std::all_of(poses.begin(), poses.end(),
+                    [&](const RigExecSculptPose &pose) {
+                        return pose.time == poses[0].time;
+                    })) {
+        RigExecPartialEvaluation part(evaluator, poses[0].time, {}, {property});
+        while (part.IsValid() && out.size() < poses.size() &&
+               part.Evaluate(_Listed(poses[out.size()]))) {
+            out.push_back(part.GetWeight(0));
+        }
+        if (out.size() == poses.size()) {
+            return out;
+        }
+        out.clear();
+    }
     _Overrides overrides(evaluator);
     for (const RigExecSculptPose &pose : poses) {
         overrides.Set(pose);
