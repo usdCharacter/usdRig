@@ -8,6 +8,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace rigExec {
 
@@ -114,6 +115,12 @@ RigExecPointBrush RigExecMakePointBrush(RigExecPointBrushKind kind,
 struct RigExecPointStrokeInputs {
     /// What EraseDelta, SmoothDelta and AmplifyDelta measure offsets from.
     const RrVec3f *base = nullptr;
+    /// Offsets that EraseDelta, SmoothDelta and AmplifyDelta edit along with
+    /// the surface, each as if it were the surface's own: with several shapes
+    /// in hand and \a base the mesh without them, each shape's stored offsets,
+    /// which RigExecPointStroke::OwnDeltas then has the change for. Read by
+    /// Begin only. Other brushes leave them.
+    std::vector<const RrVec3f *> own;
     /// What Clone copies.
     const RrVec3f *source = nullptr;
     /// Null for no symmetry.
@@ -173,6 +180,11 @@ public:
     /// Brushes that carry points finish the last stretch of the path here, so
     /// draw the deltas' points once more after it.
     RigExecSculptDeltas End();
+    /// What the stroke that ended did to the \p k th of
+    /// RigExecPointStrokeInputs::own. A point may be here and not in End's
+    /// answer: a shape that is off has offsets where the surface has none.
+    /// Valid until the next call; empty after Cancel.
+    RigExecSculptDeltas OwnDeltas(size_t k);
     /// Puts everything back and reports what that changed.
     RigExecSculptChange Cancel();
     /// The stroke under way, or the last one.

@@ -996,6 +996,98 @@ TestThreadsAndReplay()
     }
 }
 
+// Offsets edited along with the surface: each brush does to every shape's what
+// it does to the whole, so together they stay the whole.
+static void
+TestOwnOffsets()
+{
+    const Scene scene(80);
+    const auto tasks = RigExecCreateThreadTaskSystem(8);
+    const auto samples =
+        StrokeOnSphere(RrVec3f(0.05f, 0, 1), RrVec3f(0.3f, 0.2f, 1), 5);
+    const size_t count = scene.base.size();
+    // All of the offsets, two parts of them, and a shape with none here.
+    std::vector<RrVec3f> all(count), some(count), rest(count), none(count);
+    for (size_t p = 0; p < count; ++p) {
+        all[p] = scene.mesh.points[p] - scene.base[p];
+        some[p] = all[p] * scene.mask[p];
+        rest[p] = all[p] - some[p];
+        none[p] = RrVec3f(0, 0, 0);
+    }
+    const auto full = [&](const RigExecSculptDeltas &deltas) {
+        std::vector<RrVec3f> out(count, RrVec3f(0, 0, 0));
+        for (size_t i = 0; i < deltas.indices.size(); ++i)
+            out[size_t(deltas.indices[i])] = deltas.deltas[i];
+        return out;
+    };
+    RigExecPointStroke stroke, other;
+    EachBrush([&](RigExecPointBrushKind kind) {
+        RigExecSculptSurface surface(scene.topology, scene.mesh.points.data());
+        RigExecPointBrush brush = RigExecMakePointBrush(kind, 0.8f);
+        RigExecPointStrokeInputs inputs = scene.Inputs(true);
+        // The stroke alone, to hold the one with own offsets against.
+        CHECK(stroke.Begin(&surface, brush, inputs));
+        stroke.Dab(samples.data(), samples.size());
+        stroke.End();
+        const std::vector<RrVec3f> alone = PointsOf(surface);
+        CHECK(stroke.OwnDeltas(0).indices.empty());
+
+        RigExecStrokeRecord record;
+        inputs.record = &record;
+        inputs.own = {all.data(), some.data(), rest.data(), none.data()};
+        surface =
+            RigExecSculptSurface(scene.topology, scene.mesh.points.data());
+        std::string error;
+        if (kind != RigExecPointBrushKind::EraseDelta &&
+            kind != RigExecPointBrushKind::SmoothDelta &&
+            kind != RigExecPointBrushKind::AmplifyDelta) {
+            // The others have no part in them.
+            CHECK(stroke.Begin(&surface, brush, inputs, &error));
+            stroke.Dab(samples.data(), samples.size());
+            stroke.End();
+            CHECK(stroke.OwnDeltas(0).indices.empty());
+            CHECK(SameBits(alone, PointsOf(surface)));
+            return;
+        }
+        inputs.own[1] = nullptr;
+        CHECK(!stroke.Begin(&surface, brush, inputs, &error));
+        CHECK(!error.empty() && !stroke.IsActive());
+        inputs.own[1] = some.data();
+        // A cancelled one leaves nothing for the next.
+        CHECK(stroke.Begin(&surface, brush, inputs, &error));
+        stroke.Dab(samples.data(), samples.size());
+        stroke.Cancel();
+        CHECK(stroke.OwnDeltas(0).indices.empty());
+        CHECK(SameBits(scene.mesh.points, PointsOf(surface)));
+        CHECK(stroke.Begin(&surface, brush, inputs, &error));
+        stroke.Dab(samples.data(), samples.size());
+        const std::vector<RrVec3f> whole = full(stroke.End());
+        CHECK(SameBits(alone, PointsOf(surface)));
+        std::vector<std::vector<RrVec3f>> own;
+        for (size_t k = 0; k < 4; ++k)
+            own.push_back(full(stroke.OwnDeltas(k)));
+        CHECK(stroke.OwnDeltas(4).indices.empty());
+        const std::vector<RrVec3f> zero(count, RrVec3f(0, 0, 0));
+        CHECK(Furthest(whole, zero) > 1e-4f);
+        std::vector<RrVec3f> sum(count);
+        for (size_t p = 0; p < count; ++p)
+            sum[p] = own[1][p] + own[2][p];
+        CHECK(Furthest(own[0], whole) < 1e-6f);
+        // Erase drops what is left of an offset below 1e-5 of the radius.
+        CHECK(Furthest(sum, whole) < 2e-5f);
+        CHECK(Furthest(own[3], zero) == 0.0f);
+
+        // Played again on eight threads.
+        RigExecSculptSurface again(scene.topology, scene.mesh.points.data(),
+                                   RigExecMakeRangeRunner(tasks.get(), 8));
+        inputs.record = nullptr;
+        CHECK(RigExecReplayStroke(record, &other, &again, inputs));
+        other.End();
+        for (size_t k = 0; k < 4; ++k)
+            CHECK(SameBits(own[k], full(other.OwnDeltas(k))));
+    });
+}
+
 static void
 TestReach()
 {
@@ -1252,6 +1344,7 @@ main()
     TestTinyBrush();
     TestBatches();
     TestThreadsAndReplay();
+    TestOwnOffsets();
     TestReach();
     TestBrokenInput();
     TestAllocations();

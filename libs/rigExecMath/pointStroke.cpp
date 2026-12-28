@@ -184,6 +184,14 @@ struct RigExecPointStroke::_Impl {
     RigExecSculptStamp hold;
     RrVec3f holdPosition{0, 0, 0}, axis{0, 0, 0};
 
+    /// RigExecPointStrokeInputs::own as the stroke changes them, and as they
+    /// were at the points touched, by place.
+    std::vector<std::vector<RrVec3f>> own, ownStart;
+    /// The points touched by the stroke that ended, ascending.
+    std::vector<int> ended;
+    std::vector<int> ownIndices;
+    std::vector<RrVec3f> ownDeltas;
+
     /// The points touched so far, and their state, by place in the stroke.
     std::vector<int> placeOf;
     std::vector<int> touched;
@@ -243,6 +251,8 @@ struct RigExecPointStroke::_Impl {
                     startMask.push_back(surface->_mask[size_t(p)]);
                 } else {
                     start.push_back(surface->Points()[p]);
+                    for (size_t k = 0; k < own.size(); ++k)
+                        ownStart[k].push_back(own[k][size_t(p)]);
                     if (kind == Kind::Layer)
                         height.push_back(0.0f);
                     if (kind == Kind::Relax)
@@ -544,6 +554,8 @@ struct RigExecPointStroke::_Impl {
         const float rise = kRigExecBrushHeight * stamp.radius * stamp.strength;
         const RrVec3f *const at = surface->Points();
         next.resize(count);
+        if (!own.empty())
+            LayOwn(rate, sign * stamp.strength * share, 1e-5f * stamp.radius);
         switch (kind) {
         case Kind::Layer:
             FindNormals(true, count);
@@ -612,6 +624,51 @@ struct RigExecPointStroke::_Impl {
             Smooth(rate, nullptr);
         }
         Commit();
+    }
+
+    /// Edits every one of own as LayEach does the offsets from the base.
+    void LayOwn(float rate, float gain, float close)
+    {
+        const size_t count = region.points.size();
+        next.resize(count);
+        now.resize(count);
+        for (std::vector<RrVec3f> &offsets : own) {
+            if (kind != Kind::SmoothDelta) {
+                Each(count, [&](size_t i) {
+                    RrVec3f &offset = offsets[size_t(region.points[i])];
+                    const float w = region.Influence(i);
+                    if (kind == Kind::AmplifyDelta) {
+                        offset += offset * (gain * w);
+                        return;
+                    }
+                    offset -= offset * (rate * w);
+                    if (rate * w >= 1.0f ||
+                        offset.GetLengthSq() <= close * close)
+                        offset = RrVec3f(0.0f);
+                });
+                continue;
+            }
+            const int passes = std::min(std::max(brush.iterations, 1), 64);
+            for (int pass = 0; pass < passes; ++pass) {
+                // The offsets hold still while a pass reads them.
+                Each(count, [&](size_t i) {
+                    const int p = region.points[i];
+                    const RrVec3f offset = offsets[size_t(p)];
+                    const auto ring = surface->Topology().Neighbors(p);
+                    now[i] = offset;
+                    if (ring.empty())
+                        return;
+                    RrVec3f sum(0.0f);
+                    for (int n : ring)
+                        sum += offsets[size_t(n)];
+                    now[i] += (sum / float(ring.size()) - offset) *
+                              (rate * region.Influence(i));
+                });
+                Each(count, [&](size_t i) {
+                    offsets[size_t(region.points[i])] = now[i];
+                });
+            }
+        }
     }
 
     /// The mean of the points round \p point; on a border, of its neighbours
@@ -900,6 +957,8 @@ struct RigExecPointStroke::_Impl {
         home.clear();
         changed.clear();
         changes.clear();
+        for (std::vector<RrVec3f> &offsets : ownStart)
+            offsets.clear();
         inputs = {};
         surface = nullptr;
     }
@@ -939,6 +998,9 @@ RigExecPointStroke::Begin(RigExecSculptSurface *surface,
         return fail("the brush needs a base shape");
     if (entry.info.needsSource && !inputs.source)
         return fail("the brush needs a source shape");
+    if (std::find(inputs.own.begin(), inputs.own.end(), nullptr) !=
+        inputs.own.end())
+        return fail("a shape's own offsets are missing");
     if (inputs.mirror && inputs.mirror->partner.size() != surface->PointCount())
         return fail("the mirror map is for another mesh");
     s.report = {};
@@ -950,6 +1012,11 @@ RigExecPointStroke::Begin(RigExecSculptSurface *surface,
     s.entry = &entry;
     s.sign = brush.tip.invert && kind == brush.kind ? -1.0f : 1.0f;
     s.held = false;
+    s.own.resize(entry.info.needsBase ? inputs.own.size() : 0);
+    s.ownStart.resize(s.own.size());
+    for (size_t k = 0; k < s.own.size(); ++k)
+        s.own[k].assign(inputs.own[k], inputs.own[k] + surface->PointCount());
+    s.ended.clear();
     s.madeMask = entry.info.paintsMask && surface->_mask.empty();
     if (s.madeMask)
         surface->_mask.assign(surface->PointCount(), 0.0f);
@@ -1018,6 +1085,17 @@ RigExecPointStroke::End()
     s.outPoints.clear();
     s.outMask.clear();
     std::sort(s.touched.begin(), s.touched.end());
+    if (!s.own.empty())
+        s.ended = s.touched;
+    for (size_t k = 0; k < s.own.size(); ++k) {
+        // From here on it holds the change at each of ended.
+        std::vector<RrVec3f> &offsets = s.own[k];
+        s.ownDeltas.clear();
+        for (int p : s.touched)
+            s.ownDeltas.push_back(offsets[size_t(p)] -
+                                  s.ownStart[k][size_t(s.placeOf[size_t(p)])]);
+        offsets.swap(s.ownDeltas);
+    }
     for (int p : s.touched) {
         const size_t place = size_t(s.placeOf[size_t(p)]);
         if (s.PaintsMask()) {
@@ -1037,12 +1115,30 @@ RigExecPointStroke::End()
     return {s.outIndices, s.outPoints, s.outMask};
 }
 
+RigExecSculptDeltas
+RigExecPointStroke::OwnDeltas(size_t k)
+{
+    _Impl &s = *_impl;
+    s.ownIndices.clear();
+    s.ownDeltas.clear();
+    if (s.surface || k >= s.own.size() || s.ended.empty())
+        return {};
+    for (size_t i = 0; i < s.ended.size(); ++i) {
+        if (s.own[k][i] != RrVec3f(0.0f)) {
+            s.ownIndices.push_back(s.ended[i]);
+            s.ownDeltas.push_back(s.own[k][i]);
+        }
+    }
+    return {s.ownIndices, s.ownDeltas, {}};
+}
+
 RigExecSculptChange
 RigExecPointStroke::Cancel()
 {
     _Impl &s = *_impl;
     if (!s.surface)
         return {};
+    s.own.clear();
     s.outIndices.clear();
     s.outPoints.clear();
     s.outMask.clear();
@@ -1087,7 +1183,12 @@ size_t
 RigExecPointStroke::Bytes() const
 {
     const _Impl &s = *_impl;
-    return s.region.Bytes() + s.masked.Bytes() +
+    size_t own = RigExecSculptBytes(s.ended, s.ownIndices, s.ownDeltas);
+    for (size_t k = 0; k < s.own.size(); ++k)
+        own += RigExecSculptBytes(s.own[k]);
+    for (const std::vector<RrVec3f> &began : s.ownStart)
+        own += RigExecSculptBytes(began);
+    return own + s.region.Bytes() + s.masked.Bytes() +
            RigExecSculptBytes(
                s.falloff, s.placeOf, s.touched, s.start, s.startMask, s.height,
                s.home, s.changed, s.changes, s.places, s.normals, s.now, s.next,
