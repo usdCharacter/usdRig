@@ -337,8 +337,9 @@ public:
     bool IsInvalidatedBy(const UsdNotice::ObjectsChanged &notice) const;
 
     /// Whether \p property lies on the walk of an input the program reads
-    /// the long way every frame, rather than through a query pinned to the
-    /// spec it resolved at bake -- which a new stronger spec escapes.
+    /// the long way, every frame or when an edit reaches it, rather than
+    /// through a query pinned to the spec it resolved at bake -- which a new
+    /// stronger spec escapes.
     bool ReadsLive(const SdfPath &property) const;
 
     /// Absorbs \p notice without a rebuild when it is nothing but new

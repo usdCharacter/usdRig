@@ -248,6 +248,11 @@ public:
         return room;
     }
 
+    RigExecNoticeDisposition Disposition() const
+    {
+        return _evaluator.GetLastNoticeDisposition();
+    }
+
     /// Edits taken up without a compile.
     size_t taken = 0;
     static std::string last;
@@ -442,6 +447,43 @@ TestSculptBesideOthers()
     living.Step("a pose, and the sculpt undone with it");
 }
 
+// The first value a layer authors for a mover's switch, and the undo that
+// takes the value away, are value edits.
+void
+TestMoverSwitch()
+{
+    const TfToken enabled("inputs:enabled");
+    for (const TfToken &type :
+         {TfToken("RigExecBlendShapeMover"), TfToken("RigExecSkinMover")}) {
+        Scene s(Large());
+        Living living(&s);
+        UsdAttribute on;
+        for (const UsdPrim &prim : s.stage->Traverse())
+            if (prim.GetTypeName() == type)
+                on = prim.GetAttribute(enabled);
+        CHECK(on && !on.HasAuthoredValue());
+        if (!on)
+            continue;
+        const SdfLayerRefPtr before = s.Copy();
+        on.Set(false);
+        CHECK(living.Disposition() == RigExecNoticeDisposition::Edited);
+        living.Step("switched off");
+        on.Set(true);
+        CHECK(living.Disposition() == RigExecNoticeDisposition::Edited);
+        living.Step("switched on");
+        on.Set(false);
+        living.Step("switched off again");
+        s.Restore(before);
+        CHECK(living.Disposition() == RigExecNoticeDisposition::Edited);
+        living.Step("undone");
+        on.Set(false, UsdTimeCode(5));
+        on.Set(true, UsdTimeCode(8));
+        living.Step("switched by the time");
+        s.Restore(before);
+        living.Step("undone, the time too");
+    }
+}
+
 // Shapes that come and go, off and on, leave no more behind than they hold.
 void
 TestRoom()
@@ -589,7 +631,7 @@ main(int argc, char **argv)
     // A seed and a number of steps run one longer sequence; a file, a rig, a
     // mesh and an avar after them, on that character.
     std::vector<std::function<void()>> tests = {
-        TestDifference, TestSculptBesideOthers, TestRoom};
+        TestDifference, TestSculptBesideOthers, TestMoverSwitch, TestRoom};
     for (const ShapeStageOptions &options : {Large(), ShapeStageOptions()}) {
         tests.push_back([options] { TestEachEdit(options); });
         tests.push_back([options] { TestTogether(options); });
