@@ -8,6 +8,7 @@
 #include "rigExecSchema/schemaNames.h"
 
 #include "pxr/base/gf/range3d.h"
+#include "pxr/base/gf/range3f.h"
 #include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/weakBase.h"
@@ -534,6 +535,17 @@ struct RigExecPosedShape::_Impl : public TfWeakBase {
     bool Update();
     bool EvaluateScaled(float factor, std::vector<GfVec3f> *points,
                         std::string *reason);
+    bool PrepareScaled();
+    /// What PrepareScaled found: the mesh with no offsets and with twice
+    /// them, empty where the points do not move in a line between.
+    bool prepared = false;
+    std::vector<GfVec3f> none, twice;
+    void Unprepare()
+    {
+        prepared = false;
+        none.clear();
+        twice.clear();
+    }
     bool Solve(int point, const GfVec3f &delta, GfVec3f *offset) const;
 
     /// One store's offsets: one value a mesh point, its offset or its target
@@ -797,6 +809,7 @@ void
 RigExecPosedShape::_Impl::OnChanged(const UsdNotice::ObjectsChanged &notice,
                                     const UsdStageWeakPtr &)
 {
+    Unprepare();
     const auto own = [&](const SdfPath &path) {
         return std::any_of(stores.begin(), stores.end(),
                            [&](const Store &store) {
@@ -1079,6 +1092,7 @@ RigExecPosedShape::_Impl::Measure(const RigExecSculptPose &pose,
     RigExecPosedMeasure out;
     I.pose = pose;
     I.posed.clear();
+    I.Unprepare();
     I.slots.clear();
     I.inverses.clear();
     I.limited.clear();
@@ -1262,6 +1276,54 @@ RigExecPosedShape::_Impl::Update()
         return false;
     }
     I.posed = std::move(posed);
+    I.Unprepare();
+    return true;
+}
+
+bool
+RigExecPosedShape::PrepareScaled()
+{
+    if (_impl->prepared) {
+        return true;
+    }
+    _impl->session.Follow();
+    const bool done = _impl->PrepareScaled();
+    _impl->session.Release();
+    return done;
+}
+
+bool
+RigExecPosedShape::IsScaledPrepared() const
+{
+    return _impl->prepared;
+}
+
+bool
+RigExecPosedShape::_Impl::PrepareScaled()
+{
+    if (posed.empty()) {
+        return false;
+    }
+    std::string reason;
+    std::vector<GfVec3f> from, to;
+    prepared = true;
+    if (!EvaluateScaled(0.0f, &from, &reason) ||
+        !EvaluateScaled(2.0f, &to, &reason) || from.size() != posed.size() ||
+        to.size() != posed.size()) {
+        return false;
+    }
+    GfRange3f box;
+    for (const GfVec3f &point : posed) {
+        box.UnionWith(point);
+    }
+    const float tolerance = 1e-5f * box.GetSize().GetLength();
+    for (size_t i = 0; i < posed.size(); ++i) {
+        if (!GfIsClose((from[i] + to[i]) * 0.5f, posed[i], tolerance)) {
+            return true;
+        }
+    }
+    none = std::move(from);
+    twice = std::move(to);
     return true;
 }
 
@@ -1290,6 +1352,17 @@ RigExecPosedShape::_Impl::EvaluateScaled(float factor,
     if (!std::isfinite(factor)) {
         *reason = "the scale is not finite";
         return false;
+    }
+    if (!none.empty() && factor >= 0.0f && factor <= 2.0f) {
+        // By way of the mesh as it is, which is exact at 0, 1 and 2.
+        const std::vector<GfVec3f> &a = factor < 1.0f ? none : posed;
+        const std::vector<GfVec3f> &b = factor < 1.0f ? posed : twice;
+        const float t = factor < 1.0f ? factor : factor - 1.0f;
+        points->resize(posed.size());
+        for (size_t i = 0; i < posed.size(); ++i) {
+            (*points)[i] = a[i] == b[i] ? a[i] : a[i] * (1.0f - t) + b[i] * t;
+        }
+        return true;
     }
     std::vector<Offsets> offsets;
     if (!Read(posed.size(), &offsets, reason)) {
