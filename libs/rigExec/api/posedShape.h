@@ -16,6 +16,12 @@
 //            reports how far the deformed mesh is from the sculpt.
 //   Update   once the edit is authored: one evaluation, for the next stroke.
 //
+// Several samples of one mesh sculpt as one: each gets the same offsets, and
+// together they put the mesh where it was drawn. An offset d on samples that
+// the pose uses w1, w2, ... of moves the mesh by what w1 d + w2 d + ... does,
+// so one that is off gets d too and it shows in the poses it fires in. All of
+// it costs the evaluations one sample costs.
+//
 // The source stage is never authored: trial offsets live on the private
 // stage's session layer, and only while a call runs. Edits of the source stage
 // reach the private one by themselves, through the layers the two share.
@@ -80,6 +86,11 @@ struct RigExecPosedMeasure {
     /// The share of an offset that reaches the mesh, at the median of the
     /// points that answer at all: a weight may mask the others.
     float effect = 0.0f;
+    /// How much of each sample's offsets its shape adds in this pose, in the
+    /// order of GetSamples: at weight 0.75 between samples at 0.5 and 1, half
+    /// of each; 0 for a shape that is off. The mover's own weights and later
+    /// movers are not in it.
+    std::vector<float> shares;
     size_t pointCount = 0;
     /// Measured points no offset can move as asked, in point order.
     std::vector<int> singular;
@@ -101,7 +112,7 @@ struct RigExecPosedRefineOptions {
 struct RigExecPosedResidual {
     bool ok = false;
     std::string reason;
-    /// The offsets to add to the sample, from the closest iteration.
+    /// The offsets to add to every sample, from the closest iteration.
     RigExecPointOffsets offsets;
     /// Edited points that could not follow, in point order: the singular ones,
     /// and those held back that stay short of the sculpt.
@@ -171,6 +182,15 @@ public:
     static std::unique_ptr<RigExecPosedShape>
     Open(const std::shared_ptr<RigExecSculptSession> &session,
          const SdfPath &sample, std::string *reason);
+    /// Opens samples that move one mesh, on whichever movers, to be sculpted
+    /// together. The first is the lead: what the measurement's refusals name.
+    /// One that cannot be edited, moves another mesh or repeats is left out,
+    /// with the reason in \p refused. Null when none is left. Samples that
+    /// share their offsets are written once.
+    static std::unique_ptr<RigExecPosedShape>
+    Open(const std::shared_ptr<RigExecSculptSession> &session,
+         const SdfPathVector &samples, std::string *reason,
+         std::vector<std::pair<SdfPath, std::string>> *refused = nullptr);
     /// The same on a session of its own, which compiles the rig.
     static std::unique_ptr<RigExecPosedShape> Open(const UsdStagePtr &stage,
                                                    const SdfPath &rig,
@@ -179,8 +199,12 @@ public:
     RigExecPosedShape(_Key, std::unique_ptr<_Impl> impl);
     ~RigExecPosedShape();
 
+    /// The samples that are open, the lead first.
+    const SdfPathVector &GetSamples() const;
+
     /// Measures the sample's effect at \p pose, in place of the last pose.
     /// Finds the sample's shape and mesh again, as edits may have moved them.
+    /// Several samples move together here, so the effect is of all of them.
     RigExecPosedMeasure Measure(const RigExecSculptPose &pose,
                                 const RigExecPosedMeasureOptions &options = {});
 
@@ -201,8 +225,16 @@ public:
     /// Solve over many points; singular and unmeasured ones are left out.
     RigExecPointOffsets Solve(const RigExecPointOffsets &posedDeltas) const;
 
+    /// The deformed mesh at the measured pose with every offset of the samples
+    /// multiplied by \p factor: how it would look, with nothing authored. One
+    /// evaluation. False, with \p reason, when nothing is measured or the rig
+    /// does not evaluate.
+    bool EvaluateScaled(float factor, std::vector<GfVec3f> *points,
+                        std::string *reason = nullptr);
+
     /// Solves \p posedDeltas, evaluates the sample with the result added and
-    /// corrects it. Nothing is authored on the source stage. Refused when an
+    /// corrects it. The offsets are for each of the samples alike. Nothing is
+    /// authored on the source stage. Refused when an
     /// edit since the measurement changed the pose: then Measure again.
     RigExecPosedResidual Refine(const RigExecPointOffsets &posedDeltas,
                                 const RigExecPosedRefineOptions &options = {});

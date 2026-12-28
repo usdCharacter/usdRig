@@ -298,6 +298,84 @@ def test_point_stroke():
            "a shape that is off is refused: %r" % refused)
 
 
+def test_several():
+    """A stroke on two shapes that fire and one that does not."""
+    from rigexec import sculpt, shapes
+    stage, rigged, undo = _Open()
+    _Bend(stage)
+    mover = rigged.Mover()
+    for name, weight in (("Half", 0.5), ("Off", 0.0)):
+        made = shapes.create_shape(stage, mover, name)
+        stage.GetAttributeAtPath(made + ".inputs:weight").Set(weight)
+    found = {s.name: s for s in rigged.Shapes()}
+    lead, *others = [found[n] for n in ("ElbowBend", "Half", "Off")]
+    also = [(s, s.samples[-1]["path"]) for s in others]
+    sample = lead.samples[-1]["path"]
+    samples = [sample] + [path for _, path in also]
+    # Something of its own in each, below where the brush goes.
+    middle = 16 * 16
+    for k, path in enumerate(samples):
+        shapes.add_deltas(stage, path, [middle + k], [(0.0, 0.1 * (k + 1), 0)])
+    before = _Text(stage)
+
+    def Held():
+        out = []
+        for path in samples:
+            dense = np.zeros_like(rigged.rest)
+            indices, offsets = shapes.read_deltas(stage, path)
+            dense[indices] = offsets
+            out.append(dense)
+        return out
+    first = Held()
+    path = _Samples(rigged, rigged.Points())
+
+    def Draw(brush, preview=True, axis=None):
+        stroke = model.PointStroke(rigged, lead, sample, also=also)
+        stroke.path = path
+        return stroke, _Stroke(rigged, stroke, brush, axis, undo, preview)
+
+    draw = sculpt.PointBrush("draw", 0.4, strength=0.6)
+    stroke, report = Draw(draw)
+    _Check(not stroke.left_out and stroke.samples == samples, "all take part")
+    _Check(np.abs(rigged.Points() - stroke.surface.points).max() < 2e-4,
+           "together they put the mesh where it was drawn")
+    given = [now - then for now, then in zip(Held(), first)]
+    _Check(np.abs(given[0]).max() > 0.01 and
+           max(np.abs(given[0] - g).max() for g in given) < 1e-6,
+           "each got the same offsets")
+    _Check(undo.UndoText() == "Sculpt ElbowBend and 2 More",
+           "undo names them: %r" % undo.UndoText())
+    drawn = _Text(stage)
+    record = model.ReadRecord(model.WriteRecord(stroke.record))
+    _Undone(stage, undo, before, "a stroke on several")
+    undo.Undo()
+    Draw(draw, preview=False)
+    _Check(_Text(stage) == drawn, "previews leave no trace on several")
+    undo.Undo()
+    again = model.Replay(stage, record, undo)
+    _Check(again["same_start"] and again["same_result"] and
+           _Text(stage) == drawn, "and the record plays on all of them")
+    undo.Undo()
+
+    # Erase takes the same share off each one's own, the one that is off too.
+    stroke, report = Draw(sculpt.PointBrush(
+        "eraseDelta", 5.0, strength=0.5, profile="constant"))
+    kept = [now[middle + k, 1] / then[middle + k, 1]
+            for k, (now, then) in enumerate(zip(Held(), first))]
+    _Check(report is None and kept[0] < 0.9 and np.ptp(kept) < 1e-4,
+           "an erased share is the same of each: %s" % kept)
+    _Check(np.abs(rigged.Points() - stroke.surface.points).max() < 2e-4,
+           "and the mesh is as erased")
+    _Undone(stage, undo, before, "erasing several")
+    undo.Undo()
+
+    edits = model.Clear(rigged, samples + [mover], undo)
+    _Check([e["done"] for e in edits] == [True] * 3 + [False] and
+           edits[3]["reason"], "what cannot be cleared is said")
+    _Check(not any(held.any() for held in Held()), "the rest are empty")
+    _Undone(stage, undo, before, "clearing several")
+
+
 def test_weight_stroke():
     from rigexec import sculpt
     stage, rigged, undo = _Open()
@@ -399,6 +477,7 @@ def main():
     if len(sys.argv) > 1:
         Plug.Registry().RegisterPlugins(sys.argv[1])
     for test in (test_listing, test_edits, test_private_stage, test_mirror, test_point_stroke,
+                 test_several,
                  test_weight_stroke, test_records):
         test()
     if _failures:

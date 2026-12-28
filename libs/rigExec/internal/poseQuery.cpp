@@ -3,6 +3,7 @@
 #include "rigExec/api/poseQuery.h"
 
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/blendShares.h"
 #include "rigExec/internal/valueAddress.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -69,38 +70,6 @@ _Number(const VtValue &value, double *number)
     }
     *number = VtValue::Cast<double>(value).UncheckedGet<double>();
     return true;
-}
-
-/// The number \p property has at the evaluated pose: the override that stands
-/// on it, what the rig made of it, what its connection carries, or its own
-/// value.
-bool
-_Evaluated(const UsdStagePtr &stage, const RigExecRigPose &result,
-           const RigExecSculptPose &pose, SdfPath property, double *number)
-{
-    // A chain of connections longer than this is a loop.
-    for (int hop = 0; hop < 32; ++hop) {
-        const auto moved = result.movedProperties.find(property);
-        if (moved != result.movedProperties.end()) {
-            return _Number(moved->second, number);
-        }
-        // The last override on a key is the one that stands.
-        for (auto it = pose.overrides.rbegin(); it != pose.overrides.rend();
-             ++it) {
-            if (it->first == property) {
-                return _Number(it->second, number);
-            }
-        }
-        const UsdAttribute attribute = stage->GetAttributeAtPath(property);
-        const SdfPathVector sources = _Connections(attribute);
-        if (sources.empty()) {
-            VtValue value;
-            return attribute && attribute.Get(&value, pose.time) &&
-                   _Number(value, number);
-        }
-        property = sources[0];
-    }
-    return false;
 }
 
 struct _Sample {
@@ -219,6 +188,53 @@ private:
 
 } // namespace
 
+bool
+RigExecEvaluatedNumber(const UsdStagePtr &stage, const RigExecRigPose &result,
+                       const RigExecSculptPose &pose, SdfPath property,
+                       double *number)
+{
+    // A chain of connections longer than this is a loop.
+    for (int hop = 0; hop < 32; ++hop) {
+        const auto moved = result.movedProperties.find(property);
+        if (moved != result.movedProperties.end()) {
+            return _Number(moved->second, number);
+        }
+        // The last override on a key is the one that stands.
+        for (auto it = pose.overrides.rbegin(); it != pose.overrides.rend();
+             ++it) {
+            if (it->first == property) {
+                return _Number(it->second, number);
+            }
+        }
+        const UsdAttribute attribute = stage->GetAttributeAtPath(property);
+        const SdfPathVector sources = _Connections(attribute);
+        if (sources.empty()) {
+            VtValue value;
+            return attribute && attribute.Get(&value, pose.time) &&
+                   _Number(value, number);
+        }
+        property = sources[0];
+    }
+    return false;
+}
+
+std::vector<RigExecFiringSample>
+RigExecSampleShares(const UsdPrim &shape, float weight, UsdTimeCode time)
+{
+    std::vector<_Sample> samples;
+    for (const SdfPath &path : _Targets(shape, _tSamples)) {
+        if (const UsdPrim prim = shape.GetStage()->GetPrimAtPath(path)) {
+            float activation = 1.0f;
+            if (const UsdAttribute attribute =
+                    prim.GetAttribute(_tActivation)) {
+                attribute.Get(&activation, time);
+            }
+            samples.push_back({path, activation});
+        }
+    }
+    return _Shares(std::move(samples), weight);
+}
+
 std::vector<RigExecFiringShape>
 RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
                         const SdfPath &mesh, const RigExecRigPose &result,
@@ -277,7 +293,8 @@ RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
         const UsdPrim shape = stage->GetPrimAtPath(path);
         const SdfPath weight = path.AppendProperty(_tWeight);
         double value = 0.0;
-        if (!shape || !_Evaluated(stage, result, pose, weight, &value) ||
+        if (!shape ||
+            !RigExecEvaluatedNumber(stage, result, pose, weight, &value) ||
             !(value >= double(minimumWeight))) {
             continue;
         }
@@ -295,18 +312,7 @@ RigExecListFiringShapes(const UsdStagePtr &stage, const SdfPath &rig,
                 firing.pose = prim.GetPath();
             }
         }
-        std::vector<_Sample> samples;
-        for (const SdfPath &sample : _Targets(shape, _tSamples)) {
-            if (const UsdPrim prim = stage->GetPrimAtPath(sample)) {
-                float activation = 1.0f;
-                if (const UsdAttribute attribute =
-                        prim.GetAttribute(_tActivation)) {
-                    attribute.Get(&activation, pose.time);
-                }
-                samples.push_back({sample, activation});
-            }
-        }
-        firing.samples = _Shares(std::move(samples), firing.weight);
+        firing.samples = RigExecSampleShares(shape, firing.weight, pose.time);
         offsets.assign(asked.empty() ? rest.size() : asked.size(),
                        GfVec3f(0.0f));
         for (const RigExecFiringSample &sample : firing.samples) {
@@ -351,7 +357,7 @@ RigExecEvaluateAlong(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
         const RigExecRigPose result = evaluator.Evaluate(pose.time);
         double value = 0.0;
         if (!stage || !result.valid ||
-            !_Evaluated(stage, result, pose, property, &value)) {
+            !RigExecEvaluatedNumber(stage, result, pose, property, &value)) {
             throw std::invalid_argument("the rig does not evaluate " +
                                         property.GetString() + " to a number");
         }

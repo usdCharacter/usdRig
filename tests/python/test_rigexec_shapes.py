@@ -51,7 +51,7 @@ def test_example():
         assert made.read_text() == shipped.read_text(), "example is stale"
         out = pathlib.Path(folder) / "sculpted.usda"
         errors = sculpt_posed_shapes.run(out)
-        assert len(errors) == 4 and max(errors) < 1e-5, errors
+        assert len(errors) == 5 and max(errors) < 1e-5, errors
         stage = Usd.Stage.Open(str(out))
         firing = shapes.RigWatcher(stage, RIG).firing(MESH)
         assert len(firing) == 3
@@ -113,6 +113,100 @@ def test_shapes():
     assert [s["path"].rpartition("/")[2] for s in
             shapes.list_shapes(stage, mover)][-1] == "Swell"
     shapes.remove_shape(stage, shape)
+
+
+def test_several():
+    """Several samples in one change; what one cannot, the rest still do."""
+    stage = character()
+    mover = shapes.find_mover(stage, RIG, MESH)
+    listed = shapes.list_shapes(stage, mover)
+    elbow, shoulder = (s["path"] for s in listed)
+    samples = [s["samples"][-1]["path"] for s in listed]
+    assert all(s["on"] for s in listed)
+    assert stage.GetPrimAtPath(listed[0]["interpolator"]).GetTypeName() == \
+        "RigExecPoseInterpolator"
+    rounds = []
+    key = Tf.Notice.Register(Usd.Notice.ObjectsChanged,
+                             lambda *args: rounds.append(1), stage)
+
+    def once(edits, done):
+        assert len(rounds) == 1, len(rounds)
+        rounds.clear()
+        assert [e["done"] for e in edits] == done, edits
+        assert all(bool(e["reason"]) != e["done"] for e in edits)
+        return edits
+    up = np.array([[0, 1, 0]], np.float32)
+    edits = once(shapes.add_deltas(stage, samples + ["/None"], [3], up),
+                 [True, True, False])
+    assert [e["path"] for e in edits] == samples + ["/None"]
+    assert "/None" in edits[2]["reason"] and edits[0]["points"] == 1
+    once(shapes.add_each(stage, samples, [([4], up), ([5, 6], [up, up])]),
+         [True] * 2)
+    assert shapes.read_deltas(stage, samples[1])[0].tolist() == [3, 5, 6]
+    once(shapes.scale_deltas(stage, tuple(samples), 2.0), [True] * 2)
+    once(shapes.erase_deltas(stage, samples, [3], [0.75]), [True] * 2)
+    assert (shapes.read_deltas(stage, samples[0])[1][0] == up / 2).all()
+    once(shapes.prune_deltas(stage, samples, 1.0), [True] * 2)
+    assert shapes.read_deltas(stage, samples[0])[0].tolist() == [4]
+    once(shapes.replace_each(stage, samples, [([3], up), ([5], up)],
+                             whole_shape=True), [True] * 2)
+    opposite = np.arange(33 * 16)
+    opposite[5] = -1
+    edits = once(shapes.mirror_each(
+        stage, [(samples[0], samples[1]), (samples[1], samples[0])], opposite,
+        2, mode="flip"), [True] * 2)
+    assert edits[1]["unmatched"].tolist() == [5]
+    assert shapes.read_deltas(stage, samples[1])[0].tolist() == [3, 5]
+    assert raises(ValueError, shapes.add_each, stage, samples, [([4], up)])
+    assert not rounds
+
+    # Off, a shape stays listed with what drives it.
+    before = stage.GetRootLayer().ExportToString()
+    once(shapes.set_shapes_on(stage, [elbow], False), [True])
+    last = shapes.list_shapes(stage, mover)[-1]
+    assert last["path"] == elbow and not last["on"] and last["weight_source"]
+    once(shapes.set_shapes_on(stage, [elbow], True), [True])
+    assert shapes.list_shapes(stage, mover)[0]["path"] == elbow
+
+    edits = once(shapes.duplicate_shapes(
+        stage, [(elbow, "One"), (shoulder, "Two"), (mover, "Three")]),
+        [True, True, False])
+    made = [e["made"] for e in edits[:2]]
+    once(shapes.remove_shapes(stage, made + [mover]), [True, True, False])
+    assert len(shapes.list_shapes(stage, mover)) == 2
+    key.Revoke()
+
+    # Sculpted together, with one that is off, and one that is no sample.
+    off = shapes.create_shape(stage, mover, "Off")
+    chosen = samples + [off + "/Full", elbow]
+    stage.GetAttributeAtPath(ELBOW).Set(90.0)
+    stage.GetAttributeAtPath(SHOULDER).Set(60.0)
+    before = [dict(zip(i.tolist(), o.tolist())) for i, o in
+              (shapes.read_deltas(stage, s) for s in chosen[:3])]
+    session = shapes.SculptSession(stage, RIG)
+    posed = session.open(chosen)
+    assert posed.samples == chosen[:3] and list(posed.refused) == [elbow]
+    measured = posed.measure()
+    assert measured["ok"] and np.allclose(measured["shares"], [1, 1, 0],
+                                          atol=1e-4)
+    assert (posed.scaled_points(1.0) == posed.points).all()
+    wanted = posed.points
+    indices = np.arange(16 * 16, 17 * 16)
+    moves = np.tile(np.float32([0, 0.1, 0.05]), (16, 1))
+    wanted[indices] += moves
+    result = posed.refine(indices, moves)
+    edits = shapes.add_deltas(stage, posed.samples, result["indices"],
+                              result["offsets"])
+    assert all(e["done"] for e in edits)
+    got = shapes.RigWatcher(stage, RIG).points(MESH)
+    assert np.abs(got - wanted).max() < 1e-4
+    for sample, then in zip(chosen, before):
+        now = dict(zip(*(a.tolist() for a in shapes.read_deltas(stage,
+                                                                sample))))
+        for k, index in enumerate(result["indices"].tolist()):
+            assert np.allclose(np.subtract(now[index], then.get(index, [0] * 3)),
+                               result["offsets"][k], atol=1e-6)
+    assert raises(ValueError, session.open, [elbow, mover])
 
 
 def test_one_edit():
@@ -300,6 +394,7 @@ def main():
     rigexec.load_schema_plugin(sys.argv[1] if len(sys.argv) > 1 else None)
     test_example()
     test_shapes()
+    test_several()
     test_one_edit()
     test_poses()
     test_sculpt()

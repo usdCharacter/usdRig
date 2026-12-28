@@ -2991,6 +2991,12 @@ target_compile_definitions(testRigExecOneEdit PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecOneEdit COMMAND testRigExecOneEdit)
 
+add_executable(testRigExecManyShapes tests/testRigExecManyShapes.cpp)
+target_link_libraries(testRigExecManyShapes PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecManyShapes PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecManyShapes COMMAND testRigExecManyShapes)
+
 add_executable(testRigExecCompileReuse tests/testRigExecCompileReuse.cpp)
 target_link_libraries(testRigExecCompileReuse PRIVATE
     rigExecAuthoring rigExec rigExecScene)

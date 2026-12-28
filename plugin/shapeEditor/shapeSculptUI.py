@@ -454,6 +454,9 @@ class ShapesTab(QtWidgets.QWidget):
         self.mode = self._Combo(
             row, [("product", "product"), ("minimum", "minimum")],
             "How a combination gets its weight from the others.")
+        self.clearButton = self._Button(
+            row, "Clear", "Empty the offsets of every selected sample.",
+            self.Clear)
         row.addStretch(1)
         self.mirrorButton = self._Button(
             row, "Mirror", "Reflect the chosen sample across the axis.",
@@ -484,7 +487,9 @@ class ShapesTab(QtWidgets.QWidget):
         self.target = self._Combo(
             row, [(SAMPLE, SAMPLE), (WEIGHTS, WEIGHTS)],
             "The offsets of the sample picked above (or the last sample of "
-            "the shape), or one joint's skin weights.", self._OnTarget)
+            "the shape), or one joint's skin weights. With several picked "
+            "each gets the same offsets, and together they make the picture "
+            "that is drawn.", self._OnTarget)
         self.joint = self._Combo(
             row, [], "The joint to paint; selecting one in usdview picks it.",
             self._ShowField)
@@ -718,6 +723,28 @@ class ShapesTab(QtWidgets.QWidget):
             wrote, moved, "; %d had no opposite" % unmatched
             if unmatched else ""))
 
+    def Clear(self):
+        self._Needs()
+        samples = [sample for _, sample in self._Samples()]
+        edits = model.Clear(self.rigged, samples, self.undo)
+        cleared = sum(edit["done"] for edit in edits)
+        self._Done("cleared %d sample%s" % (cleared, "s"[cleared == 1:]) +
+                   self._LeftOut({edit["path"]: edit["reason"]
+                                  for edit in edits if not edit["done"]}))
+
+    def _Samples(self):
+        """Every picked (Shape, sample path) once, the heaviest first."""
+        self._Picked()
+        found = {}
+        for shape, sample in self._Picked(many=True):
+            found.setdefault(sample, shape)
+        return sorted(((shape, sample) for sample, shape in found.items()),
+                      key=lambda pair: -abs(pair[0].weight))
+
+    @staticmethod
+    def _LeftOut(reasons):
+        return "".join("; left out: %s" % why for why in reasons.values())
+
     def Combine(self):
         self._Needs()
         chosen = []
@@ -787,8 +814,9 @@ class ShapesTab(QtWidgets.QWidget):
                 sculpt.WeightBrush(kind, self.radius.value(),
                                    value=self.value.value(), **settings), \
                 axis, {}
-        shape, sample = self._Picked()
-        return model.PointStroke(self.rigged, shape, sample, self.Time()), \
+        (shape, sample), *also = self._Samples()
+        return model.PointStroke(self.rigged, shape, sample, self.Time(),
+                                 also), \
             sculpt.PointBrush(kind, self.radius.value(), **settings), axis, \
             model.PointBrushes()[kind]
 
@@ -801,6 +829,7 @@ class ShapesTab(QtWidgets.QWidget):
         if report and "max_error" in report:
             text += "; off by %.2g at most, %d points out of reach" % (
                 report["max_error"], len(report["unreached"]))
+        text += self._LeftOut(getattr(stroke, "left_out", {}))
         self.Refresh()
         self.Say(text)
 

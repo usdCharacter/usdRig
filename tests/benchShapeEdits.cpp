@@ -13,7 +13,8 @@
 // --stage adds shapes, combinations and poses to a rig instead, in the session
 // layer, and splits each into opening the private stage it is made on, making
 // it there, committing it (what recomposes the stage and tells its listeners),
-// the compile it asks for, by region, and the evaluation.
+// the compile it asks for, by region, and the evaluation. It then sculpts with
+// one shape in hand and with five, and edits 20 shapes at once.
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/stageEdit.h"
@@ -212,6 +213,141 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
             }
         }
     }
+    if (shapes.size() < 20) {
+        return 0;
+    }
+    evaluator.SetProfilingEnabled(false);
+    SdfPathVector many, samples;
+    for (size_t k = 0; k < 20; ++k) {
+        many.push_back(shapes[k].path);
+        samples.push_back(shapes[k].samples.back().path);
+        stage
+            ->GetAttributeAtPath(
+                many[k].AppendProperty(TfToken("inputs:weight")))
+            .Set(1.0f);
+    }
+#ifndef RIGEXEC_BENCH_NO_POSED
+    // The shapes' own drivers decide; the first of them that is on leads.
+    std::string reason;
+    const auto session = RigExecSculptSession::Open(stage, rig, &reason);
+    size_t lead = samples.size();
+    for (size_t k = 0; session && k < samples.size(); ++k) {
+        const SdfPath pose = shapes[k].weightSource.GetPrimPath();
+        if (pose.IsEmpty()) {
+            continue;
+        }
+        try {
+            RigExecGoToPose(stage, pose);
+        } catch (const std::exception &) {
+            continue;
+        }
+        if (RigExecPosedShape::Open(session, samples[k], &reason)
+                ->Measure({})
+                .ok) {
+            lead = k;
+            break;
+        }
+    }
+    if (lead == samples.size()) {
+        std::printf("no shape fires at its pose\n");
+        return 1;
+    }
+    std::swap(samples[0], samples[lead]);
+    std::swap(many[0], many[lead]);
+    std::printf("sculpt (medians, ms)\n%-12s %8s %8s %8s %8s %8s\n", "shapes",
+                "open", "measure", "refine", "author", "update");
+    for (const size_t n : {size_t(1), size_t(5), size_t(1), size_t(5)}) {
+        const SdfPathVector held(samples.begin(), samples.begin() + n);
+        std::vector<double> open, measure, refine, author, update;
+        for (int round = 0; round < rounds; ++round) {
+            std::unique_ptr<RigExecPosedShape> edit;
+            open.push_back(Milliseconds([&] {
+                edit = RigExecPosedShape::Open(session, held, &reason);
+            }));
+            RigExecPosedMeasure measured;
+            measure.push_back(
+                Milliseconds([&] { measured = edit->Measure({}); }));
+            RigExecPointOffsets moves;
+            const size_t count = edit->GetPosedPoints().size();
+            for (size_t i = 0; i < std::min(count, size_t(5000)); ++i) {
+                moves.indices.push_back(int(i));
+                moves.offsets.push_back(GfVec3f(0, 0.01f, 0));
+            }
+            RigExecPosedResidual residual;
+            refine.push_back(
+                Milliseconds([&] { residual = edit->Refine(moves); }));
+            if (!measured.ok || !residual.ok) {
+                std::printf("%s%s\n", measured.reason.c_str(),
+                            residual.reason.c_str());
+                return 1;
+            }
+            author.push_back(Milliseconds([&] {
+                RigExecAddShapeDeltas(
+                    stage, held,
+                    RigExecShapeDeltas{residual.offsets.indices,
+                                       residual.offsets.offsets});
+            }));
+            update.push_back(Milliseconds([&] { edit->Update(); }));
+        }
+        std::printf("%-12zu %8.2f %8.2f %8.2f %8.2f %8.2f\n", n, Median(open),
+                    Median(measure), Median(refine), Median(author),
+                    Median(update));
+    }
+#endif
+    VtVec3fArray rest;
+    stage->GetAttributeAtPath(mesh.AppendProperty(TfToken("points")))
+        .Get(&rest);
+    std::vector<int> all(rest.size()), other(rest.size(), -1);
+    for (size_t i = 0; i < all.size(); ++i) {
+        all[i] = int(i);
+        other[i] = int(i ^ 1) < int(all.size()) ? int(i ^ 1) : -1;
+    }
+    std::vector<RigExecShapeMirrorPair> pairs;
+    for (const SdfPath &sample : samples) {
+        pairs.push_back({sample, SdfPath()});
+    }
+    std::printf("20 shapes (medians, ms)\n%-34s %9s %9s\n", "act", "author",
+                "evaluate");
+    Row("scale", evaluator, rounds,
+        [&](int) { RigExecScaleShapeDeltas(stage, samples, 1.01f); });
+    Row("prune", evaluator, rounds,
+        [&](int) { RigExecPruneShapeDeltas(stage, samples, 1e-5f); });
+    Row("erase", evaluator, rounds, [&](int) {
+        RigExecEraseShapeDeltas(stage, samples, all,
+                                std::vector<float>(all.size(), 0.01f));
+    });
+    Row("mirror", evaluator, rounds, [&](int) {
+        RigExecMirrorShapeDeltas(stage, pairs, other, 0,
+                                 RigExecShapeMirror::Flip);
+    });
+    Row("off, on", evaluator, rounds,
+        [&](int round) { RigExecSetShapesOn(stage, many, round % 2); });
+    RigExecSetShapesOn(stage, many, true);
+    std::vector<std::vector<std::pair<SdfPath, std::string>>> copies;
+    for (int round = 0; round < rounds; ++round) {
+        copies.emplace_back();
+        for (size_t k = 0; k < many.size(); ++k) {
+            copies.back().push_back(
+                {many[k], TfStringPrintf("BenchCopy%d_%zu", round, k)});
+        }
+    }
+    std::vector<SdfPathVector> made(copies.size());
+    Row("duplicate", evaluator, rounds, [&](int round) {
+        for (const RigExecShapeEdit &edit :
+             RigExecDuplicateShapes(stage, copies[size_t(round)])) {
+            made[size_t(round)].push_back(edit.made);
+        }
+    });
+    Row("remove", evaluator, rounds, [&](int round) {
+        for (const RigExecShapeEdit &edit :
+             RigExecRemoveShapes(stage, made[size_t(round)])) {
+            if (!edit.IsDone()) {
+                std::printf("%s\n", edit.reason.c_str());
+            }
+        }
+    });
+    Row("clear", evaluator, rounds,
+        [&](int) { RigExecScaleShapeDeltas(stage, samples, 0.0f); });
     return 0;
 }
 
