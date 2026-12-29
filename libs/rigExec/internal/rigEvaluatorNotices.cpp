@@ -252,6 +252,13 @@ RigExecRigEvaluator::_MakeDigestGate(
             gate.blends.push_back(std::move(block));
         }
     }
+    gate.drivesAt = parts[0].drivesAt;
+    _CertainFootprint drives;
+    if (parts[0].drives) {
+        gate.Cover(*parts[0].drives);
+        drives = std::move(parts[0].drives->certain);
+    }
+    gate.certain.push_back(std::move(drives));
     return gate;
 }
 

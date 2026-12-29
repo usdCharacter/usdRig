@@ -3009,7 +3009,10 @@ target_link_libraries(testRigExecCompileSplice PRIVATE
 target_compile_definitions(testRigExecCompileSplice PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecCompileSplice COMMAND testRigExecCompileSplice)
-set_property(TEST testRigExecCompileSplice APPEND PROPERTY ENVIRONMENT
+rigexec_add_test(NAME testRigExecCompileSpliceRandom
+    COMMAND testRigExecCompileSplice random)
+set_property(TEST testRigExecCompileSplice testRigExecCompileSpliceRandom
+    APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
 
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)

@@ -6,6 +6,7 @@
 // Any doubt is a compile's.
 
 #include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/rigEvaluatorSpliceDrives.h"
 
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/internal/bakedProgramCompare.h"
@@ -48,8 +49,11 @@ const TfToken _blendInput(SchemaTypeName::RigExecBlendInput);
 const TfToken _blendSample(SchemaTypeName::RigExecBlendSample);
 const TfToken _blendShape("BlendShape");
 const TfToken _scope("Scope");
-const std::array<TfToken, 5> _shapeTypes = {_blendInput, _blendSample,
-                                            _blendShape, _scope, TfToken()};
+const TfToken _pose(SchemaTypeName::RigExecPose);
+const TfToken _poseInterpolator(SchemaTypeName::RigExecPoseInterpolator);
+const std::array<TfToken, 7> _shapeTypes = {
+    _blendInput, _blendSample,      _blendShape, _scope,
+    _pose,       _poseInterpolator, TfToken()};
 
 const bool _verifySplice = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_SPLICE", false);
 
@@ -114,6 +118,12 @@ _OnlyShapes(const UsdPrim &prim)
             !part.IsActive() || part.IsAbstract() || part.IsInstance() ||
             part.GetRelationship(_moves) || part.GetRelationship(_poseInputs))
             return false;
+        // A pose stands in its interpolator, which nothing drives.
+        const bool pose = part.GetTypeName() == _pose;
+        if ((pose && part.GetParent().GetTypeName() != _poseInterpolator) ||
+            ((pose || part.GetTypeName() == _poseInterpolator) &&
+             !RigExecIsPlainDrive(part)))
+            return false;
         for (const UsdProperty &property : part.GetAuthoredProperties())
             if (property.HasAuthoredMetadata(_readPhase) ||
                 property.HasAuthoredMetadata(_inputElement))
@@ -142,6 +152,11 @@ RigExecRigEvaluator::_HoldForSplice(const UsdNotice::ObjectsChanged &notice,
     const auto property = [&](const SdfPath &path, bool targets) {
         if (_Under(pending.resynced, path))
             return true;
+        if (const SdfPath drive = RigExecDriveOfProperty(_stage, path);
+            !drive.IsEmpty()) {
+            pending.drives.insert(drive);
+            return true;
+        }
         if (!targets)
             return false;
         const TfToken &name = path.GetNameToken();
@@ -226,7 +241,7 @@ RigExecRigEvaluator::_SpliceCompiledRig()
             continue;
         resynced.insert(prim);
         const UsdPrim now = there(prim);
-        if ((now && !_OnlyShapes(now)) || RigExecBakedReadBesideShapes(B, prim))
+        if (now && !_OnlyShapes(now))
             return false;
         connected.erase(connected.lower_bound(prim),
                         std::find_if(connected.lower_bound(prim),
@@ -234,13 +249,27 @@ RigExecRigEvaluator::_SpliceCompiledRig()
                                          return !at.first.HasPrefix(prim);
                                      }));
     }
+    _DriveSplice drives;
+    if (!_GatherDrives(resynced, &drives))
+        return false;
+    for (const SdfPath &prim : resynced)
+        if (RigExecBakedReadBesideShapes(B, prim, resynced, drives.weights))
+            return false;
     const _PrimNames names(resynced);
     if (std::any_of(
             std::begin(gate.text), std::end(gate.text),
-            [&names](const std::string &text) { return names.In(text); }) ||
-        std::any_of(connected.begin(), connected.end(),
-                    [&names](const auto &at) { return names.In(at.second); }))
+            [&names](const std::string &text) { return names.In(text); }))
         return false;
+    // What is connected to one of them says of it what it said.
+    for (const auto &[path, text] : connected) {
+        if (!names.In(text))
+            continue;
+        const auto now = _DigestConnectedInputs(
+            _stage->GetPrimAtPath(path.GetPrimPath()), nullptr);
+        const auto found = now.find(path);
+        if (found == now.end() || found->second != text)
+            return false;
+    }
     for (const SdfPath &prim : resynced)
         for (auto &[path, text] :
              _DigestConnectedInputs(there(prim), nullptr)) {
@@ -347,7 +376,9 @@ RigExecRigEvaluator::_SpliceCompiledRig()
     {
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Settle.Splice.Program",
                                   "compile");
-        if (!RigExecBakedSpliceBlends(&B, splices, &touched, &why)) {
+        // The poses first: the shapes they drive read them.
+        if (!_SpliceDrives(&drives, &touched) ||
+            !RigExecBakedSpliceBlends(&B, splices, &touched, &why)) {
             // Half an edit: the program is good for nothing but replacing.
             if (touched)
                 _pendingSplice.staleOwed = true;
@@ -369,11 +400,21 @@ RigExecRigEvaluator::_SpliceCompiledRig()
             gate.Cover(wrote);
             gate.certain[_DigestSegmentCount + i] = std::move(wrote.certain);
         }
+        if (!drives.splices.empty()) {
+            _DigestFootprint wrote;
+            const std::string hash =
+                _ComputeStructureDigest(0, &wrote, SdfPath(), true);
+            gate.text[0].replace(gate.drivesAt, hash.size(), hash);
+            gate.Cover(wrote);
+            gate.certain.back() = std::move(wrote.certain);
+        }
         const std::string hash = _HashConnectedInputs(connected);
         gate.text[0].replace(gate.connectedAt, hash.size(), hash);
         gate.connected = std::move(connected);
         _structureDigest = _JoinStructureDigest(gate.text);
     }
+    _splicedNotes.insert(_splicedNotes.end(), drives.notes.begin(),
+                         drives.notes.end());
     _pendingSplice = _PendingSplice();
     ++_bakedProgramSplices;
     _spliceUnverified = _verifySplice;
@@ -437,6 +478,8 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
                                      x.op == y.op && x.binding == y.binding;
                           });
     };
+    if (_poseWeightProperties != fresh._poseWeightProperties)
+        differs += "the pose weights differ\n";
     if (!std::equal(_graphChains.begin(), _graphChains.end(),
                     fresh._graphChains.begin(), fresh._graphChains.end(), same))
         differs += "the graph's bindings differ\n";
