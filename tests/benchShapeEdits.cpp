@@ -155,6 +155,16 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         std::printf("needs two shapes and a pose of a joint\n");
         return 1;
     }
+    if (rows.empty() ||
+        std::string("find joint controls").find(rows) != std::string::npos) {
+        // What an application asks before it makes a pose of a joint.
+        std::vector<double> find;
+        for (int round = 0; round < std::max(rounds, 5); ++round) {
+            find.push_back(Milliseconds(
+                [&] { RigExecFindJointControls(stage, rig, driver); }));
+        }
+        std::printf("find joint controls %8.1f  (median, ms)\n", Median(find));
+    }
     RigExecRigEvaluator evaluator(stage, rig);
     // As an application that edits the rig has it: with room for what the
     // edits make.
