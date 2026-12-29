@@ -8,6 +8,7 @@
 #include "rigExec/internal/pathText.h"
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/moverGraph.h"
+#include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/internal/movers/frameMeasure.h"
 
@@ -477,26 +478,31 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
     };
     // An attribute a connection walk writes the type and sample count of.
     // \p state: _SampleState where the digest writes that too.
-    const auto noteSamples = [footprint](const SdfPath &path,
-                                         const UsdAttribute &attribute,
-                                         bool state = false) {
-        if (footprint && path.IsPropertyPath()) {
-            _CertainFootprint::SampleRead read;
-            if (attribute) {
-                read.type = attribute.GetTypeName().GetAsToken();
-                read.samples = attribute.GetNumTimeSamples();
-                if (state)
-                    read.state = _SampleState(attribute);
+    // \p live: the digest writes no count of it (SampleRead::kLive).
+    const auto noteSamples =
+        [footprint](const SdfPath &path, const UsdAttribute &attribute,
+                    bool state = false, bool live = false) {
+            if (footprint && path.IsPropertyPath()) {
+                using SampleRead = _CertainFootprint::SampleRead;
+                SampleRead read;
+                if (attribute) {
+                    read.type = attribute.GetTypeName().GetAsToken();
+                    read.samples = live ? SampleRead::kLive
+                                        : attribute.GetNumTimeSamples();
+                    if (state)
+                        read.state = _SampleState(attribute);
+                }
+                // One written both ways keeps its state, and its count.
+                const auto [at, inserted] =
+                    footprint->certain.sampleCountReads.try_emplace(path, read);
+                if (!inserted) {
+                    read.state = std::max(read.state, at->second.state);
+                    if (read.samples == SampleRead::kLive)
+                        read.samples = at->second.samples;
+                    at->second = std::move(read);
+                }
             }
-            // One written both ways keeps its state.
-            const auto [at, inserted] =
-                footprint->certain.sampleCountReads.try_emplace(path, read);
-            if (!inserted) {
-                read.state = std::max(read.state, at->second.state);
-                at->second = std::move(read);
-            }
-        }
-    };
+        };
     // THE CERTAIN FOOTPRINT: what this call wrote that an edit can be seen
     // to change without recomputing it (_EditIsCertainlyStructural). A
     // relationship is recorded wherever its targets are written, with the
@@ -624,14 +630,21 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                     return;
                 }
                 digest += pathText(a.GetPath());
-                // Its type and sample count are written below.
-                noteSamples(a.GetPath(), a);
+                // Its type and sample count are written below. Not the
+                // count of an animation channel: a bake reads one each
+                // frame whether or not it holds samples, so the opinion a
+                // layer gives over imported or baked samples, and the one
+                // it takes away, is a value.
+                const bool live = RigExecBakedIsLiveChannel(a.GetName());
+                noteSamples(a.GetPath(), a, false, live);
                 const auto frameInputs = appendRelTargets(
                     a.GetPrim(), _tokens->rigExecPoseInputs, false);
                 for (const SdfPath &input : frameInputs)
                     noteRead(input);
                 digest += ":" + a.GetTypeName().GetAsToken().GetString() +
-                          ":samples:" + std::to_string(a.GetNumTimeSamples()) +
+                          ":samples:" +
+                          (live ? std::string("live")
+                                : std::to_string(a.GetNumTimeSamples())) +
                           "->";
                 const SdfPathVector sources = _AuthoredConnections(a);
                 for (const SdfPath &source : sources) {

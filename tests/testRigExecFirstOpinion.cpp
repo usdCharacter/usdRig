@@ -74,7 +74,8 @@ struct Counts {
 /// over what \p under names in the weaker.
 void
 Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
-         Under under, const std::string &what, bool read, Counts *counts)
+         Under under, const std::string &what, bool read, bool dial,
+         Counts *counts)
 {
     const SdfLayerHandle weak = s.stage->GetRootLayer();
     const SdfLayerHandle strong = s.stage->GetSessionLayer();
@@ -100,6 +101,13 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
             ++failures;
             std::printf("FAIL %s%s: %s\n", at.c_str(), name.c_str(),
                         built ? "compiled" : "left to the structure digest");
+        }
+        // A dial is read each frame whatever it holds, so nothing a layer
+        // says of its value compiles: not over samples or a curve, which
+        // baked and imported animation leave, and not a sample of its own.
+        if (dial && built) {
+            ++failures;
+            std::printf("FAIL %s%s: compiled\n", at.c_str(), name.c_str());
         }
     };
     // What the weaker layer holds.
@@ -132,7 +140,12 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
         {"a first knot", [&] { avar.SetSpline(Curve(avar, {{2.0, 0.4f}})); }},
         {"a second knot",
          [&] { avar.SetSpline(Curve(avar, {{2.0, 0.4f}, {7.0, 0.8f}})); }},
-        {"the curve gone", gone}};
+        {"the curve gone", gone},
+        {"a first sample",
+         [&] { avar.Set(Value(avar, 0.35f), UsdTimeCode(3.0)); }},
+        {"a second sample",
+         [&] { avar.Set(Value(avar, 0.6f), UsdTimeCode(6.0)); }},
+        {"the samples gone", gone}};
     // The first three, and the undo and redo that stay among them, write
     // nothing but a default.
     for (size_t i = 0; i < edits.size(); ++i) {
@@ -218,7 +231,8 @@ TestOpinions(Under under)
         // same; a dial's leaves the one a compile makes.
         living.samePrograms = avar != rig.channel;
         Counts counts;
-        Opinions(rig.s, living, snapshot, avar, under, what, read, &counts);
+        Opinions(rig.s, living, snapshot, avar, under, what, read,
+                 avar != rig.channel, &counts);
         std::printf("%s, over %s: %zu of %zu steps compiled, %zu left to the "
                     "digest\n",
                     what, Name(under), counts.compiled, counts.steps,
@@ -330,7 +344,7 @@ TestFile(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
                 continue;
             Counts counts;
             Opinions(s, living, snapshot, avar, under, avar.GetPath().GetText(),
-                     read, &counts);
+                     read, read, &counts);
             std::printf("%s, over %s: %zu of %zu steps compiled, %zu left to "
                         "the digest\n",
                         avar.GetPath().GetText(), Name(under), counts.compiled,

@@ -546,8 +546,11 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             if (found == certain.sampleCountReads.end()) {
                 continue;
             }
-            if (std::find(fields.begin(), fields.end(), kSamples) !=
-                fields.end()) {
+            // Of a live channel the digest wrote no count at all.
+            using SampleRead = _CertainFootprint::SampleRead;
+            const bool live = found->second.samples == SampleRead::kLive;
+            if (!live && std::find(fields.begin(), fields.end(), kSamples) !=
+                             fields.end()) {
                 return true;
             }
             // A default given over samples in a weaker layer, or taken
@@ -555,7 +558,8 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             _CertainFootprint::SampleRead now;
             if (attribute) {
                 now.type = attribute.GetTypeName().GetAsToken();
-                now.samples = attribute.GetNumTimeSamples();
+                now.samples =
+                    live ? SampleRead::kLive : attribute.GetNumTimeSamples();
                 if (found->second.state >= 0)
                     now.state = _SampleState(attribute);
             }

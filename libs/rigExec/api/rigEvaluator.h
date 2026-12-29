@@ -1125,6 +1125,10 @@ private:
         /// And the count: a default given over samples in a weaker layer,
         /// or taken away again, moves it and names no sample.
         struct SampleRead {
+            /// Written of an animation channel a bake reads each frame
+            /// whatever it holds (RigExecBakedIsLiveChannel): the digest
+            /// wrote no count of it, so no sample moves it.
+            static constexpr size_t kLive = size_t(-1);
             TfToken type;
             size_t samples = 0;
             /// Where the digest wrote more of the attribute than that:
