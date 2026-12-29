@@ -214,12 +214,21 @@ void
 _FindMover(_Owner *owner)
 {
     owner->rig = _RigOf(owner->shape);
-    for (const UsdPrim &prim : UsdPrimRange(owner->rig)) {
+    const auto lists = [owner](const UsdPrim &prim) {
         const TfToken &type = prim.GetTypeName();
-        if ((type == _tMover || type == _tMlMover) &&
-            _Has(_Targets(prim, _tBlendInputs), owner->shape.GetPath())) {
-            owner->mover = prim;
-            break;
+        return (type == _tMover || type == _tMlMover) &&
+               _Has(_Targets(prim, _tBlendInputs), owner->shape.GetPath());
+    };
+    // Its parent, as a rule: the rig is walked, thousands of prims on a
+    // character, only for a shape kept elsewhere.
+    if (lists(owner->shape.GetParent())) {
+        owner->mover = owner->shape.GetParent();
+    } else {
+        for (const UsdPrim &prim : UsdPrimRange(owner->rig)) {
+            if (lists(prim)) {
+                owner->mover = prim;
+                break;
+            }
         }
     }
     if (!owner->mover) {
@@ -1137,9 +1146,11 @@ _RemoveCombination(const UsdStageRefPtr &stage, const UsdPrim &rig,
 
 /// Whether \p property takes its value from \p weight, through connections
 /// and the property movers under \p rig.
-bool
-_DependsOn(const UsdStagePtr &stage, const UsdPrim &rig,
-           const SdfPath &property, const SdfPath &weight)
+/// The movers of \p rig that write a property other than points: one walk
+/// of the rig, which is thousands of prims on a character, for all an edit
+/// asks of them.
+std::vector<UsdPrim>
+_PropertyMovers(const UsdPrim &rig)
 {
     std::vector<UsdPrim> movers;
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
@@ -1150,6 +1161,13 @@ _DependsOn(const UsdStagePtr &stage, const UsdPrim &rig,
             }
         }
     }
+    return movers;
+}
+
+bool
+_DependsOn(const UsdStagePtr &stage, const std::vector<UsdPrim> &movers,
+           const SdfPath &property, const SdfPath &weight)
+{
     std::set<SdfPath> seen;
     SdfPathVector open{property};
     while (!open.empty()) {
@@ -2113,18 +2131,19 @@ RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
     const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     const UsdStageRefPtr &stage = owner.stage;
     const SdfPath weight = shape.AppendProperty(_tWeight);
+    const std::vector<UsdPrim> movers = _PropertyMovers(owner.rig);
     if (!source.IsEmpty()) {
         const UsdAttribute attribute = stage->GetAttributeAtPath(source);
         if (!attribute || attribute.GetTypeName() != SdfValueTypeNames->Float) {
             _Refuse(source, "is not a float property");
         }
-        if (_DependsOn(stage, owner.rig, source, weight)) {
+        if (_DependsOn(stage, movers, source, weight)) {
             _Refuse(source, "already takes its value from the shape's weight");
         }
     }
     RigExecStageEdit undo(stage, {owner.rig.GetPath()});
     _RemoveCombination(stage, owner.rig, shape,
-                       _CombinationOf(owner.rig, shape));
+                       _CombinationAmong(movers, shape));
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (!source.IsEmpty()) {
         RigExecBlendInputHandle(stage, shape).ConnectWeight(source);
@@ -2154,6 +2173,7 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
     if (shapes.size() < 2) {
         _Refuse(shape, "a combination needs two or more shapes");
     }
+    const std::vector<UsdPrim> movers = _PropertyMovers(owner.rig);
     for (const SdfPath &other : shapes) {
         const UsdPrim prim = _Typed(stage, other, _tInput);
         if (std::count(shapes.begin(), shapes.end(), other) > 1) {
@@ -2162,15 +2182,14 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
         if (_RigOf(prim) != owner.rig) {
             _Refuse(other, "is in another rig");
         }
-        if (_DependsOn(stage, owner.rig, other.AppendProperty(_tWeight),
-                       weight)) {
+        if (_DependsOn(stage, movers, other.AppendProperty(_tWeight), weight)) {
             _Refuse(other,
                     "already takes its weight from " + shape.GetString());
         }
     }
     RigExecStageEdit undo(stage, {owner.rig.GetPath()});
     _RemoveCombination(stage, owner.rig, shape,
-                       _CombinationOf(owner.rig, shape));
+                       _CombinationAmong(movers, shape));
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (attribute && !_Connections(attribute).empty()) {
         _Refuse(weight, "is connected; clear what drives it first");
