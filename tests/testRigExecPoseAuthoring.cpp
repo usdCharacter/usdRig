@@ -2,6 +2,7 @@
 // there. Every weight is read from an evaluation of the authored stage.
 #include "rigExecAuthoring/poseAuthoring.h"
 
+#include "rigExec/api/poseFrameReader.h"
 #include "rigExec/api/poseQuery.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/valueAddress.h"
@@ -11,9 +12,12 @@
 
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/stringUtils.h"
 #include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -245,7 +249,9 @@ TestFalloffWidths()
     prim.GetAttribute(TfToken("rigExec:normalize")).Set(false);
     PoseShapeStage(stage, 110.0, 0.0);
     const RigExecAddedPose second = AddHere(stage, kElbowRz, mover);
-    CHECK(Near(second.rotationRadius, 0.3 * M_PI, 1e-5));
+    // Of 54 degrees, as wide as the one 40 degrees away bears.
+    CHECK(second.rotationRadius >= 20.0 * M_PI / 180.0 - 1e-5 &&
+          second.rotationRadius < 0.3 * M_PI);
     Eval eval(stage);
     CHECK(Near(eval.Of(Weight(second.shape, false)), 1.0));
     // One that is off fires nothing.
@@ -368,6 +374,139 @@ TestNeighbors()
     CHECK(change > 0.0f && change < 0.1f &&
           std::abs(second.largestChange - change) < 0.05f);
     CHECK(Near(curve(second.pose)[20], 0.0, 0.05));
+}
+
+// Where the widths come from the falloff, a pose keeps that one beside poses
+// that bear it, and is narrower beside one that does not.
+void
+TestFalloffNeighbors()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    std::vector<SdfPath> poses;
+    SdfPath interpolator;
+    for (const double angle : {40.0, 80.0, 120.0}) {
+        PoseShapeStage(stage, angle, 0.0);
+        const RigExecAddedPose made = AddHere(stage, kElbowRz, mover);
+        poses.push_back(made.pose);
+        interpolator = made.interpolator;
+    }
+    const UsdPrim prim = stage->GetPrimAtPath(interpolator);
+    prim.GetAttribute(TfToken("rigExec:constantTerm")).Set(true);
+    prim.GetAttribute(TfToken("rigExec:normalize")).Set(false);
+    poses.push_back(interpolator.AppendChild(TfToken("Neutral")));
+    const TfToken radius("rigExec:rotationRadius");
+    const float full = float(0.3 * M_PI);
+    for (const SdfPath &pose : poses) {
+        stage->GetAttributeAtPath(pose.AppendProperty(radius)).Set(full);
+    }
+    std::vector<RigExecSculptPose> bends;
+    for (int angle = 0; angle <= 120; angle += 4) {
+        bends.push_back({});
+        bends.back().overrides = {{kElbowRz, VtValue(double(angle))}};
+    }
+    // The most the weights of the poses change, but nearer to \p at than
+    // \p gap, which is the new pose's to take.
+    const auto weights = [&] {
+        Eval eval(stage);
+        std::vector<std::vector<float>> all;
+        for (const SdfPath &pose : poses) {
+            all.push_back(RigExecEvaluateAlong(eval.evaluator, stage, bends,
+                                               Weight(pose, true)));
+        }
+        return all;
+    };
+    const std::vector<std::vector<float>> before = weights();
+    const auto change = [&](double at, double gap) {
+        const std::vector<std::vector<float>> after = weights();
+        float most = 0.0f;
+        for (size_t k = 0; k < before.size(); ++k) {
+            for (size_t i = 0; i < bends.size(); ++i) {
+                if (std::abs(double(i) * 4.0 - at) >= gap) {
+                    most = std::max(most, std::abs(after[k][i] - before[k][i]));
+                }
+            }
+        }
+        return most;
+    };
+    PoseShapeStage(stage, 86.0, 0.0);
+    const RigExecAddedPose close = AddHere(stage, kElbowRz, mover, "Close");
+    const float kept = change(86.0, 6.0);
+    const UsdAttribute width =
+        stage->GetAttributeAtPath(close.pose.AppendProperty(radius));
+    width.Set(full);
+    const float wide = change(86.0, 6.0);
+    width.Set(float(3.0 * M_PI / 180.0));
+    const float least = change(86.0, 6.0);
+    std::printf("6 degrees beside a pose: %.1f degrees wide, changes %.3f, "
+                "%.3f at half the way, %.3f at the falloff's\n",
+                close.rotationRadius * 180.0 / M_PI, kept, least, wide);
+    CHECK(close.rotationRadius >= 3.0 * M_PI / 180.0 - 1e-5 &&
+          close.rotationRadius < full);
+    CHECK(kept <= least + 0.06f && wide > kept + 0.1f);
+    CHECK(std::abs(close.largestChange - kept) < 0.05f);
+    // The others keep theirs.
+    for (const SdfPath &pose : poses) {
+        float held = 0.0f;
+        CHECK(
+            stage->GetAttributeAtPath(pose.AppendProperty(radius)).Get(&held) &&
+            held == full);
+    }
+    // A kernel that grows has the whole range for its width, beside any pose.
+    prim.GetAttribute(TfToken("rigExec:kernel")).Set(TfToken("distance"));
+    PoseShapeStage(stage, 74.0, 0.0);
+    CHECK(Near(AddHere(stage, kElbowRz, mover).rotationRadius, M_PI, 1e-5));
+}
+
+void
+TestFalloffRoom()
+{
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    const auto pose = [&](const GfVec3f &axis, double angle, float along) {
+        RigExecNewPose wanted;
+        wanted.driver = kWrist;
+        const double half = angle * M_PI / 360.0;
+        wanted.rotation =
+            GfQuatf(float(std::cos(half)), axis * float(std::sin(half)));
+        wanted.translation = GfVec3f(along, 0.0f, 0.0f);
+        return wanted;
+    };
+    const auto set = [&](const SdfPath &prim, const char *name,
+                         const auto &value) {
+        CHECK(stage->GetAttributeAtPath(prim.AppendProperty(TfToken(name)))
+                  .Set(value));
+    };
+    // Poses a quarter turn apart have room for the falloff's width.
+    const GfVec3f y(0, 1, 0), z(0, 0, 1);
+    const RigExecAddedPose first =
+        RigExecAddPose(stage, kShapeRig, pose(z, 90.0, 0.0f));
+    const SdfPath neutral = first.interpolator.AppendChild(TfToken("Neutral"));
+    const float full = float(0.3 * M_PI);
+    set(first.interpolator, "rigExec:constantTerm", true);
+    set(first.interpolator, "rigExec:normalize", false);
+    for (const SdfPath &prim : {neutral, first.pose}) {
+        set(prim, "rigExec:rotationRadius", full);
+    }
+    const RigExecAddedPose apart =
+        RigExecProposePose(stage, kShapeRig, pose(y, 90.0, 0.0f));
+    std::printf("a quarter turn away: %.1f degrees wide, changes %.3f\n",
+                apart.rotationRadius * 180.0 / M_PI, apart.largestChange);
+    CHECK(Near(apart.rotationRadius, full));
+
+    // Centimeters are narrowed as degrees are.
+    set(first.interpolator, "rigExec:enableRotation", false);
+    set(first.interpolator, "rigExec:enableTranslation", true);
+    set(first.pose, "rigExec:translation", GfVec3f(10.0f, 0.0f, 0.0f));
+    for (const SdfPath &prim : {neutral, first.pose}) {
+        set(prim, "rigExec:translationRadius", 10.0f);
+    }
+    const RigExecAddedPose moved =
+        RigExecProposePose(stage, kShapeRig, pose(z, 0.0, 11.0f));
+    std::printf("a centimeter away: %.2f wide, changes %.3f\n",
+                moved.translationRadius, moved.largestChange);
+    CHECK(moved.translationRadius >= 0.5f - 1e-4f &&
+          moved.translationRadius < 2.0f && moved.largestChange < 0.2f);
 }
 
 void
@@ -522,6 +661,243 @@ TestReach()
     RigExecSetControls(stage, {{kElbowRz, 50.5}, {ry, 7.0}});
     double value = 0.0;
     CHECK(stage->GetAttributeAtPath(kElbowRz).Get(&value) && value == 50.5);
+}
+
+/// How far apart the frames and points of two poses are at most.
+double
+Apart(const RigExecRigPose &a, const RigExecRigPose &b)
+{
+    double most = a.valid && b.valid ? 0.0 : 1e9;
+    const RigExecPoseFrameReader from(a), to(b);
+    for (const RigExecFrameDomain domain : {RigExecFrameDomain::JointFrameFinal,
+                                            RigExecFrameDomain::ControlFrame}) {
+        for (size_t i = 0; i < from.GetCount(domain); ++i) {
+            const RigExecPointFrame p = from.GetPointFrame(domain, i);
+            const RigExecPointFrame q = to.GetPointFrame(domain, i);
+            for (size_t k = 0; k < p.points.size(); ++k) {
+                most = std::max(most, (p.points[k] - q.points[k]).GetLength());
+            }
+        }
+    }
+    for (const auto &[path, value] : a.movedProperties) {
+        const auto other = b.movedProperties.find(path);
+        if (other == b.movedProperties.end()) {
+            return 1e9;
+        }
+        if (value.IsHolding<VtVec3fArray>()) {
+            const auto &p = value.UncheckedGet<VtVec3fArray>();
+            const auto &q = other->second.Get<VtVec3fArray>();
+            if (p.size() != q.size()) {
+                return 1e9;
+            }
+            for (size_t i = 0; i < p.size(); ++i) {
+                most = std::max(most, double((p[i] - q[i]).GetLength()));
+            }
+        } else if (value.IsHolding<float>()) {
+            most = std::max(most, std::abs(double(value.UncheckedGet<float>()) -
+                                           other->second.Get<float>()));
+        }
+    }
+    return most;
+}
+
+double
+Travel(const std::vector<std::pair<SdfPath, double>> &values)
+{
+    double most = 0.0;
+    for (const auto &[path, value] : values) {
+        if (TfStringStartsWith(path.GetName(), "avars:r")) {
+            most = std::max(most, std::abs(value));
+        }
+    }
+    return most;
+}
+
+RigExecSculptPose
+Standing(const std::vector<std::pair<SdfPath, double>> &values)
+{
+    RigExecSculptPose pose;
+    for (const auto &[path, value] : values) {
+        pose.overrides.emplace_back(path, VtValue(value));
+    }
+    return pose;
+}
+
+// A turn recorded the long way around comes back the short way, and the rig
+// stands the same.
+void
+TestShortWay()
+{
+    const auto avar = [](const char *name) {
+        return kShapeElbow.AppendProperty(TfToken(name));
+    };
+    const SdfPath rx = avar("avars:rx"), ry = avar("avars:ry"),
+                  rz = avar("avars:rz"), tx = avar("avars:tx");
+    using Values = std::vector<std::pair<SdfPath, double>>;
+    const auto alike = [](const Values &a, const Values &b) {
+        bool same = a.size() == b.size();
+        for (size_t i = 0; same && i < a.size(); ++i) {
+            same = a[i].first == b[i].first &&
+                   Near(a[i].second, b[i].second, 1e-9);
+        }
+        return same;
+    };
+    const Values shortest = {{rx, 10.0}, {ry, 20.0}, {rz, 70.0}, {tx, 400.0}};
+    for (const char *order : {"XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"}) {
+        SdfPath mover;
+        const UsdStageRefPtr stage = Stage(&mover);
+        stage->GetAttributeAtPath(avar("avars:rotationOrder"))
+            .Set(TfToken(order));
+        for (const auto &[path, value] : shortest) {
+            stage->GetAttributeAtPath(path).Set(value);
+        }
+        const RigExecAddedPose pose = AddHere(stage, rz, mover);
+        Eval eval(stage);
+        // Full turns, and the other way to say all three.
+        Values full = shortest, other = shortest;
+        full[0].second -= 360.0;
+        full[2].second += 720.0;
+        for (int axis = 0; axis < 3; ++axis) {
+            double &value = other[size_t(axis)].second;
+            value = axis == order[1] - 'X' ? 180.0 - value : value - 180.0;
+        }
+        for (const Values &recorded : {full, other}) {
+            const RigExecPoseReach reach =
+                RigExecReachPose(eval.evaluator, stage, pose.pose, recorded);
+            CHECK(alike(reach.values, shortest) &&
+                  Near(reach.weight, 1.0, 1e-4) &&
+                  Near(reach.givenWeight, 1.0, 1e-4) && reach.evaluations == 2);
+            CHECK(Apart(eval.At(Standing(recorded)),
+                        eval.At(Standing(reach.values))) < 1e-4);
+        }
+        // With one of the three missing only full turns say the same.
+        const Values two = {other[0], other[2]};
+        CHECK(RigExecReachPose(eval.evaluator, stage, pose.pose, two, {}, 0)
+                  .values == two);
+    }
+
+    // Within its limits, though that is not the shortest there is.
+    SdfPath mover;
+    const UsdStageRefPtr stage = Stage(&mover);
+    for (const auto &[path, value] : shortest) {
+        stage->GetAttributeAtPath(path).Set(value);
+    }
+    const RigExecAddedPose pose = AddHere(stage, rz, mover);
+    const UsdAttribute limited = stage->GetAttributeAtPath(rz);
+    const TfToken maximum("limits:hard:maximum");
+    const Values turned = {{rx, 190.0}, {ry, 160.0}, {rz, 250.0}, {tx, 400.0}};
+    {
+        limited.SetCustomDataByKey(maximum, VtValue(60.0));
+        Eval eval(stage);
+        const RigExecPoseReach reach =
+            RigExecReachPose(eval.evaluator, stage, pose.pose, turned);
+        CHECK(alike(reach.values,
+                    {{rx, -170.0}, {ry, 160.0}, {rz, -110.0}, {tx, 400.0}}) &&
+              Near(reach.weight, 1.0, 1e-4));
+        limited.ClearCustomDataByKey(maximum);
+    }
+    // Half a turn is left on the side it was recorded on.
+    {
+        Eval eval(stage);
+        for (const double half : {180.0, -180.0}) {
+            const Values given = {{rx, half}};
+            CHECK(
+                RigExecReachPose(eval.evaluator, stage, pose.pose, given, {}, 0)
+                    .values == given);
+        }
+    }
+    // Another reads the number: it does not say the same to that one.
+    stage
+        ->GetAttributeAtPath(kShapeElbow.AppendChild(TfToken("Wrist"))
+                                 .AppendProperty(TfToken("avars:tx")))
+        .SetConnections({rz});
+    Eval eval(stage);
+    const RigExecPoseReach kept =
+        RigExecReachPose(eval.evaluator, stage, pose.pose, turned);
+    CHECK(kept.values[2].second == 250.0 &&
+          Near(kept.values[0].second, -170.0, 1e-9) &&
+          Near(kept.weight, 1.0, 1e-4));
+    CHECK(Apart(eval.At(Standing(turned)), eval.At(Standing(kept.values))) <
+          1e-4);
+}
+
+// Every pose of a character: no way there is much longer than the recorded
+// one, and values that only say the same say it to the whole rig.
+void
+TestCharacterTravel()
+{
+    const UsdStageRefPtr stage = UsdStage::Open(
+        std::string(RIGEXEC_EXAMPLES_DIR) + "/biped/Biped_stack.usda");
+    CHECK(stage);
+    if (!stage) {
+        return;
+    }
+    SdfPath rig;
+    std::vector<SdfPath> poses;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        if (prim.GetTypeName() == "RigExecRoot" && rig.IsEmpty()) {
+            rig = prim.GetPath();
+        } else if (prim.GetTypeName() == "RigExecPose") {
+            poses.push_back(prim.GetPath());
+        }
+    }
+    RigExecRigEvaluator evaluator(stage, rig);
+    CHECK(evaluator.Compile() && evaluator.Evaluate(UsdTimeCode(1.0)).valid);
+    int reached = 0, shorter = 0, compared = 0;
+    for (const SdfPath &pose : poses) {
+        RigExecPoseGoal goal;
+        try {
+            goal = RigExecReadPoseGoal(stage, pose);
+        } catch (const std::invalid_argument &) {
+            continue;
+        }
+        std::vector<std::pair<SdfPath, double>> recorded;
+        for (const RigExecControlValue &one : goal.values) {
+            recorded.emplace_back(one.property, one.value);
+        }
+        RigExecSculptPose at;
+        at.time = UsdTimeCode(1.0);
+        const RigExecPoseReach reach =
+            RigExecReachPose(evaluator, stage, pose, recorded, at);
+        const double before = Travel(recorded), after = Travel(reach.values);
+        reached += reach.weight >= 0.95f;
+        shorter += after < before - 1.0;
+        if (after > std::max(before + 25.0, 90.0) || after > 180.0) {
+            std::printf("%s: %.1f, recorded %.1f\n", pose.GetText(), after,
+                        before);
+            CHECK(false);
+        }
+        // Without a search a shorter turn of the same weight is the recorded
+        // one in other numbers.
+        const RigExecPoseReach same =
+            RigExecReachPose(evaluator, stage, pose, recorded, at, 0);
+        if (Travel(same.values) > before - 1.0 ||
+            !Near(same.weight, same.givenWeight, 1e-5)) {
+            continue;
+        }
+        const auto stand = [&](const auto &values) {
+            std::vector<RigExecValueOverride> overrides;
+            for (const auto &[path, value] : values) {
+                RigExecValueOverride one;
+                one.prim = path.GetPrimPath();
+                one.attribute = path.GetNameToken();
+                one.value = VtValue(value);
+                overrides.push_back(one);
+            }
+            evaluator.SetInteractiveOverrides(overrides);
+            const RigExecRigPose result = evaluator.Evaluate(at.time);
+            evaluator.ClearInteractiveOverrides();
+            return result;
+        };
+        const double apart = Apart(stand(recorded), stand(same.values));
+        std::printf("%s: %.1f to %.1f, %g apart\n", pose.GetText(), before,
+                    Travel(same.values), apart);
+        CHECK(apart < 1e-3);
+        ++compared;
+    }
+    std::printf("%d reached, %d a shorter way, %d in other numbers\n", reached,
+                shorter, compared);
+    CHECK(reached >= 110 && shorter >= 4 && compared >= 2);
 }
 
 void
@@ -711,10 +1087,14 @@ main()
     TestFalloffWidths();
     TestGoToPose();
     TestNeighbors();
+    TestFalloffNeighbors();
+    TestFalloffRoom();
     TestNames();
     TestGoToPoseOverKeys();
     TestRests();
     TestReach();
+    TestShortWay();
+    TestCharacterTravel();
     TestFiring();
     TestFinding();
     std::printf("testRigExecPoseAuthoring: %s\n", failures ? "FAILED" : "OK");

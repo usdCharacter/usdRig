@@ -49,6 +49,8 @@ struct RigExecBakedProgram::_BuildAttempt {
 
     // _BuildCheckBakeable
     std::map<SdfPath, std::set<SdfPath>> nativeCheckpoints;
+    /// By chain target: what the chain files once all else is filed.
+    std::map<SdfPath, RigExecBakedChannelPaths> propertyChainPaths;
     // Bound here, ahead of IsBakeable, so the profiler exists before the
     // refusal walk runs. A rig that refuses still costs whatever
     // IsBakeable spends deciding why, and with `phases` opened only after

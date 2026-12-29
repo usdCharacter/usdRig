@@ -376,7 +376,7 @@ _BindChain(const RigExecRigEvaluator &evaluator, const UsdStageRefPtr &stage,
 } // namespace
 
 struct RigExecChainBinder::Impl {
-    uint64_t compiledRig = 0, edits = 0;
+    uint64_t program = 0, compiledRig = 0, edits = 0;
     std::map<SdfPath, std::vector<_ChainMoverDesc>> movers;
     std::vector<SdfPath> order;
     RigExecChainSampleBindings bound;
@@ -413,12 +413,16 @@ RigExecChainBinder::Step(const RigExecRigEvaluator &evaluator,
     if (!stage) {
         return fail("no stage to bind the chains against");
     }
-    if (_impl && (_impl->compiledRig != evaluator.GetCompiledRigSignature() ||
+    const RigExecBakedProgram *const live = evaluator.GetBakedProgram();
+    const uint64_t program = live ? live->GetInstance() : 0;
+    if (_impl && (_impl->program != program ||
+                  _impl->compiledRig != evaluator.GetCompiledRigSignature() ||
                   _impl->edits != evaluator.GetStageEditSerial())) {
         _impl.reset();
     }
     if (!_impl) {
         _impl = std::make_unique<Impl>();
+        _impl->program = program;
         _impl->compiledRig = evaluator.GetCompiledRigSignature();
         _impl->edits = evaluator.GetStageEditSerial();
         std::vector<_ChainMoverDesc> movers;

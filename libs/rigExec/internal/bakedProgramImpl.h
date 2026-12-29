@@ -368,10 +368,9 @@ RigExecBakedRead(const RigExecBakedInput<T> &input,
 /// neither compared nor published, and holds what the last generation left.
 struct RigExecBakedPart {
     std::vector<char> ops;
-    /// The operation values without a writer that one of them reads, but for
-    /// the provider leaves.
-    std::vector<RigExecValueId> leaves;
-    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, those one of them keys.
+    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, the path leaves one of
+    /// them keys. The others hold what the stage says at the time, as do the
+    /// operation values without a writer, but for the provider leaves.
     std::vector<uint32_t> sourceEntries;
     /// Whether one of them resolves a weight object.
     bool weights = false;
@@ -1166,6 +1165,8 @@ struct RigExecBakedReplacedValues {
         blends;
     /// Influence slots per point, by Skin node.
     std::map<RigExecNodeId, int32_t> elementSizes;
+    /// The operation of a property chain's node an edit bound, by node.
+    std::map<RigExecNodeId, uint32_t> mathOps;
     std::set<RigExecNodeId> nodes;
     /// What tells the arrays standing from the ones Build captured, by
     /// content: 0 where they are the same, so an undone edit reads as none.
@@ -1886,8 +1887,7 @@ struct RigExecBakedProgramImpl {
     /// and cleared, which the snapshot's own state has never seen.
     uint64_t valueEditSerial = 0;
     std::vector<uint64_t> editSerial;
-    /// Tells this program from any other of the process, one that stood at
-    /// the same address included.
+    /// RigExecBakedProgram::GetInstance. A clone has its own.
     const uint64_t instance = RigExecBakedNextInstance();
     /// How many splices changed what the program reads (bakedSplice.h).
     uint64_t spliceSerial = 0;
@@ -2334,6 +2334,10 @@ struct RigExecBakedProgramImpl {
     /// version is not one buffer.
     std::vector<std::vector<GfVec3f>> chainVersionGather;
     std::vector<RigExecBakedHeadLeaf> headLeaves;
+    /// Where each of them is, by path and type, from the first splice that
+    /// binds a walk on (bakedProperties.cpp): absent until then, and made
+    /// anew when it does not hold as many as there are.
+    std::shared_ptr<std::map<std::pair<SdfPath, int>, uint32_t>> headLeafOf;
     /// Every path a head op reads an override at, and its slot.
     std::map<SdfPath, uint32_t> headOverrideSlots;
     /// The same slots keyed as an override names its property, (prim,
@@ -2606,6 +2610,9 @@ bool RigExecRevisionLeafHopsComplete(const RigExecRevisionLeafKey &key);
 /// Fills `overridePathsSorted` from `*interactiveOverrides`. Owner thread,
 /// first thing in Run's prologue. (bakedGeometry.cpp)
 void RigExecBakedPrepareOverridePaths(RigExecBakedProgramImpl *program);
+/// Whether a reader of resolved inputs reaches \p path through connections.
+bool RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                                   const SdfPath &path);
 
 /// Numbers one leaf per binding _ForEachPatchableInput visits, in its order,
 /// seeded with the binding's constant, and files each under every path

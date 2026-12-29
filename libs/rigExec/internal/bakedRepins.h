@@ -58,6 +58,9 @@ bool RigExecBakedApplyRepins(RigExecBakedProgramImpl *program,
 /// the plan.
 void RigExecBakedSeedChain(RigExecBakedProgramImpl *program, uint32_t chain);
 
+/// Has the next run run step \p step, and build its source key again.
+void RigExecBakedSeedStep(RigExecBakedProgramImpl *program, uint32_t step);
+
 /// Points \p run at every value replaced since Build: a run bound anew or
 /// copied reads the ones Build captured.
 bool RigExecBakedBindRepins(const RigExecBakedProgramImpl &program,

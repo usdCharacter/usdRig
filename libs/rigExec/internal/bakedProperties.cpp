@@ -1317,6 +1317,110 @@ RigExecBakedReadWeightScalar(const RigExecBakedProgramImpl &B,
 }
 // Build.
 
+namespace {
+
+// One revision of \p chain, whose chain is number \p reader, as mover
+// \p moverPath of type \p schemaType makes it: its operation and its walks.
+Chain::Revision
+BindRevision(BindState &state, const Chain &chain, int reader,
+             const SdfPath &moverPath, const TfToken &schemaType)
+{
+    RigExecBakedProgramImpl &B = *state.program;
+    const UsdStageRefPtr &stage = B.stage;
+    const bool floatArm =
+        chain.arm == Chain::Arm::Float || chain.arm == Chain::Arm::Double;
+    Chain::Revision r;
+    r.mover = moverPath;
+    r.linePrefix = "diag " + state.pathText(r.mover);
+    const UsdPrim mover = stage->GetPrimAtPath(r.mover);
+    r.moverExists = bool(mover);
+    // Structural, and filed with the chain's paths
+    // (RigExecBakedPropertyChainPaths): the operation is folded and the
+    // weight object decides whether the op is volatile.
+    if (!mover) {
+        return r;
+    }
+    if (const UsdRelationship rel = mover.GetRelationship(kWeightObject)) {
+        SdfPathVector targets;
+        rel.GetTargets(&targets);
+        if (!targets.empty()) {
+            r.weightObject = targets[0];
+        }
+    }
+    if (RigExecIsFrameMeasure(schemaType)) {
+        r.measure = true;
+        r.opValid = RigExecReadFrameMeasureSettings(mover, &r.measureSettings);
+        B.rebuild.insert(
+            r.mover.AppendProperty(frameMeasureTokens::sourcePoint));
+        B.rebuild.insert(
+            r.mover.AppendProperty(frameMeasureTokens::referencePoint));
+        r.value = state.Walk(mover.GetAttribute(frameMeasureTokens::source),
+                             HeadType::Matrix4d, reader);
+        r.minimum =
+            state.Walk(mover.GetAttribute(frameMeasureTokens::reference),
+                       HeadType::Matrix4d, reader);
+        return r;
+    }
+    r.enabled =
+        state.Walk(mover.GetAttribute(kEnabled), HeadType::Bool, reader);
+    r.defaultWeight =
+        state.Walk(mover.GetAttribute(kDefaultWeight), HeadType::Float, reader);
+    // rigExec:operation at Default, off the attribute, as
+    // _ReadOperation reads it.
+    TfToken operation;
+    if (const UsdAttribute a = mover.GetAttribute(kOperation)) {
+        a.Get(&operation, UsdTimeCode::Default());
+    }
+    r.opValid = RigExecParsePropertyOp(operation, &r.op);
+    const UsdAttribute value = mover.GetAttribute(kValue);
+    switch (chain.arm) {
+    case Chain::Arm::Float:
+    case Chain::Arm::Double:
+        r.value = state.Walk(value, HeadType::Float, reader);
+        r.minimum =
+            state.Walk(mover.GetAttribute(kMin), HeadType::Float, reader);
+        r.maximum =
+            state.Walk(mover.GetAttribute(kMax), HeadType::Float, reader);
+        break;
+    case Chain::Arm::Vec3f:
+        r.value = state.Walk(value, HeadType::Vec3f, reader);
+        r.minimum =
+            state.Walk(mover.GetAttribute(kMin), HeadType::Vec3f, reader);
+        r.maximum =
+            state.Walk(mover.GetAttribute(kMax), HeadType::Vec3f, reader);
+        break;
+    case Chain::Arm::Matrix4d:
+        r.value = state.Walk(value, HeadType::Matrix4d, reader);
+        break;
+    }
+    // Keys and tangents are read only by a curve, which only the
+    // float arm applies.
+    if (floatArm && r.opValid && r.op == RigExecPropertyOp::Curve) {
+        const UsdAttribute tangents = mover.GetAttribute(kTangents);
+        r.keys =
+            state.Walk(mover.GetAttribute(kKeys), HeadType::Vec2fArray, reader);
+        r.tangents = state.Walk(tangents, HeadType::Vec2fArray, reader);
+        r.hasTangents = bool(tangents);
+    }
+    // A path reads its curve's points; what the settings came from
+    // is structural. An invalid binding passes the value through.
+    if (floatArm && r.opValid && r.op == RigExecPropertyOp::Path) {
+        RigExecPathBinding binding;
+        RigExecBindPathOperation(mover, &binding);
+        r.path = binding.settings;
+        for (const SdfPath &path : binding.structural) {
+            B.rebuild.insert(path);
+        }
+        if (binding.points) {
+            r.pathPoints =
+                state.Walk(binding.points, HeadType::Vec3fArray, reader);
+        }
+    }
+    return r;
+}
+
+} // namespace
+
 void
 RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
                                          RigExecBakedProgramImpl *program)
@@ -1348,6 +1452,17 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
         B.propertyChains.push_back(std::move(chain));
         revisionsOf.push_back(&found->second);
     }
+    // Room for the chains an edit makes, after the ones the rig has.
+    if (B.editRoom) {
+        for (const int revisions : kRigExecBakedChainRoom) {
+            Chain chain;
+            chain.spare = true;
+            chain.valueType = SdfValueTypeNames->Float;
+            chain.revisions.resize(size_t(revisions));
+            B.propertyChains.push_back(std::move(chain));
+            revisionsOf.push_back(nullptr);
+        }
+    }
     // Their phased records, chain by chain in _phasedConnections order.
     for (size_t c = 0; c < B.propertyChains.size(); ++c) {
         Chain &chain = B.propertyChains[c];
@@ -1372,6 +1487,9 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
     const UsdStageRefPtr &stage = B.stage;
     for (size_t c = 0; c < B.propertyChains.size(); ++c) {
         Chain &chain = B.propertyChains[c];
+        if (chain.spare) {
+            continue;
+        }
         const int reader = int(c);
         const UsdAttribute target = stage->GetAttributeAtPath(chain.target);
         chain.targetExists = bool(target);
@@ -1390,104 +1508,10 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
         if (target) {
             chain.ownLeaf = state.Leaf(target, ArmType(chain.arm));
         }
-        const bool floatArm =
-            chain.arm == Chain::Arm::Float || chain.arm == Chain::Arm::Double;
         for (const RigExecRigEvaluator::_PropertyRevision &revision :
              *revisionsOf[c]) {
-            Chain::Revision r;
-            r.mover = revision.moverPath;
-            r.linePrefix = "diag " + state.pathText(r.mover);
-            const UsdPrim mover = stage->GetPrimAtPath(r.mover);
-            r.moverExists = bool(mover);
-            // Structural: the operation is folded and the weight object
-            // decides whether the op is volatile.
-            B.rebuild.insert(r.mover.AppendProperty(kOperation));
-            B.rebuild.insert(r.mover.AppendProperty(kWeightObject));
-            if (!mover) {
-                chain.revisions.push_back(std::move(r));
-                continue;
-            }
-            if (const UsdRelationship rel =
-                    mover.GetRelationship(kWeightObject)) {
-                SdfPathVector targets;
-                rel.GetTargets(&targets);
-                if (!targets.empty()) {
-                    r.weightObject = targets[0];
-                }
-            }
-            if (RigExecIsFrameMeasure(revision.schemaType)) {
-                r.measure = true;
-                r.opValid =
-                    RigExecReadFrameMeasureSettings(mover, &r.measureSettings);
-                B.rebuild.insert(
-                    r.mover.AppendProperty(frameMeasureTokens::sourcePoint));
-                B.rebuild.insert(
-                    r.mover.AppendProperty(frameMeasureTokens::referencePoint));
-                r.value =
-                    state.Walk(mover.GetAttribute(frameMeasureTokens::source),
-                               HeadType::Matrix4d, reader);
-                r.minimum = state.Walk(
-                    mover.GetAttribute(frameMeasureTokens::reference),
-                    HeadType::Matrix4d, reader);
-                chain.revisions.push_back(std::move(r));
-                continue;
-            }
-            r.enabled = state.Walk(mover.GetAttribute(kEnabled), HeadType::Bool,
-                                   reader);
-            r.defaultWeight = state.Walk(mover.GetAttribute(kDefaultWeight),
-                                         HeadType::Float, reader);
-            // rigExec:operation at Default, off the attribute, as
-            // _ReadOperation reads it.
-            TfToken operation;
-            if (const UsdAttribute a = mover.GetAttribute(kOperation)) {
-                a.Get(&operation, UsdTimeCode::Default());
-            }
-            r.opValid = RigExecParsePropertyOp(operation, &r.op);
-            const UsdAttribute value = mover.GetAttribute(kValue);
-            switch (chain.arm) {
-            case Chain::Arm::Float:
-            case Chain::Arm::Double:
-                r.value = state.Walk(value, HeadType::Float, reader);
-                r.minimum = state.Walk(mover.GetAttribute(kMin),
-                                       HeadType::Float, reader);
-                r.maximum = state.Walk(mover.GetAttribute(kMax),
-                                       HeadType::Float, reader);
-                break;
-            case Chain::Arm::Vec3f:
-                r.value = state.Walk(value, HeadType::Vec3f, reader);
-                r.minimum = state.Walk(mover.GetAttribute(kMin),
-                                       HeadType::Vec3f, reader);
-                r.maximum = state.Walk(mover.GetAttribute(kMax),
-                                       HeadType::Vec3f, reader);
-                break;
-            case Chain::Arm::Matrix4d:
-                r.value = state.Walk(value, HeadType::Matrix4d, reader);
-                break;
-            }
-            // Keys and tangents are read only by a curve, which only the
-            // float arm applies.
-            if (floatArm && r.opValid && r.op == RigExecPropertyOp::Curve) {
-                const UsdAttribute tangents = mover.GetAttribute(kTangents);
-                r.keys = state.Walk(mover.GetAttribute(kKeys),
-                                    HeadType::Vec2fArray, reader);
-                r.tangents = state.Walk(tangents, HeadType::Vec2fArray, reader);
-                r.hasTangents = bool(tangents);
-            }
-            // A path reads its curve's points; what the settings came from
-            // is structural. An invalid binding passes the value through.
-            if (floatArm && r.opValid && r.op == RigExecPropertyOp::Path) {
-                RigExecPathBinding binding;
-                RigExecBindPathOperation(mover, &binding);
-                r.path = binding.settings;
-                for (const SdfPath &path : binding.structural) {
-                    B.rebuild.insert(path);
-                }
-                if (binding.points) {
-                    r.pathPoints = state.Walk(binding.points,
-                                              HeadType::Vec3fArray, reader);
-                }
-            }
-            chain.revisions.push_back(std::move(r));
+            chain.revisions.push_back(BindRevision(
+                state, chain, reader, revision.moverPath, revision.schemaType));
         }
     }
     // The reads after the head tier that a chain or record can answer: the
@@ -1587,6 +1611,105 @@ ForEachWalk(const Chain::Revision &r, Fn &&fn)
          {&r.enabled, &r.defaultWeight, &r.value, &r.minimum, &r.maximum,
           &r.keys, &r.tangents, &r.pathPoints}) {
         fn(*walk);
+    }
+}
+
+// What the walks of revision \p r read: the versions of the chains and
+// records they meet, their head leaves, override slots and pose weights.
+void
+RevisionReads(const RigExecBakedProgramImpl &B, const Chain::Revision &r,
+              std::set<uint32_t> *reads, std::set<uint32_t> *leaves,
+              std::set<uint32_t> *slots, std::set<uint32_t> *poseWeights,
+              std::set<std::pair<uint32_t, uint32_t>> *shadowed,
+              std::set<uint32_t> *unshadowed)
+{
+    ForEachWalk(r, [&](const RigExecBakedWalk &walk) {
+        // The record that answered the walk last, per chain.
+        std::map<int, uint32_t> metRecord;
+        for (const std::vector<RigExecBakedWalkHop> *list :
+             {&walk.hops, &walk.doubleHops}) {
+            const HeadType readAs =
+                list == &walk.doubleHops ? HeadType::Double : walk.type;
+            for (const RigExecBakedWalkHop &hop : *list) {
+                if (hop.overrideSlot >= 0) {
+                    slots->insert(uint32_t(hop.overrideSlot));
+                }
+                if (hop.leaf >= 0) {
+                    leaves->insert(uint32_t(hop.leaf));
+                }
+                if (hop.poseWeight >= 0) {
+                    poseWeights->insert(uint32_t(hop.poseWeight));
+                }
+                if (hop.chain >= 0) {
+                    const Chain &other = B.propertyChains[size_t(hop.chain)];
+                    const uint32_t last =
+                        other.versionBase + uint32_t(other.revisions.size());
+                    reads->insert(last);
+                    const auto met = metRecord.find(hop.chain);
+                    if (met != metRecord.end()) {
+                        shadowed->emplace(last, met->second);
+                    } else {
+                        unshadowed->insert(last);
+                    }
+                }
+                if (hop.record >= 0) {
+                    const RigExecBakedPropertyRecord &record =
+                        B.propertyRecords[size_t(hop.record)];
+                    reads->insert(record.id);
+                    if (RecordAnswers(B, hop.record, readAs)) {
+                        metRecord[int(record.chain)] = uint32_t(hop.record);
+                    }
+                }
+            }
+        }
+    });
+}
+
+// What reader walk \p reader declares: the final version of every chain
+// whose target it meets and every record whose consumer it meets.
+void
+DeclareReaderWalk(const RigExecBakedProgramImpl &B,
+                  RigExecBakedReaderWalk *walked)
+{
+    RigExecBakedReaderWalk &reader = *walked;
+    std::set<uint32_t> versions, unshadowed;
+    std::set<std::pair<uint32_t, uint32_t>> shadowed;
+    // The record that answered the walk last, per chain.
+    std::map<uint32_t, uint32_t> metRecord;
+    for (const std::vector<RigExecBakedWalkHop> *hops :
+         {&reader.walk.hops, &reader.walk.doubleHops}) {
+        const HeadType readAs = hops == &reader.walk.doubleHops
+                                    ? HeadType::Double
+                                    : reader.walk.type;
+        for (const RigExecBakedWalkHop &hop : *hops) {
+            if (hop.chain >= 0) {
+                const Chain &chain = B.propertyChains[size_t(hop.chain)];
+                const uint32_t last =
+                    chain.versionBase + uint32_t(chain.revisions.size());
+                versions.insert(last);
+                const auto met = metRecord.find(uint32_t(hop.chain));
+                if (met != metRecord.end()) {
+                    shadowed.emplace(last, met->second);
+                } else {
+                    unshadowed.insert(last);
+                }
+            }
+            if (hop.record >= 0) {
+                const RigExecBakedPropertyRecord &record =
+                    B.propertyRecords[size_t(hop.record)];
+                versions.insert(record.id);
+                if (RecordAnswers(B, hop.record, readAs)) {
+                    metRecord[record.chain] = uint32_t(hop.record);
+                }
+            }
+        }
+    }
+    reader.versions.assign(versions.begin(), versions.end());
+    reader.shadowed.clear();
+    for (const auto &[id, record] : shadowed) {
+        if (!unshadowed.count(id)) {
+            reader.shadowed.emplace_back(id, record);
+        }
     }
 }
 
@@ -1721,50 +1844,8 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
                 const Chain::Revision &r = chain.revisions[k - 1];
                 if (k > 1)
                     reads.insert(chain.versionBase + uint32_t(k) - 1);
-                ForEachWalk(r, [&](const RigExecBakedWalk &walk) {
-                    // The record that answered the walk last, per chain.
-                    std::map<int, uint32_t> metRecord;
-                    for (const std::vector<RigExecBakedWalkHop> *list :
-                         {&walk.hops, &walk.doubleHops}) {
-                        const HeadType readAs = list == &walk.doubleHops
-                                                    ? HeadType::Double
-                                                    : walk.type;
-                        for (const RigExecBakedWalkHop &hop : *list) {
-                            if (hop.overrideSlot >= 0) {
-                                slots.insert(uint32_t(hop.overrideSlot));
-                            }
-                            if (hop.leaf >= 0) {
-                                leaves.insert(uint32_t(hop.leaf));
-                            }
-                            if (hop.poseWeight >= 0) {
-                                poseWeights.insert(uint32_t(hop.poseWeight));
-                            }
-                            if (hop.chain >= 0) {
-                                const Chain &other =
-                                    B.propertyChains[size_t(hop.chain)];
-                                const uint32_t last =
-                                    other.versionBase +
-                                    uint32_t(other.revisions.size());
-                                reads.insert(last);
-                                const auto met = metRecord.find(hop.chain);
-                                if (met != metRecord.end()) {
-                                    shadowed.emplace(last, met->second);
-                                } else {
-                                    unshadowed.insert(last);
-                                }
-                            }
-                            if (hop.record >= 0) {
-                                const RigExecBakedPropertyRecord &record =
-                                    B.propertyRecords[size_t(hop.record)];
-                                reads.insert(record.id);
-                                if (RecordAnswers(B, hop.record, readAs)) {
-                                    metRecord[int(record.chain)] =
-                                        uint32_t(hop.record);
-                                }
-                            }
-                        }
-                    }
-                });
+                RevisionReads(B, r, &reads, &leaves, &slots, &poseWeights,
+                              &shadowed, &unshadowed);
                 step.alwaysRuns = !r.weightObject.IsEmpty();
                 step.label = "PropertyRevision " + pathText(r.mover);
             }
@@ -1820,45 +1901,7 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
     // What each reader walk declares: the final version of every chain
     // whose target it meets and every record whose consumer it meets.
     for (RigExecBakedReaderWalk &reader : B.readerWalks) {
-        std::set<uint32_t> versions, unshadowed;
-        std::set<std::pair<uint32_t, uint32_t>> shadowed;
-        // The record that answered the walk last, per chain.
-        std::map<uint32_t, uint32_t> metRecord;
-        for (const std::vector<RigExecBakedWalkHop> *hops :
-             {&reader.walk.hops, &reader.walk.doubleHops}) {
-            const HeadType readAs = hops == &reader.walk.doubleHops
-                                        ? HeadType::Double
-                                        : reader.walk.type;
-            for (const RigExecBakedWalkHop &hop : *hops) {
-                if (hop.chain >= 0) {
-                    const Chain &chain = B.propertyChains[size_t(hop.chain)];
-                    const uint32_t last =
-                        chain.versionBase + uint32_t(chain.revisions.size());
-                    versions.insert(last);
-                    const auto met = metRecord.find(uint32_t(hop.chain));
-                    if (met != metRecord.end()) {
-                        shadowed.emplace(last, met->second);
-                    } else {
-                        unshadowed.insert(last);
-                    }
-                }
-                if (hop.record >= 0) {
-                    const RigExecBakedPropertyRecord &record =
-                        B.propertyRecords[size_t(hop.record)];
-                    versions.insert(record.id);
-                    if (RecordAnswers(B, hop.record, readAs)) {
-                        metRecord[record.chain] = uint32_t(hop.record);
-                    }
-                }
-            }
-        }
-        reader.versions.assign(versions.begin(), versions.end());
-        reader.shadowed.clear();
-        for (const auto &[id, record] : shadowed) {
-            if (!unshadowed.count(id)) {
-                reader.shadowed.emplace_back(id, record);
-            }
-        }
+        DeclareReaderWalk(B, &reader);
     }
     B.readerWalkMoved.assign(B.readerWalks.size(), 0);
     B.readerWalkChanged.assign(B.readerWalks.size(), 0);
@@ -2258,7 +2301,7 @@ RigExecBakedAddPropertyOps(const RigExecBakedProgramImpl &B,
     };
     for (uint32_t c = 0; c < B.propertyChains.size(); ++c) {
         const Chain &chain = B.propertyChains[c];
-        if (!chain.targetExists)
+        if (!chain.targetExists && !chain.spare)
             return PropertyFail(error, chain.linePrefix +
                                            ": target attribute disappeared");
         if (chain.revisions.empty())
@@ -2552,6 +2595,390 @@ RigExecBakedResetPropertyResult(RigExecBakedProgramImpl &B, uint32_t slot)
         const size_t record = size_t(B.propertyRecordById[slot]);
         B.recordValues[record] = VtValue();
         B.recordStoodAside[record] = 1;
+    }
+}
+
+} // namespace rigExec
+
+// What a splice binds as Build does (bakedSpliceChains.h).
+
+namespace rigExec {
+
+namespace {
+
+/// A bind state over a program Build has finished: what it holds is found
+/// again, and what a walk needs beside is added after it.
+BindState
+ResumeBind(RigExecBakedProgramImpl *program, std::vector<SdfPath> *newSlots)
+{
+    RigExecBakedProgramImpl &B = *program;
+    BindState state;
+    state.program = program;
+    state.newSlots = newSlots;
+    // The leaves by path, which a character has a great many of: kept by the
+    // program between the binds of its edits, and a clone's own once it
+    // binds.
+    if (!B.headLeafOf || B.headLeafOf->size() != B.headLeaves.size()) {
+        B.headLeafOf =
+            std::make_shared<std::map<std::pair<SdfPath, int>, uint32_t>>();
+        for (size_t i = 0; i < B.headLeaves.size(); ++i)
+            B.headLeafOf->emplace(
+                std::make_pair(B.headLeaves[i].path, int(B.headLeaves[i].type)),
+                uint32_t(i));
+    } else if (B.headLeafOf.use_count() > 1) {
+        B.headLeafOf =
+            std::make_shared<std::map<std::pair<SdfPath, int>, uint32_t>>(
+                *B.headLeafOf);
+    }
+    state.leafOf = std::move(*B.headLeafOf);
+    for (size_t c = 0; c < B.propertyChains.size(); ++c)
+        if (!B.propertyChains[c].spare)
+            state.chainOfTarget.emplace(B.propertyChains[c].target, int(c));
+    for (size_t r = 0; r < B.propertyRecords.size(); ++r)
+        state.recordOfConsumer.emplace(B.propertyRecords[r].consumer, int(r));
+    return state;
+}
+
+/// Gives the program its leaves' index back, with what the bind added.
+void
+SuspendBind(BindState *state)
+{
+    *state->program->headLeafOf = std::move(state->leafOf);
+    state->leafOf.clear();
+}
+
+/// The key a frozen job samples head leaf \p i under, as Build spells it.
+SdfPath
+FrozenKey(const RigExecBakedProgramImpl &B, size_t i)
+{
+    const RigExecBakedHeadLeaf &leaf = B.headLeaves[i];
+    if (!leaf.typeMatches || !leaf.path.IsPropertyPath())
+        return SdfPath();
+    bool own = false;
+    for (const Chain &chain : B.propertyChains)
+        own = own || (!chain.spare && chain.ownLeaf == int(i));
+    return leaf.path.GetPrimPath().AppendProperty(TfToken(
+        (own ? "frozenChainOwn:" : "frozenChainHop:") + leaf.path.GetName()));
+}
+
+/// Whether \p leaf has no key yet or one a chain's read gave it: a weight
+/// object's read keeps its own.
+bool
+ChainKeyed(const RigExecBakedHeadLeaf &leaf)
+{
+    return leaf.frozenKey.IsEmpty() ||
+           leaf.frozenKey.GetName().rfind("frozenChain", 0) == 0;
+}
+
+/// Has the program know the override slots at \p slots, new to it, and read
+/// the head leaves \p leaves anew: one a chain gone left behind is found by
+/// its path, on a prim that may have been made again since.
+void
+SettleHeads(RigExecBakedProgramImpl *program, const std::set<uint32_t> &leaves,
+            const std::vector<SdfPath> &slots)
+{
+    RigExecBakedProgramImpl &B = *program;
+    for (const SdfPath &path : slots) {
+        const auto slot = B.headOverrideSlots.find(path);
+        if (slot != B.headOverrideSlots.end() && path.IsPrimPropertyPath())
+            B.headOverrideSlotsByName.emplace(
+                std::make_pair(path.GetParentPath(), path.GetNameToken()),
+                slot->second);
+    }
+    const size_t count = B.headOverrideSlots.size();
+    B.headOverrides.resize(count);
+    B.lastHeadOverrides.resize(count);
+    B.headOverrideMoved.resize(count, 0);
+    const size_t headBase = B.leafRefs.size() + B.pathLeafRefs.size();
+    for (const uint32_t i : leaves) {
+        RigExecBakedHeadLeaf &leaf = B.headLeaves[i];
+        leaf.attribute = B.stage->GetAttributeAtPath(leaf.path);
+        leaf.typeMatches =
+            leaf.attribute &&
+            leaf.attribute.GetTypeName().GetType() == TypeOf(leaf.type);
+        leaf.varying = Varies(leaf.attribute);
+        leaf.mustSample = 1;
+        ++leaf.editSerial;
+        if (ChainKeyed(leaf))
+            leaf.frozenKey = FrozenKey(B, i);
+        std::vector<uint32_t> &filed = B.leafByPath[leaf.path];
+        const uint32_t id = uint32_t(headBase + i);
+        if (std::find(filed.begin(), filed.end(), id) == filed.end())
+            filed.push_back(id);
+    }
+}
+
+template <class Fn>
+void
+ForEachHop(const Chain::Revision &r, Fn &&fn)
+{
+    ForEachWalk(r, [&fn](const RigExecBakedWalk &walk) {
+        for (const auto *hops : {&walk.hops, &walk.doubleHops})
+            for (const RigExecBakedWalkHop &hop : *hops)
+                fn(hop);
+    });
+}
+
+} // namespace
+
+bool
+RigExecBakedBindSplicedChain(
+    RigExecBakedProgramImpl *program, size_t c, const SdfPath &targetPath,
+    const std::vector<std::pair<SdfPath, TfToken>> &revisions, std::string *why)
+{
+    RigExecBakedProgramImpl &B = *program;
+    Chain &chain = B.propertyChains[c];
+    const UsdAttribute target = B.stage->GetAttributeAtPath(targetPath);
+    if (!chain.spare || chain.revisions.size() != revisions.size() || !target ||
+        target.GetTypeName() != SdfValueTypeNames->Float) {
+        *why = "the chain fits no room";
+        return false;
+    }
+    std::vector<SdfPath> slots;
+    BindState state = ResumeBind(program, &slots);
+    state.chainOfTarget[targetPath] = int(c);
+    const size_t errors = B.crossDomainErrors.size();
+    chain.spare = false;
+    chain.target = targetPath;
+    chain.linePrefix = "property chain " + state.pathText(targetPath);
+    chain.targetExists = true;
+    chain.targetSlot = state.Slot(targetPath);
+    chain.valueType = target.GetTypeName();
+    chain.arm = Chain::Arm::Float;
+    chain.ownLeaf = state.Leaf(target, HeadType::Float);
+    std::set<uint32_t> leaves = {uint32_t(chain.ownLeaf)};
+    const char *refused = nullptr;
+    for (size_t i = 0; i < revisions.size(); ++i) {
+        Chain::Revision r = BindRevision(
+            state, chain, int(c), revisions[i].first, revisions[i].second);
+        if (!r.moverExists || r.measure || !r.opValid)
+            refused = "a revision names no operation on a float";
+        else if (!r.weightObject.IsEmpty())
+            refused = "a weight object weights a revision";
+        else if (r.op == RigExecPropertyOp::Curve ||
+                 r.op == RigExecPropertyOp::Path)
+            refused = "a revision reads a curve";
+        ForEachHop(r, [&](const RigExecBakedWalkHop &hop) {
+            if (hop.crossDomain >= 0 || hop.record >= 0)
+                refused = "a revision reads at a phase of another chain";
+            if (hop.leaf >= 0)
+                leaves.insert(uint32_t(hop.leaf));
+        });
+        chain.revisions[i] = std::move(r);
+    }
+    if (B.crossDomainErrors.size() != errors)
+        refused = "a revision's read phase is not one";
+    SettleHeads(program, leaves, slots);
+    SuspendBind(&state);
+    if (refused)
+        *why = refused;
+    return !refused;
+}
+
+void
+RigExecBakedAddPropertyMoverPaths(const SdfPath &mover,
+                                  RigExecBakedChannelPaths *paths)
+{
+    paths->prims.push_back(mover);
+    paths->routed.push_back(mover);
+    paths->rebuild.push_back(mover.AppendProperty(kOperation));
+    paths->rebuild.push_back(mover.AppendProperty(kWeightObject));
+}
+
+void
+RigExecBakedUnbindSplicedChain(RigExecBakedProgramImpl *program, size_t c)
+{
+    RigExecBakedProgramImpl &B = *program;
+    Chain &chain = B.propertyChains[c];
+    Chain spare;
+    spare.spare = true;
+    spare.valueType = SdfValueTypeNames->Float;
+    spare.versionBase = chain.versionBase;
+    spare.firstNode = chain.firstNode;
+    spare.revisions.resize(chain.revisions.size());
+    chain = std::move(spare);
+}
+
+void
+RigExecBakedSplicedStepReads(const RigExecBakedProgramImpl &B, size_t c,
+                             size_t part, std::set<uint32_t> *versions,
+                             std::set<uint32_t> *leaves,
+                             std::set<uint32_t> *slots,
+                             std::set<uint32_t> *poseWeights)
+{
+    const Chain &chain = B.propertyChains[c];
+    if (part == 1) {
+        if (chain.ownLeaf >= 0)
+            leaves->insert(uint32_t(chain.ownLeaf));
+        if (chain.targetSlot >= 0)
+            slots->insert(uint32_t(chain.targetSlot));
+    }
+    std::set<std::pair<uint32_t, uint32_t>> shadowed;
+    std::set<uint32_t> unshadowed;
+    RevisionReads(B, chain.revisions[part - 1], versions, leaves, slots,
+                  poseWeights, &shadowed, &unshadowed);
+}
+
+bool
+RigExecBakedBindSplicedPathLeaf(RigExecBakedProgramImpl *program,
+                                RigExecBakedPathLeaves *leaves, size_t k,
+                                std::string *why)
+{
+    RigExecBakedProgramImpl &B = *program;
+    const size_t n = leaves->decl.keys.size();
+    leaves->walks.resize(n, -1);
+    leaves->exactVersions.resize(n, -1);
+    leaves->exactRecordIndices.resize(n, -1);
+    leaves->exactValueTypes.resize(n, -1);
+    leaves->walks[k] = -1;
+    leaves->exactVersions[k] = -1;
+    leaves->exactRecordIndices[k] = -1;
+    leaves->exactValueTypes[k] = -1;
+    const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
+    if (key.time == RigExecRevisionLeafTime::AtTime &&
+        key.flavour != RigExecRevisionLeafFlavour::Raw) {
+        for (const RigExecBakedPropertyRecord &record : B.propertyRecords)
+            if (record.consumer == key.path) {
+                *why = "a shape reads at a phase of a chain";
+                return false;
+            }
+        for (const Chain &chain : B.propertyChains)
+            if (!chain.spare && chain.target == key.path) {
+                leaves->exactVersions[k] =
+                    int(chain.versionBase + chain.revisions.size());
+                leaves->exactValueTypes[k] = int(chain.arm);
+                break;
+            }
+    }
+    HeadType type;
+    if (k >= leaves->attributes.size() ||
+        !PathLeafHeadType(key, leaves->attributes[k], &type))
+        return true;
+    std::vector<SdfPath> slots;
+    BindState state = ResumeBind(program, &slots);
+    int walk =
+        state.ReaderWalk(leaves->attributes[k], type,
+                         key.flavour == RigExecRevisionLeafFlavour::Resolved);
+    SuspendBind(&state);
+    if (walk < 0)
+        return true;
+    // In the place of one a shape gone left behind, when there is one.
+    for (int w = 0; w < walk; ++w)
+        if (B.readerWalks[size_t(w)].head.IsEmpty()) {
+            B.readerWalks[size_t(w)] = std::move(B.readerWalks[size_t(walk)]);
+            B.readerWalks.pop_back();
+            walk = w;
+            break;
+        }
+    RigExecBakedReaderWalk &reader = B.readerWalks[size_t(walk)];
+    DeclareReaderWalk(B, &reader);
+    B.readerWalkMoved.resize(B.readerWalks.size(), 0);
+    B.readerWalkChanged.resize(B.readerWalks.size(), 0);
+    B.readerWalkMoved[size_t(walk)] = 1;
+    SettleHeads(program,
+                std::set<uint32_t>(reader.leaves.begin(), reader.leaves.end()),
+                slots);
+    leaves->walks[k] = walk;
+    for (const auto *hops : {&reader.walk.hops, &reader.walk.doubleHops})
+        for (const RigExecBakedWalkHop &hop : *hops)
+            if (hop.crossDomain >= 0 || hop.record >= 0) {
+                *why = "a shape reads at a phase of a chain";
+                return false;
+            }
+    if (!reader.shadowed.empty()) {
+        *why = "a shape reads at a phase of a chain";
+        return false;
+    }
+    return true;
+}
+
+void
+RigExecBakedSplicedHeadReads(const RigExecBakedProgramImpl &B,
+                             const RigExecBakedStep &step,
+                             std::vector<int> *walks,
+                             std::vector<RigExecBakedSlotRange> *reads)
+{
+    std::vector<int> members;
+    RigExecBakedOpStepRevisions(B, step, &members);
+    std::vector<const RigExecBakedPathLeaves *> leaves;
+    for (const int id : members) {
+        const auto &[c, r] = B.revisionIndex[size_t(id)];
+        leaves.push_back(&B.chains[size_t(c)].revisions[size_t(r)].leaves);
+    }
+    walks->clear();
+    for (const RigExecBakedPathLeaves *of : leaves)
+        for (const int walk : of->walks)
+            if (walk >= 0)
+                walks->push_back(walk);
+    std::sort(walks->begin(), walks->end());
+    walks->erase(std::unique(walks->begin(), walks->end()), walks->end());
+    std::set<uint32_t> versions;
+    for (const int walk : *walks) {
+        const RigExecBakedReaderWalk &reader = B.readerWalks[size_t(walk)];
+        versions.insert(reader.versions.begin(), reader.versions.end());
+    }
+    *reads = Ranges(versions);
+    for (const RigExecBakedPathLeaves *of : leaves)
+        for (const int version : of->exactVersions)
+            if (version >= 0)
+                reads->push_back(RigExecBakedOne(
+                    RigExecBakedSlotDomain::PropertyResult, uint32_t(version)));
+}
+
+void
+RigExecBakedUnfileIdleHeads(RigExecBakedProgramImpl *program,
+                            const std::set<uint32_t> &idle)
+{
+    if (idle.empty())
+        return;
+    RigExecBakedProgramImpl &B = *program;
+    std::vector<char> read(B.headLeaves.size(), 0);
+    const auto note = [&read](int leaf) {
+        if (leaf >= 0 && size_t(leaf) < read.size())
+            read[size_t(leaf)] = 1;
+    };
+    const auto walked = [&note](const RigExecBakedReaderWalk &reader) {
+        note(reader.rawLeaf);
+        for (const uint32_t leaf : reader.leaves)
+            note(int(leaf));
+    };
+    for (const auto *steps : {&B.steps, &B.excludedSteps})
+        for (const RigExecBakedStep &step : *steps)
+            for (const uint32_t leaf : step.leaves)
+                note(int(leaf));
+    for (const Chain &chain : B.propertyChains) {
+        note(chain.spare ? -1 : chain.ownLeaf);
+        for (const Chain::Revision &r : chain.revisions)
+            ForEachHop(
+                r, [&note](const RigExecBakedWalkHop &hop) { note(hop.leaf); });
+    }
+    for (const RigExecBakedReaderWalk &reader : B.readerWalks)
+        walked(reader);
+    for (const auto &field : B.weightFields)
+        for (const RigExecBakedReaderWalk &reader : field.scalarReads)
+            walked(reader);
+    for (const RigExecCrossDomainRead &cross : B.crossDomainReads)
+        note(cross.rawLeaf);
+    const size_t headBase = B.leafRefs.size() + B.pathLeafRefs.size();
+    for (const uint32_t i : idle) {
+        if (i >= read.size())
+            continue;
+        if (read[i]) {
+            if (!B.headLeaves[i].frozenKey.IsEmpty() &&
+                ChainKeyed(B.headLeaves[i]))
+                B.headLeaves[i].frozenKey = FrozenKey(B, i);
+            continue;
+        }
+        if (ChainKeyed(B.headLeaves[i]))
+            B.headLeaves[i].frozenKey = SdfPath();
+        const auto filed = B.leafByPath.find(B.headLeaves[i].path);
+        if (filed == B.leafByPath.end())
+            continue;
+        std::vector<uint32_t> &ids = filed->second;
+        ids.erase(std::remove(ids.begin(), ids.end(), uint32_t(headBase + i)),
+                  ids.end());
+        if (ids.empty())
+            B.leafByPath.erase(filed);
     }
 }
 

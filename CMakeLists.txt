@@ -3000,7 +3000,8 @@ add_executable(testRigExecPoseAuthoring tests/testRigExecPoseAuthoring.cpp)
 target_link_libraries(testRigExecPoseAuthoring PRIVATE
     rigExecAuthoring rigExec rigExecScene)
 target_compile_definitions(testRigExecPoseAuthoring PRIVATE
-    ${_rigexec_schema_resource_define})
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
 
 add_executable(testRigExecPartialEvaluation
@@ -3009,7 +3010,8 @@ target_link_libraries(testRigExecPartialEvaluation PRIVATE
     rigExecAuthoring rigExec rigExecScene)
 target_compile_definitions(testRigExecPartialEvaluation PRIVATE
     ${_rigexec_schema_resource_define}
-    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples"
+    RIGEXEC_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 rigexec_add_test(NAME testRigExecPartialEvaluation
     COMMAND testRigExecPartialEvaluation)
 
@@ -3038,7 +3040,21 @@ target_link_libraries(testRigExecCompileSplice PRIVATE
 target_compile_definitions(testRigExecCompileSplice PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecCompileSplice COMMAND testRigExecCompileSplice)
-set_property(TEST testRigExecCompileSplice APPEND PROPERTY ENVIRONMENT
+rigexec_add_test(NAME testRigExecCompileSpliceRandom
+    COMMAND testRigExecCompileSplice random)
+set_property(TEST testRigExecCompileSplice testRigExecCompileSpliceRandom
+    APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
+
+add_executable(testRigExecCompileSpliceCombos
+    tests/testRigExecCompileSpliceCombos.cpp)
+target_link_libraries(testRigExecCompileSpliceCombos PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecCompileSpliceCombos PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecCompileSpliceCombos
+    COMMAND testRigExecCompileSpliceCombos)
+set_property(TEST testRigExecCompileSpliceCombos APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
 
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)

@@ -942,6 +942,8 @@ struct RigExecBurstStaticSample {
 
 struct RigExecBurstSampleCache {
     const RigExecBakedProgram *program = nullptr;
+    /// RigExecBakedProgram::GetInstance of `program`, which may be gone.
+    uint64_t programInstance = 0;
     uint64_t compiledRigSignature = 0;
     RigExecChainSampleBindings bindings;
     std::vector<RigExecValueOverride> overrides;

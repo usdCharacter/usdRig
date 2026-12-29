@@ -361,6 +361,9 @@ RigExecSculptSession::_Impl::Follow()
     if (stage->GetInterpolationType() != source->GetInterpolationType()) {
         stage->SetInterpolationType(source->GetInterpolationType());
     }
+    // One change: the last over to go is a notice of its own that names only
+    // its parent, and the evaluator compiles for one that says no more.
+    SdfChangeBlock block;
     for (auto it = specs.begin(); it != specs.end();) {
         if (source->GetPrimAtPath(it->GetPrimPath())) {
             ++it;
@@ -376,6 +379,20 @@ RigExecSculptSession::_Impl::Follow()
             layer->RemovePrimIfInert(prim);
         }
         it = specs.erase(it);
+    }
+    // So would the weight a shape was held on at, and no rig evaluates with a
+    // value for a prim it has not.
+    if (evaluator) {
+        const auto &standsAt = evaluator->GetInteractiveOverrides();
+        if (std::any_of(standsAt.begin(), standsAt.end(),
+                        [this](const RigExecValueOverride &value) {
+                            const UsdPrim prim =
+                                source->GetPrimAtPath(value.prim);
+                            return !prim || !prim.IsActive();
+                        })) {
+            evaluator->ClearInteractiveOverrides();
+            standing = nullptr;
+        }
     }
 }
 
@@ -463,6 +480,12 @@ size_t
 RigExecSculptSession::GetBuildCount() const
 {
     return _impl->evaluator->GetBakedProgramBuildCount();
+}
+
+const std::string &
+RigExecSculptSession::GetSpliceRefusal() const
+{
+    return _impl->evaluator->GetSpliceRefusal();
 }
 
 struct RigExecPosedShape::_Impl : public TfWeakBase {

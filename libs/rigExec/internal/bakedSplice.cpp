@@ -1,8 +1,11 @@
 #include "rigExec/internal/bakedSplice.h"
 
+#include "rigExec/internal/bakedSpliceDrives.h"
+
 #include "rigExec/internal/bakedGeometryShared.h"
 #include "rigExec/internal/bakedGraphEdits.h"
 #include "rigExec/internal/bakedRepins.h"
+#include "rigExec/internal/bakedSpliceChains.h"
 #include "rigExec/internal/moverGraph.h"
 #include "rigExecBuiltins/builtins.h"
 #include "rigExecEvalCore/opSteps.h"
@@ -114,15 +117,35 @@ PlainRead(UsdAttribute attribute, const std::set<SdfPath> &produced)
     return true;
 }
 
+/// Whether a chain of plain float math writes \p weight, which reads
+/// nothing else: a combination's shape (bakedSpliceChains.h).
+bool
+ChainWritten(const Baked &B, const UsdAttribute &weight)
+{
+    if (!weight || weight.HasAuthoredConnections() ||
+        weight.HasAuthoredMetadata(kReadPhase) ||
+        weight.HasAuthoredMetadata(kInputElement))
+        return false;
+    for (const RigExecBakedPropertyChain &chain : B.propertyChains)
+        if (!chain.spare && chain.target == weight.GetPath())
+            return chain.arm == RigExecBakedPropertyChain::Arm::Float &&
+                   chain.records.empty();
+    return false;
+}
+
 /// Why channel \p channel cannot join a program in place, or null.
 const char *
-RefuseChannel(const Channel &channel, const std::set<SdfPath> &produced)
+RefuseChannel(const Baked &B, const Channel &channel,
+              const std::set<SdfPath> &produced)
 {
     if (!channel.weight)
         return "a shape has no weight";
     if (channel.samples.empty())
         return "a shape has no samples";
-    if (!PlainRead(channel.weight, produced))
+    if (ChainWritten(B, channel.weight)) {
+        if (channel.poseWeight >= 0)
+            return "a pose and a property chain drive a shape's weight";
+    } else if (!PlainRead(channel.weight, produced))
         return "a property chain drives a shape's weight";
     for (const auto &sample : channel.samples) {
         if (!sample.phase.IsBase())
@@ -210,7 +233,7 @@ Judge(const Baked &B, const RigExecBakedBlendSplice &splice,
         } else {
             plan->made.push_back(
                 RigExecBakedBakeBlendChannel(B, splice.binding, input));
-            if (const char *why = RefuseChannel(plan->made.back(), produced))
+            if (const char *why = RefuseChannel(B, plan->made.back(), produced))
                 return why;
         }
         plan->from.push_back(from);
@@ -224,11 +247,11 @@ Judge(const Baked &B, const RigExecBakedBlendSplice &splice,
             dense = dense || Dense({revision.blendChannels[c]});
             continue;
         }
+        // A chain's final value is read again as it is bound (Apply); a
+        // phased record's is Build's.
         for (const int k : LeavesOf(revision.blendChannels[c]))
-            if (leaves.walks[size_t(k)] >= 0 ||
-                leaves.exactVersions[size_t(k)] >= 0 ||
-                leaves.exactRecordIndices[size_t(k)] >= 0)
-                return "a property chain drives a shape taken away";
+            if (leaves.exactRecordIndices[size_t(k)] >= 0)
+                return "a phased read drives a shape taken away";
     }
     if (dense != Dense(revision.blendChannels))
         return "the first dense sample came or the last went";
@@ -341,6 +364,98 @@ Watch(Baked *B, uint32_t op, const std::vector<uint32_t> &refs)
     watch.standingStale = true;
 }
 
+/// What the head of an op chain reads of the property chains.
+struct HeadReads {
+    std::vector<int> walks;
+    /// With Build's repeats.
+    std::vector<RigExecBakedSlotRange> reads;
+    std::set<uint32_t> versions;
+    std::set<RigExecBakedWatchedSource> sources;
+
+    void Settle(const Baked &B, uint32_t head = 0)
+    {
+        versions.clear();
+        for (const RigExecBakedSlotRange &range : reads)
+            for (uint32_t v = range.begin; v < range.end; ++v)
+                versions.insert(v);
+        sources.clear();
+        for (const int walk : walks) {
+            const RigExecBakedReaderWalk &reader = B.readerWalks[size_t(walk)];
+            for (const uint32_t leaf : reader.leaves)
+                sources.insert({false, leaf, head});
+            for (const uint32_t slot : reader.slots)
+                sources.insert({true, slot, head});
+        }
+    }
+};
+
+HeadReads
+HeadReadsOf(const Baked &B, uint32_t head)
+{
+    HeadReads held;
+    held.walks = B.steps[head].readerWalks;
+    for (const RigExecBakedSlotRange &range : B.steps[head].reads)
+        if (range.domain == Domain::PropertyResult)
+            held.reads.push_back(range);
+    held.Settle(B, head);
+    return held;
+}
+
+/// Has step \p head declare \p now where it declared \p before, as Build
+/// would: the reads, the walks, and who a moved version or walk reaches.
+void
+PlaceHeadReads(Baked *program, uint32_t head, const HeadReads &before,
+               HeadReads now)
+{
+    Baked &B = *program;
+    now.Settle(B, head);
+    RigExecBakedStep &step = B.steps[head];
+    step.reads.erase(std::remove_if(step.reads.begin(), step.reads.end(),
+                                    [](const RigExecBakedSlotRange &range) {
+                                        return range.domain ==
+                                               Domain::PropertyResult;
+                                    }),
+                     step.reads.end());
+    step.reads.insert(step.reads.end(), now.reads.begin(), now.reads.end());
+    step.readerWalks = now.walks;
+    const auto take = [head](std::vector<int> *readers) {
+        readers->erase(std::remove(readers->begin(), readers->end(), int(head)),
+                       readers->end());
+    };
+    const auto put = [head](std::vector<int> *readers) {
+        readers->insert(
+            std::upper_bound(readers->begin(), readers->end(), int(head)),
+            int(head));
+    };
+    RigExecBakedCones &cones = B.cones;
+    for (const uint32_t version : before.versions)
+        if (version < cones.headReaders.size())
+            take(&cones.headReaders[version]);
+    for (const RigExecBakedSlotRange &range : now.reads)
+        for (uint32_t v = range.begin;
+             v < range.end && v < cones.headReaders.size(); ++v)
+            put(&cones.headReaders[v]);
+    cones.walkReaders.resize(B.readerWalks.size());
+    for (const int walk : before.walks)
+        take(&cones.walkReaders[size_t(walk)]);
+    for (const int walk : now.walks)
+        put(&cones.walkReaders[size_t(walk)]);
+    std::set<RigExecBakedWatchedSource> gained, lost;
+    for (const auto &source : now.sources)
+        if (!before.sources.count(source))
+            gained.insert(source);
+    for (const auto &source : before.sources)
+        if (!now.sources.count(source))
+            lost.insert(source);
+    if (!gained.empty() || !lost.empty())
+        RigExecBakedEditSourceWatch(&B, gained, lost);
+    std::set<uint32_t> idle;
+    for (const auto &source : lost)
+        if (!source.slot)
+            idle.insert(source.at);
+    RigExecBakedUnfileIdleHeads(&B, idle);
+}
+
 /// Has the op at \p plan's node list \p count channel weights.
 void
 ListWeights(Baked *program, const Plan &plan, size_t count)
@@ -384,7 +499,8 @@ ListWeights(Baked *program, const Plan &plan, size_t count)
 }
 
 bool
-Apply(Baked *program, Plan *plan, RigExecBakedReplacedValues *replaced)
+Apply(Baked *program, const RigExecBakedWriters &writers, Plan *plan,
+      RigExecBakedReplacedValues *replaced)
 {
     Baked &B = *program;
     const RigExecBakedBlendSplice &splice = *plan->splice;
@@ -393,6 +509,7 @@ Apply(Baked *program, Plan *plan, RigExecBakedReplacedValues *replaced)
     RigExecBakedPathLeaves &leaves = revision.leaves;
     const uint32_t leafBase = uint32_t(B.leafRefs.size());
     const std::set<int> posesBefore = PoseWeightsOf(B, plan->head);
+    const HeadReads readsBefore = HeadReadsOf(B, plan->head);
 
     // The payload the op stands on, whose layouts the kept channels share.
     const auto standing = replaced->blends.find(plan->node);
@@ -416,8 +533,16 @@ Apply(Baked *program, Plan *plan, RigExecBakedReplacedValues *replaced)
             gone.insert(k);
         }
     }
-    for (const int k : gone)
+    for (const int k : gone) {
+        // The walk a chain's weight was read through goes with its leaf.
+        if (leaves.walks[size_t(k)] >= 0)
+            B.readerWalks[size_t(leaves.walks[size_t(k)])] =
+                RigExecBakedReaderWalk();
+        leaves.walks[size_t(k)] = -1;
+        leaves.exactVersions[size_t(k)] = -1;
+        leaves.exactValueTypes[size_t(k)] = -1;
         RigExecBakedDropPathLeaf(&leaves, k);
+    }
     revision.pins.erase(std::remove_if(revision.pins.begin(),
                                        revision.pins.end(),
                                        [&gone](const RigExecBakedRolePin &pin) {
@@ -499,6 +624,13 @@ Apply(Baked *program, Plan *plan, RigExecBakedReplacedValues *replaced)
             FileLeaf(&B, leaves, k, true);
             binds.push_back(leafBase + ref);
         }
+        if (ChainWritten(B, channel.weight))
+            for (const int k : {channel.weightHeldLeaf, channel.weightLeaf}) {
+                std::string why;
+                if (k >= 0 && !RigExecBakedBindSplicedPathLeaf(&B, &leaves,
+                                                               size_t(k), &why))
+                    return false;
+            }
         if (!RigExecBakedKeyBlendChannel(B, chain, &revision, c))
             return false;
         int first = 0;
@@ -547,16 +679,37 @@ Apply(Baked *program, Plan *plan, RigExecBakedReplacedValues *replaced)
                 {writer, plan->head, Domain::PoseWeight, uint32_t(slot)});
         return writer != kRigExecInvalidIndex;
     };
+    const auto chainRead = [&](uint32_t version,
+                               std::vector<RigExecBakedStepRead> *reads) {
+        const uint32_t writer = writers.Of(Domain::PropertyResult, version);
+        if (writer != kRigExecInvalidIndex)
+            reads->push_back(
+                {writer, plan->head, Domain::PropertyResult, version});
+        return writer != kRigExecInvalidIndex;
+    };
     for (const int slot : posesNow)
         if (!posesBefore.count(slot) && !read(slot, &gained))
             return false;
     for (const int slot : posesBefore)
         if (!posesNow.count(slot) && !read(slot, &lost))
             return false;
+    // And on the chains that make them.
+    HeadReads readsNow;
+    RigExecBakedSplicedHeadReads(B, B.steps[plan->head], &readsNow.walks,
+                                 &readsNow.reads);
+    readsNow.Settle(B);
+    for (const uint32_t version : readsNow.versions)
+        if (!readsBefore.versions.count(version) &&
+            !chainRead(version, &gained))
+            return false;
+    for (const uint32_t version : readsBefore.versions)
+        if (!readsNow.versions.count(version) && !chainRead(version, &lost))
+            return false;
     RigExecBakedDropReads(&B, lost);
     if (!gained.empty() &&
         (!RigExecBakedReadsFit(B, gained) || !RigExecBakedAddReads(&B, gained)))
         return false;
+    PlaceHeadReads(&B, plan->head, readsBefore, readsNow);
     RigExecBakedSeedChain(&B, B.opProgram->layout.chainOf[plan->node]);
     return true;
 }
@@ -564,18 +717,24 @@ Apply(Baked *program, Plan *plan, RigExecBakedReplacedValues *replaced)
 } // namespace
 
 bool
-RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim)
+RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim,
+                             const std::set<SdfPath> &replaced,
+                             const std::set<SdfPath> &standing,
+                             const std::set<SdfPath> &gone)
 {
-    const auto beside = [&prim](const auto &index, const auto &owned) {
+    const auto beside = [&](const auto &index, const auto &owned) {
         for (auto at = index.lower_bound(prim);
              at != index.end() && at->HasPrefix(prim); ++at)
-            if (!owned.count(*at))
+            if (!owned.count(*at) && !RigExecBakedIsDrivePath(B, *at))
                 return true;
         return false;
     };
-    const auto any = [&prim](const auto &index) {
-        const auto at = index.lower_bound(prim);
-        return at != index.end() && at->first.HasPrefix(prim);
+    const auto any = [&](const auto &index) {
+        for (auto at = index.lower_bound(prim);
+             at != index.end() && at->first.HasPrefix(prim); ++at)
+            if (!RigExecBakedIsDrivePath(B, at->first))
+                return true;
+        return false;
     };
     const RigExecBakedOwnedPaths &owned = B.channelPaths;
     static const std::set<SdfPath> none;
@@ -586,9 +745,72 @@ RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim)
         any(B.overridableInputs))
         return true;
     const size_t first = B.leafRefs.size();
+    // Whether only chains that go, and shapes under the prim through their
+    // own walks, read head leaf \p leaf.
+    const auto goes = [&](uint32_t leaf) {
+        using Chain = RigExecBakedPropertyChain;
+        std::vector<char> going(B.propertyChains.size(), 0);
+        for (size_t c = 0; c < going.size(); ++c)
+            going[c] = !B.propertyChains[c].spare &&
+                       gone.count(B.propertyChains[c].target);
+        for (const auto *steps : {&B.steps, &B.excludedSteps})
+            for (const RigExecBakedStep &step : *steps) {
+                if (std::find(step.leaves.begin(), step.leaves.end(), leaf) ==
+                    step.leaves.end())
+                    continue;
+                size_t chain = 0, part = 0;
+                if (!RigExecBakedPropertyPartOf(B, step, &chain, &part) ||
+                    !going[chain])
+                    return false;
+            }
+        for (size_t c = 0; c < going.size(); ++c) {
+            const Chain &chain = B.propertyChains[c];
+            if (chain.spare || going[c])
+                continue;
+            if (chain.ownLeaf == int(leaf))
+                return false;
+            for (const Chain::Revision &r : chain.revisions)
+                for (const RigExecBakedWalk *walk :
+                     {&r.enabled, &r.defaultWeight, &r.value, &r.minimum,
+                      &r.maximum, &r.keys, &r.tangents, &r.pathPoints})
+                    for (const auto *hops : {&walk->hops, &walk->doubleHops})
+                        for (const RigExecBakedWalkHop &hop : *hops)
+                            if (hop.leaf == int(leaf))
+                                return false;
+        }
+        const auto reads = [leaf](const RigExecBakedReaderWalk &reader) {
+            return reader.rawLeaf == int(leaf) ||
+                   std::find(reader.leaves.begin(), reader.leaves.end(),
+                             leaf) != reader.leaves.end();
+        };
+        std::vector<char> shapes(B.readerWalks.size(), 0);
+        for (const Baked::GeomChain &chain : B.chains)
+            for (const Revision &revision : chain.revisions)
+                for (size_t k = 0; k < revision.leaves.walks.size(); ++k)
+                    if (revision.leaves.walks[k] >= 0 &&
+                        revision.leaves.decl.keys[k].path.HasPrefix(prim))
+                        shapes[size_t(revision.leaves.walks[k])] = 1;
+        for (size_t w = 0; w < shapes.size(); ++w)
+            if (!shapes[w] && reads(B.readerWalks[w]))
+                return false;
+        for (const auto &field : B.weightFields)
+            for (const RigExecBakedReaderWalk &reader : field.scalarReads)
+                if (reads(reader))
+                    return false;
+        for (const RigExecCrossDomainRead &cross : B.crossDomainReads)
+            if (cross.rawLeaf == int(leaf))
+                return false;
+        return true;
+    };
     for (auto at = B.leafByPath.lower_bound(prim);
          at != B.leafByPath.end() && at->first.HasPrefix(prim); ++at)
         for (const uint32_t id : at->second) {
+            if (standing.count(at->first) ||
+                (id < first && RigExecBakedIsDrivePath(B, at->first)))
+                continue;
+            if (id >= first + B.pathLeafRefs.size() && !gone.empty() &&
+                goes(uint32_t(id - first - B.pathLeafRefs.size())))
+                continue;
             if (id < first || id - first >= B.pathLeafRefs.size())
                 return true;
             const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
@@ -596,7 +818,10 @@ RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim)
                 RigExecBakedPathLeavesOf(B, ref);
             // A leaf of a shape elsewhere that a connection leads here.
             if (ref.owner != RigExecBakedPathLeafOwner::Revision || !leaves ||
-                !leaves->decl.keys[ref.key].path.HasPrefix(prim))
+                std::none_of(
+                    replaced.begin(), replaced.end(), [&](const SdfPath &one) {
+                        return leaves->decl.keys[ref.key].path.HasPrefix(one);
+                    }))
                 return true;
         }
     return false;
@@ -608,7 +833,6 @@ RigExecBakedSpliceBlends(Baked *program,
                          bool *touched, std::string *why)
 {
     Baked &B = *program;
-    *touched = false;
     const std::set<SdfPath> produced = ProducedPaths(B);
     std::vector<Plan> plans(splices.size());
     for (size_t i = 0; i < splices.size(); ++i)
@@ -624,8 +848,9 @@ RigExecBakedSpliceBlends(Baked *program,
         B.replacedValues
             ? std::make_shared<RigExecBakedReplacedValues>(*B.replacedValues)
             : std::make_shared<RigExecBakedReplacedValues>();
+    const RigExecBakedWriters writers(B);
     for (Plan &plan : plans)
-        if (!Apply(&B, &plan, replaced.get())) {
+        if (!Apply(&B, writers, &plan, replaced.get())) {
             *why = "a new shape is not fixed";
             return false;
         }

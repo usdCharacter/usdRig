@@ -5800,6 +5800,89 @@ MakeSparseFrozenRig()
     return stage;
 }
 
+// A program freed and another built at its address, of the same compiled rig
+// and with as many edits, is another program: a host that kept the first
+// one's snapshot and burst must freeze again.
+static void
+TestAProgramBuiltWhereAnotherWasFreed()
+{
+    const auto stage = MakeTinyRig();
+    const SdfPath rig("/Asset/Rig");
+    const auto open = [&] {
+        auto evaluator = std::make_unique<RigExecRigEvaluator>(stage, rig);
+        CHECK(evaluator->Compile());
+        CHECK(evaluator->Evaluate(UsdTimeCode(1)).valid);
+        CHECK(evaluator->GetBakedProgram());
+        return evaluator;
+    };
+    std::string error;
+    std::shared_ptr<const RigExecFrozenProgram> kept;
+    RigExecBurstSampleCache burst;
+    size_t signature = 0;
+    uint64_t digest = 0, serial = 0, instance = 0;
+    {
+        const auto first = open();
+        CHECK(RigExecFreezeProgram(*first, &kept, &error));
+        RigExecChainSampleBindings bindings;
+        CHECK(RigExecBindChainSampleInputs(*first, &bindings, &error));
+        CHECK(RigExecBuildBurstSampleCache(
+            *first->GetBakedProgram(), bindings, {},
+            RigExecFrameCacheCompiledRigSignature(*first), &burst, &error));
+        signature = first->GetCompiledRigSignature();
+        digest = RigExecFrozenAvarRegionDigest(*first->GetBakedProgram());
+        serial = first->GetStageEditSerial();
+        instance = first->GetBakedProgram()->GetInstance();
+    }
+    // Painted weights: the program holds them, not the inputs of a frame, so
+    // a frame of the first snapshot is an old one.
+    CHECK(stage
+              ->GetAttributeAtPath(
+                  SdfPath("/Asset/Rig/Movers/Skin_0.rigExec:jointWeights"))
+              .Set(VtFloatArray(kTinyPointCount * 2, 0.5f)));
+    const auto evaluator = open();
+    const RigExecBakedProgram &program = *evaluator->GetBakedProgram();
+    // The allocator decides whether it is there; say that it is.
+    burst.program = &program;
+
+    // All a host could tell them apart by before.
+    CHECK(evaluator->GetCompiledRigSignature() == signature);
+    CHECK(RigExecFrozenAvarRegionDigest(program) == digest);
+    CHECK(evaluator->GetStageEditSerial() == serial);
+    CHECK(program.GetInstance() != instance);
+
+    RigExecFrameInputs inputs;
+    CHECK(!RigExecSampleFrameInputsWithBurstCache(*evaluator, UsdTimeCode(1),
+                                                  {}, &burst, &inputs, &error));
+    CHECK(RigExecFrozenSnapshotOwesLiveEdits(*kept, program));
+    std::shared_ptr<const RigExecFrozenProgram> frozen = kept;
+    if (RigExecFrozenSnapshotOwesLiveEdits(*kept, program) &&
+        !RigExecPatchFrozenAvarConstants(*kept, program, &frozen, &error)) {
+        CHECK(RigExecFreezeProgram(*evaluator, &frozen, &error));
+    }
+    CHECK(RigExecSampleFrameInputs(*evaluator, UsdTimeCode(1), {}, &inputs,
+                                   &error));
+    RigExecCancellationSource cancellation;
+    CheckPosesBitIdentical("a program built where another was freed",
+                           evaluator->Evaluate(UsdTimeCode(1)),
+                           RunWarmingJob(evaluator.get(), rig, frozen, inputs,
+                                         &cancellation, nullptr));
+
+    // An address may come round here; an instance may not.
+    std::map<const RigExecBakedProgram *, uint64_t> seen;
+    std::set<uint64_t> instances;
+    size_t reused = 0;
+    constexpr size_t kBuilds = 20;
+    for (size_t k = 0; k < kBuilds; ++k) {
+        const auto one = open();
+        const RigExecBakedProgram *const at = one->GetBakedProgram();
+        reused += !seen.emplace(at, at->GetInstance()).second;
+        instances.insert(at->GetInstance());
+    }
+    std::printf("programs built at a freed address: %zu of %zu\n", reused,
+                kBuilds);
+    CHECK(instances.size() == kBuilds);
+}
+
 static void
 TestSparseRawDefaultFrozenLifecycle()
 {
@@ -11163,6 +11246,7 @@ main(int argc, char **argv)
         TestStackAnimWarmsBitIdentical(argv[1]);
         TestKeyedOperatorInputsWarmBitIdentical(argv[1]);
         TestStackAnimWarmsBitIdenticalAtSweepDistance(argv[1]);
+        TestAProgramBuiltWhereAnotherWasFreed();
         TestSparseRawDefaultFrozenLifecycle();
         TestBlendFaceWarmsBitIdentical(argv[1]);
         TestLatticeStackWarmsBitIdentical(argv[1]);

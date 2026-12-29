@@ -62,6 +62,10 @@ struct RigExecSceneHooks {
                       const std::vector<UsdTimeCode> &,
                       const RigExecSceneEdits &, RigExecSceneDescriptors *,
                       RigExecSceneRecapture *, std::string *) = nullptr;
+    bool (*capturePrims)(const UsdStageRefPtr &, const SdfPath &,
+                         const std::vector<UsdTimeCode> &,
+                         const std::set<SdfPath> &, RigExecSceneDescriptors *,
+                         std::string *) = nullptr;
 };
 
 // The table and its functions must remain alive for the process lifetime.
@@ -79,6 +83,12 @@ bool RigExecDispatchRecaptureSceneDescriptors(
     const std::vector<UsdTimeCode> &identities, const RigExecSceneEdits &edits,
     RigExecSceneDescriptors *scene, RigExecSceneRecapture *done,
     std::string *error);
+
+/// RigExecCaptureScenePrims on \p stage.
+bool RigExecDispatchCaptureScenePrims(
+    const UsdStageRefPtr &stage, const SdfPath &rigRoot,
+    const std::vector<UsdTimeCode> &identities, const std::set<SdfPath> &prims,
+    RigExecSceneDescriptors *result, std::string *error);
 
 bool RigExecDispatchTranslateScenePoseInterpolator(
     const RigExecSceneDescriptors &scene, const SdfPath &path,

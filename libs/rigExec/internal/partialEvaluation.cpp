@@ -15,7 +15,6 @@
 #include "pxr/base/tf/pyLock.h"
 
 #include <algorithm>
-#include <iterator>
 
 namespace rigExec {
 
@@ -37,6 +36,7 @@ _Deforms(const RigExecBakedStep &step)
             return range.domain == Domain::ChainBase ||
                    range.domain == Domain::ChainInput ||
                    range.domain == Domain::ChainPoints ||
+                   range.domain == Domain::WeightPacket ||
                    range.domain == Domain::DerivedBase ||
                    range.domain == Domain::DerivedOut;
         });
@@ -51,8 +51,7 @@ _Weighs(const RigExecBakedStep &step)
     using Domain = RigExecBakedSlotDomain;
     return std::any_of(step.writes.begin(), step.writes.end(),
                        [](const RigExecBakedSlotRange &range) {
-                           return range.domain == Domain::WeightPacket ||
-                                  range.domain == Domain::WeightField ||
+                           return range.domain == Domain::WeightField ||
                                   range.domain == Domain::WeightFrames ||
                                   range.domain == Domain::WeightFramesBase;
                        });
@@ -174,28 +173,20 @@ RigExecPartialEvaluation::RigExecPartialEvaluation(
             take(predecessor);
         }
     }
-    const RigExecBakedSpaceLeafIndex *const spaces = B.spaceLeafIndex.get();
     const RigExecBakedSourceLeafIndex *const sources =
         B.sourceWatch.index.get();
-    if (!spaces || !sources) {
+    if (!B.spaceLeafIndex || !sources) {
         _reason = "its program is not indexed";
         return;
     }
     const auto taken = [&](uint32_t op) { return _part->ops[op] != 0; };
-    std::vector<RigExecValueId> reads;
-    for (const uint32_t op : pending) {
-        const auto &read = ops[op].descriptor.reads;
-        reads.insert(reads.end(), read.begin(), read.end());
-    }
-    std::sort(reads.begin(), reads.end());
-    reads.erase(std::unique(reads.begin(), reads.end()), reads.end());
-    for (const auto *leaves : {&spaces->before, &spaces->after}) {
-        std::set_intersection(leaves->begin(), leaves->end(), reads.begin(),
-                              reads.end(), std::back_inserter(_part->leaves));
-    }
+    // A head leaf holds what the stage says, which no override changes; what
+    // a path leaf holds, one can be placed on.
     for (const uint32_t entry : sources->alwaysEntries) {
         const auto begin = sources->ops.begin();
-        if (std::any_of(begin + sources->begin[entry],
+        if (sources->entries[entry].kind !=
+                RigExecBakedSourceLeafIndex::Kind::Head &&
+            std::any_of(begin + sources->begin[entry],
                         begin + sources->begin[entry + 1], taken)) {
             _part->sourceEntries.push_back(entry);
         }
@@ -286,7 +277,6 @@ RigExecPartialEvaluation::_Run(
         return false;
     }
     RigExecBakedClearRunStamps(&B);
-    RigExecBakedPrepareOverridePaths(&B);
     B.propertyResults.clear();
     B.resolvedInputs->Clear();
     RigExecBakedPlaceUpstream(&B);
@@ -298,16 +288,34 @@ RigExecPartialEvaluation::_Run(
     if (_part->weights) {
         for (auto &object : B.weightObjects) {
             RigExecBakedSamplePathLeaves(&B, &object.fieldLeaves, _time, false);
-            RigExecBakedSamplePathLeaves(&B, &object.pointLeaves, _time, false);
         }
     }
-    RigExecBakedSampleHeadLeaves(&B, _time, false);
     RigExecBakedSampleLeaves(&B, _time, false,
                              RigExecBakedLeafPass::ChainRouted);
     B.part = _part.get();
     const bool ran = RigExecBakedRunSteps(&B, _time, false);
     B.part = nullptr;
     return ran;
+}
+
+bool
+RigExecPartialEvaluation::OnlyPlaces(const SdfPath &avar) const
+{
+    if (!_evaluator._bakedProgram) {
+        return false;
+    }
+    const RigExecBakedProgramImpl &B = *_evaluator._bakedProgram->_impl;
+    const SdfPath prim = avar.GetPrimPath();
+    const auto has = [&](const std::vector<SdfPath> &paths) {
+        return std::find(paths.begin(), paths.end(), prim) != paths.end();
+    };
+    // Each reads its own avars once. Another reader, over any connections, has
+    // a number of its own, or reads through the heads or the resolved inputs.
+    const auto readers = B.overridableInputs.find(avar);
+    return (has(B.controlPaths) || has(B.jointPaths)) &&
+           readers != B.overridableInputs.end() &&
+           readers->second.size() == 1 && !B.headOverrideSlots.count(avar) &&
+           !RigExecBakedConnectionReaches(B, avar);
 }
 
 RigExecPointFrame

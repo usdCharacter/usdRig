@@ -127,6 +127,15 @@ bool RigExecCaptureSceneDescriptors(const RigExecSceneAccess &scene,
                                     const std::vector<UsdTimeCode> &identities,
                                     RigExecSceneDescriptors *result,
                                     std::string *error = nullptr);
+/// The part of a capture that holds \p prims and what stands above them, for
+/// a translation known to read nothing else: a captured prim lists only the
+/// children captured with it.
+bool RigExecCaptureScenePrims(const RigExecSceneAccess &scene,
+                              const SdfPath &rigRoot,
+                              const std::vector<UsdTimeCode> &identities,
+                              const std::set<SdfPath> &prims,
+                              RigExecSceneDescriptors *result,
+                              std::string *error = nullptr);
 /// Brings \p scene, a capture of the same stage taken before \p edits, up to
 /// date: the prims the edits name are read again and every row derived from
 /// several prims is derived again, so the result equals a new capture.

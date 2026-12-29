@@ -8,6 +8,7 @@
 //   benchShapeEdits [--points N] [--rounds N] [--threads N] [--no-posed]
 //                   [--save FILE]
 //   benchShapeEdits --stage FILE --rig PATH --mesh PATH [--rounds N]
+//                   [--rows TEXT]
 // --save writes the stage and stops, for benchEditLatency --stage FILE, which
 // splits an edit's cost by phase.
 // --stage adds shapes, combinations and poses to a rig instead, in the session
@@ -15,8 +16,10 @@
 // it there, committing it (what recomposes the stage and tells its listeners),
 // the compile it asks for, by region, the evaluation, and the evaluation of a
 // sculpt session's own evaluator. It also duplicates, turns off, removes,
-// undoes and redoes, turns whole deformers off and on, then sculpts with one
-// shape in hand and with five, and edits 20 shapes at once.
+// undoes and redoes, turns whole deformers off and on, makes a combination,
+// undoes, redoes, changes, turns off, clears and removes it, then sculpts
+// with one shape in hand and with five, and edits 20 shapes at once. --rows
+// keeps the rows whose name holds TEXT, and nothing after them.
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/stageEdit.h"
@@ -39,6 +42,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 
 using namespace rigExec;
@@ -109,7 +113,7 @@ Row(const char *name, RigExecRigEvaluator &evaluator, int rounds,
 /// Adds to the rig of a stage, for --stage.
 int
 AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
-         int rounds)
+         int rounds, const std::string &rows)
 {
     const UsdStageRefPtr stage = UsdStage::Open(file);
     if (!stage) {
@@ -121,6 +125,7 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         RigExecListShapes(stage, mover);
     // A joint the rig reads poses of already, so a pose joins its reader.
     SdfPath driver, skin;
+    std::set<SdfPath> read;
     for (const UsdPrim &prim : stage->Traverse()) {
         SdfPathVector joints, moved;
         if (prim.GetTypeName() == "RigExecSkinMover" &&
@@ -131,8 +136,19 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         if (prim.GetTypeName() == "RigExecPoseInterpolator" &&
             prim.GetRelationship(TfToken("rigExec:driver"))
                 .GetTargets(&joints) &&
-            !joints.empty() && driver.IsEmpty()) {
-            driver = joints[0];
+            !joints.empty()) {
+            read.insert(joints[0]);
+            if (driver.IsEmpty()) {
+                driver = joints[0];
+            }
+        }
+    }
+    // And one it reads none of.
+    SdfPath apart;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        if (apart.IsEmpty() && prim.GetTypeName() == "RigExecJoint" &&
+            prim.GetPath().HasPrefix(rig) && !read.count(prim.GetPath())) {
+            apart = prim.GetPath();
         }
     }
     if (shapes.size() < 2 || driver.IsEmpty()) {
@@ -140,6 +156,9 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         return 1;
     }
     RigExecRigEvaluator evaluator(stage, rig);
+    // As an application that edits the rig has it: with room for what the
+    // edits make.
+    evaluator.SetEditRoom(true);
     const UsdTimeCode time = UsdTimeCode::Default();
     if (!evaluator.Compile() || !evaluator.Evaluate(time).valid) {
         std::printf("the rig does not evaluate\n");
@@ -154,6 +173,7 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         return 1;
     }
 #endif
+    RigExecKeptEdit kept(stage);
     // The layer before and after each new shape, for undo and redo.
     std::vector<SdfLayerRefPtr> history;
     const auto keep = [&] {
@@ -162,6 +182,23 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     };
     const auto restore = [&](const UsdStagePtr &on, int at) {
         on->GetEditTarget().GetLayer()->TransferContent(history[size_t(at)]);
+    };
+    std::vector<SdfLayerRefPtr> posed;
+    const auto pose = [&](const UsdStagePtr &on, const SdfPath &joint,
+                          int round) {
+        posed.push_back(SdfLayer::CreateAnonymous());
+        posed.back()->TransferContent(on->GetEditTarget().GetLayer());
+        RigExecNewPose pose;
+        const float half = 0.3f + 0.05f * float(round);
+        pose.driver = joint;
+        pose.rotation =
+            GfQuatf(std::cos(half), GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
+        pose.name = "BenchPose" + std::to_string(round);
+        RigExecAddPose(on, rig, pose, mover);
+    };
+    const auto unpose = [&](const UsdStagePtr &on, int) {
+        on->GetEditTarget().GetLayer()->TransferContent(posed.back());
+        posed.pop_back();
     };
     // Off and on in turn, on in the end.
     const auto last = [&](int round) { return (rounds - round) % 2 != 0; };
@@ -177,6 +214,10 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     for (const RigExecShapeInfo &shape : shapes) {
         (shape.weightSource.IsEmpty() ? plain : driven) = shape.path;
     }
+    const auto mix = [&](int round) {
+        return plain.GetParentPath().AppendChild(
+            TfToken("BenchMix" + std::to_string(round)));
+    };
     const std::vector<
         std::pair<const char *, std::function<void(const UsdStagePtr &, int)>>>
         edits = {
@@ -221,29 +262,55 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
                      {shapes[0].path, shapes[1].path},
                      RigExecShapeCombine::Product);
              }},
-            {"pose", [&](const UsdStagePtr &on, int round) {
-                 RigExecNewPose pose;
-                 const float half = 0.3f + 0.05f * float(round);
-                 pose.driver = driver;
-                 pose.rotation =
-                     GfQuatf(std::cos(half),
-                             GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
-                 pose.name = "BenchPose" + std::to_string(round);
-                 RigExecAddPose(on, rig, pose, mover);
-             }}};
+            {"comb. undo", [&](const UsdStagePtr &on,
+                               int round) { restore(on, rounds - 1 - round); }},
+            {"comb. redo",
+             [&](const UsdStagePtr &on, int round) { restore(on, round + 1); }},
+            {"comb. change",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecCombineShapes(on, mix(round),
+                                      {shapes[1].path, shapes[0].path, plain},
+                                      RigExecShapeCombine::Minimum);
+             }},
+            {"comb. off, on",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecSetShapesOn(on, {mix(0)}, last(round));
+             }},
+            {"comb. clear",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecDriveShape(on, mix(round), SdfPath());
+             }},
+            {"comb. remove",
+             [&](const UsdStagePtr &on, int round) {
+                 RigExecRemoveShape(on, mix(round));
+             }},
+            {"pose", [&](const UsdStagePtr &on,
+                         int round) { pose(on, driver, round); }},
+            {"pose undone", unpose},
+            {"first pose",
+             [&](const UsdStagePtr &on, int round) { pose(on, apart, round); }},
+            {"first undone", unpose}};
     std::printf("%zu shapes, concurrency %u\n%-13s %8s %8s %8s %8s %8s %8s "
                 "%8s %8s  (medians, ms)\n",
                 shapes.size(), WorkGetConcurrencyLimit(), "add", "open",
                 "author", "commit", "compile", "evaluate", "total", "session",
                 "builds");
     for (const auto &[name, edit] : edits) {
+        if (std::string(name).find(rows) == std::string::npos) {
+            continue;
+        }
         std::vector<double> open, author, commit, compile, evaluate, total,
             session;
         std::map<std::string, std::vector<double>> regions;
+        // Why the rounds that compiled did, as the evaluator says.
+        std::set<std::string> compiled;
         size_t builds = evaluator.GetBakedProgramBuildCount();
         bool valid = true;
-        const bool creates = !std::strcmp(name, "shape");
+        // The rows after these two undo and redo them.
+        const bool creates =
+            !std::strcmp(name, "shape") || !std::strcmp(name, "combination");
         if (creates) {
+            history.clear();
             keep();
         }
         for (int round = 0; round < rounds; ++round) {
@@ -257,8 +324,17 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
                 once->Commit();
                 once.reset();
             }));
+            const size_t builtBefore = evaluator.GetBakedProgramBuildCount();
             const double next = Milliseconds(
                 [&] { valid = evaluator.Evaluate(time).valid && valid; });
+            if (evaluator.GetBakedProgramBuildCount() != builtBefore) {
+                // Stale, with no reason, when the notice itself replaced
+                // the program: an undo that takes a scope's last spec away.
+                compiled.insert(evaluator.GetLastNoticeDisposition() ==
+                                        RigExecNoticeDisposition::Stale
+                                    ? "the notice made the program stale"
+                                    : evaluator.GetSpliceRefusal());
+            }
             double built = 0.0;
             for (const RigExecProfileSummaryRow &row :
                  evaluator.GetProfiler().Summarize()) {
@@ -290,13 +366,16 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
                     Median(session), builds, valid ? "" : "  INVALID");
         // Medians hide what the first edit of a program allocates.
         std::printf("    %-52s %8.1f\n", "the first of them, in all", total[0]);
+        for (const std::string &why : compiled) {
+            std::printf("    compiled: %s\n", why.c_str());
+        }
         for (const auto &[region, ms] : regions) {
             if (Median(ms) >= 50.0 || TfStringStartsWith(region, "Settle.")) {
                 std::printf("    %-52s %8.1f\n", region.c_str(), Median(ms));
             }
         }
     }
-    if (shapes.size() < 20) {
+    if (shapes.size() < 20 || !rows.empty()) {
         return 0;
     }
     evaluator.SetProfilingEnabled(false);
@@ -441,7 +520,7 @@ main(int argc, char **argv)
 {
     int points = 100000, rounds = 9, threads = 0;
     bool posed = true;
-    std::string save, file, rig, mesh;
+    std::string save, file, rig, mesh, rows;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&](const char *flag) {
             return !std::strcmp(argv[i], flag) && i + 1 < argc;
@@ -458,6 +537,8 @@ main(int argc, char **argv)
             rig = argv[++i];
         } else if (value("--mesh")) {
             mesh = argv[++i];
+        } else if (value("--rows")) {
+            rows = argv[++i];
         } else if (value("--save")) {
             save = argv[++i];
         } else if (!std::strcmp(argv[i], "--no-posed")) {
@@ -474,7 +555,7 @@ main(int argc, char **argv)
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
     if (!file.empty()) {
-        return AddToRig(file, SdfPath(rig), SdfPath(mesh), rounds);
+        return AddToRig(file, SdfPath(rig), SdfPath(mesh), rounds, rows);
     }
 
     ShapeStageOptions options;

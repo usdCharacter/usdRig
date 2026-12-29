@@ -448,6 +448,16 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
                            const std::vector<std::vector<uint32_t>> &batches,
                            std::string *error)
 {
+    return RigExecTranslateOpClusters(graph, costs, grain, batches, {}, error);
+}
+
+bool
+RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
+                           const std::vector<double> &costs, double grain,
+                           const std::vector<std::vector<uint32_t>> &batches,
+                           const std::vector<uint32_t> &sides,
+                           std::string *error)
+{
     const auto fail = [&](const std::string &message) {
         if (error)
             *error = message;
@@ -458,6 +468,8 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
     const size_t count = graph->ops.size();
     if (count > UINT32_MAX || (!costs.empty() && costs.size() != count))
         return fail("cluster costs do not match canonical operations");
+    if (!sides.empty() && sides.size() != count)
+        return fail("cluster sides do not match canonical operations");
     for (double cost : costs)
         if (!std::isfinite(cost) || cost < 0)
             return fail("invalid operation cost");
@@ -505,7 +517,8 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
             if (membership[next] != UINT32_MAX ||
                 successor.predecessors.size() != 1 ||
                 successor.predecessors.front() != current ||
-                total + cost(next) > grain)
+                total + cost(next) > grain ||
+                (!sides.empty() && sides[next] != sides[current]))
                 break;
             current = next;
         }

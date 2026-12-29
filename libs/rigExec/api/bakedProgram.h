@@ -266,6 +266,13 @@ public:
     static std::vector<RigExecUpstreamArrayRow>
     DescribeUpstreamArrays(const RigExecRigEvaluator &evaluator);
 
+    /// Tells this program from every other of the process. Whatever keeps
+    /// what it made of a program compares this and not the program's address,
+    /// which a later program can be given once this one is freed, nor an edit
+    /// count or a compiled rig signature alone, which start again and repeat.
+    /// Never 0.
+    uint64_t GetInstance() const;
+
     /// Runs the whole program at \p time and publishes into \p pose.
     ///
     /// Returns false with an invalid generation when execution cannot complete.

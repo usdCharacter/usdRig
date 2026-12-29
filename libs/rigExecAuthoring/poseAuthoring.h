@@ -97,10 +97,13 @@ struct RigExecAddedPose {
     /// Whether the interpolator is new. It then has a Neutral pose as well,
     /// so the new pose fades out toward the rig's rest.
     bool newInterpolator = false;
-    /// rigExec:rotationRadius (radians) and rigExec:translationRadius: from
-    /// the falloff where the interpolator reads its widths from it, and else
-    /// fitted to the poses with RigExecRbfFitWidth, and no more than half the
-    /// distance to the nearest pose. The other poses of an existing
+    /// rigExec:rotationRadius (radians) and rigExec:translationRadius. Where
+    /// the interpolator reads its widths from the falloff, that one's, or as
+    /// much narrower as keeps largestChange within 0.05 of what it is at half
+    /// the distance to the nearest pose, and no narrower than that half. Else
+    /// fitted to the poses with RigExecRbfFitWidth, and no more than the
+    /// half. A kernel that grows with distance (RigExecRbfKernelGrows) keeps
+    /// the whole width either way. The other poses of an existing
     /// interpolator keep theirs. 0 where a RigLogic solve, whose width is on
     /// the interpolator, does not read them.
     float rotationRadius = 0.0f;

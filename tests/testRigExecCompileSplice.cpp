@@ -49,7 +49,8 @@ static int failures = 0;
 namespace {
 
 const SdfPath kWrist = kShapeElbow.AppendChild(TfToken("Wrist"));
-const TfToken kWeight("inputs:weight"), kFull("Full");
+const TfToken kWeight("inputs:weight"), kFull("Full"),
+    kEnabled("inputs:enabled");
 
 RigExecValueOverride
 Drag(const SdfPath &prim, const char *attribute, const VtValue &value)
@@ -497,10 +498,9 @@ TestEachEdit(const ShapeStageOptions &options, bool over)
     }
     Living living(&s);
     // A mesh of one vertex group keeps its shapes looked up each frame, and a
-    // pose or a combination is more than shapes: those compile.
+    // combination is more than shapes: those compile.
     const bool fixed = options.columns > 100;
-    const std::set<std::string> compiled = {"a pose with its drive",
-                                            "a combination"};
+    const std::set<std::string> compiled = {"a combination"};
     const std::vector<std::pair<std::string, std::function<void()>>> edits = {
         {"off",
          [&] { RigExecSetShapesOn(s.stage, {s.Shapes()[1].path}, false); }},
@@ -594,6 +594,28 @@ TestSculptBesideOthers()
     living.Step("a pose, and the sculpt undone with it");
 }
 
+// The undo of the only edit in a layer takes out the overs that led to it.
+// That says no more of the rig than the edit did.
+void
+TestLastOfLayer()
+{
+    Scene s(Large());
+    Living living(&s);
+    s.stage->SetEditTarget(s.stage->GetSessionLayer());
+    const SdfLayerRefPtr empty = s.Copy();
+    CHECK(empty->IsEmpty());
+    const std::vector<std::pair<std::string, std::function<void()>>> edits = {
+        {"the only shape of a layer", [&] { s.Add(); }},
+        {"the only pose of a layer", [&] { s.AddPose(0.8f); }}};
+    for (const auto &[name, edit] : edits) {
+        edit();
+        living.Step(name, true);
+        s.Restore(empty);
+        CHECK(s.stage->GetSessionLayer()->IsEmpty());
+        living.Step(name + ", undone", true);
+    }
+}
+
 // The first value a layer authors for a mover's switch, and the undo that
 // takes the value away, are value edits.
 void
@@ -656,6 +678,120 @@ TestRoom()
     CHECK(living.Room() == room);
 }
 
+// Poses that come, go and change, in the room a program has for them, and one
+// more than it has.
+void
+TestPoses(bool over)
+{
+    Scene s(Large());
+    if (over) {
+        s.stage->SetEditTarget(s.stage->GetSessionLayer());
+        for (const RigExecShapeInfo &shape : s.Shapes())
+            s.stage->OverridePrim(shape.path);
+    }
+    const auto set = [&s](const SdfPath &prim, const char *name,
+                          const auto &value) {
+        CHECK(s.stage->GetAttributeAtPath(prim.AppendProperty(TfToken(name)))
+                  .Set(value));
+    };
+    const auto add = [&s](const SdfPath &driver, float half,
+                          bool aside = false) {
+        RigExecNewPose wanted;
+        wanted.driver = driver;
+        wanted.rotation = GfQuatf(std::cos(half), aside ? std::sin(half) : 0.0f,
+                                  0.0f, aside ? 0.0f : std::sin(half));
+        wanted.name = "Pose" + std::to_string(s.made++);
+        return RigExecAddPose(s.stage, s.rig, wanted, s.mover);
+    };
+    Living living(&s);
+    RigExecAddedPose first, second;
+    const std::vector<std::pair<std::string, std::function<void()>>> edits = {
+        {"a pose of a new driver", [&] { first = add(kWrist, 0.4f); }},
+        {"another of it", [&] { second = add(kWrist, 0.8f); }},
+        {"a pose off", [&] { set(second.pose, "inputs:enabled", false); }},
+        {"a pose on", [&] { set(second.pose, "inputs:enabled", true); }},
+        {"a wider pose",
+         [&] { set(second.pose, "rigExec:rotationRadius", 70.0f); }},
+        {"another kernel",
+         [&] { set(first.interpolator, "rigExec:kernel", TfToken("linear")); }},
+        {"a pose and its shape gone", [&] {
+             RigExecRemoveShape(s.stage, second.shape);
+             s.stage->RemovePrim(second.pose);
+             if (s.stage->GetPrimAtPath(second.pose))
+                 s.stage->GetPrimAtPath(second.pose).SetActive(false);
+         }}};
+    for (const auto &[name, edit] : edits) {
+        const SdfLayerRefPtr before = s.Copy();
+        edit();
+        living.Step(name, true);
+        const SdfLayerRefPtr after = s.Copy();
+        s.Restore(before);
+        living.Step(name + ", undone", true);
+        s.Restore(after);
+        living.Step(name + ", redone", true);
+    }
+    // What an interpolator is enabled by is a frame's to read, in the room
+    // one filled as in a compile's.
+    set(first.interpolator, "inputs:enabled", false);
+    living.Step("the interpolator off");
+    set(first.interpolator, "inputs:enabled", true);
+    living.Step("the interpolator on");
+    // Every pose in one place, which a compile remarks on, and so does the
+    // splice: to the evaluation that takes them up.
+    {
+        const auto remarks = [](RigExecRigEvaluator &evaluator) {
+            size_t count = 0;
+            for (const std::string &line :
+                 evaluator.Evaluate(UsdTimeCode::Default()).diagnostics)
+                count += line.find("coincident") != std::string::npos;
+            return count;
+        };
+        RigExecRigEvaluator ours(s.stage, s.rig);
+        ours.SetEditRoom(true);
+        CHECK(remarks(ours) == 0);
+        const size_t builds = ours.GetBakedProgramBuildCount();
+        const SdfLayerRefPtr before = s.Copy();
+        for (const SdfPath &pose : {first.pose, add(kWrist, 0.5f).pose})
+            set(pose, "rigExec:rotation", GfQuatf(1.0f));
+        CHECK(ours.TakeUpEdits());
+        RigExecRigEvaluator fresh(s.stage, s.rig);
+        const size_t count = remarks(fresh);
+        CHECK(count > 0);
+        CHECK(remarks(ours) == count);
+        CHECK(remarks(ours) == 0);
+        CHECK(ours.GetBakedProgramBuildCount() == builds);
+        living.Step("every pose in one place", true);
+        s.Restore(before);
+        living.Step("every pose in one place, undone", true);
+    }
+    // More poses than one interpolator has room for, then none.
+    const SdfLayerRefPtr before = s.Copy();
+    for (int i = 0; i < 20; ++i)
+        add(kWrist, 0.1f + 0.05f * float(i), true);
+    living.Step("twenty poses");
+    s.Restore(before);
+    living.Step("twenty poses undone");
+}
+
+/// The pose that drives \p shape, or none.
+UsdPrim
+PoseOf(const Scene &s, const RigExecShapeInfo &shape)
+{
+    const UsdPrim prim =
+        shape.weightSource.IsEmpty()
+            ? UsdPrim()
+            : s.stage->GetPrimAtPath(shape.weightSource.GetPrimPath());
+    return prim && prim.GetTypeName() == "RigExecPose" ? prim : UsdPrim();
+}
+
+bool
+On(const UsdPrim &pose)
+{
+    bool on = true;
+    pose.GetAttribute(kEnabled).Get(&on);
+    return on;
+}
+
 // Random edits, one to three at a time.
 void
 TestRandom(Scene &s, unsigned seed, int steps)
@@ -675,7 +811,7 @@ TestRandom(Scene &s, unsigned seed, int steps)
             const auto shapes = s.Shapes();
             const size_t made = shapes.size() - std::min(own, shapes.size());
             const auto &one = shapes[pick(shapes.size())];
-            const size_t kind = pick(14);
+            const size_t kind = pick(17);
             name += " " + std::to_string(kind);
             try {
                 switch (kind) {
@@ -716,8 +852,20 @@ TestRandom(Scene &s, unsigned seed, int steps)
                     s.Bend().Set(double(pick(60)));
                     break;
                 case 10:
-                    if (made < 9)
-                        s.AddPose(0.2f + 0.1f * float(pick(8)));
+                    if (made < 9) {
+                        // One of another joint, on a scene of our own.
+                        const SdfPath elbow = s.driver;
+                        if (!own && pick(2))
+                            s.driver = kWrist;
+                        const float half = 0.2f + 0.1f * float(pick(8));
+                        try {
+                            s.AddPose(half);
+                        } catch (...) {
+                            s.driver = elbow;
+                            throw;
+                        }
+                        s.driver = elbow;
+                    }
                     break;
                 case 11: {
                     const auto &two = shapes[pick(shapes.size())];
@@ -734,6 +882,24 @@ TestRandom(Scene &s, unsigned seed, int steps)
                         s.Restore(undo.back());
                         undo.pop_back();
                         history = true;
+                    }
+                    break;
+                case 13:
+                    // A pose off or on, over the layer that has it.
+                    if (const UsdPrim pose = PoseOf(s, one))
+                        pose.GetAttribute(kEnabled).Set(!On(pose));
+                    break;
+                case 14:
+                    if (const UsdPrim pose = PoseOf(s, one))
+                        pose.GetAttribute(TfToken("rigExec:rotationRadius"))
+                            .Set(20.0f + 5.0f * float(pick(10)));
+                    break;
+                case 15:
+                    // A shape gone, and the pose that drove it.
+                    if (const SdfPath pose = PoseOf(s, one).GetPath();
+                        !pose.IsEmpty() && shapes.size() > 2) {
+                        RigExecRemoveShape(s.stage, one.path);
+                        s.stage->RemovePrim(pose);
                     }
                     break;
                 default:
@@ -761,6 +927,74 @@ TestRandom(Scene &s, unsigned seed, int steps)
     CHECK(living.sculpted * 2 >= size_t(steps));
 }
 
+/// A sculpt session takes up an edit, its undo and its redo: with the shape
+/// \p edit makes in hand, the first it ever holds, and with \p sample.
+void
+SessionThrough(const Scene &s, const SdfPath &sample, const std::string &name,
+               const std::function<SdfPath()> &edit)
+{
+    const auto session = RigExecSculptSession::Open(s.stage, s.rig, nullptr);
+    CHECK(session);
+    RigExecSculptPose on;
+    on.overrides = {
+        {sample.GetParentPath().AppendProperty(kWeight), VtValue(1.0f)}};
+    std::unique_ptr<RigExecPosedShape> shape;
+    size_t builds = session->GetBuildCount();
+    const auto prepare = [&](const char *what) {
+        std::string why;
+        if (!session->Prepare(&why)) {
+            ++failures;
+            std::printf("FAIL the session, %s%s: %s\n", name.c_str(), what,
+                        why.c_str());
+        }
+        if (session->GetBuildCount() != builds) {
+            ++failures;
+            std::printf("FAIL the session compiles for %s%s: %s\n",
+                        name.c_str(), what,
+                        session->GetSpliceRefusal().c_str());
+            builds = session->GetBuildCount();
+        }
+    };
+    const SdfLayerRefPtr before = s.Copy();
+    const SdfPath made = edit();
+    prepare("");
+    const SdfLayerRefPtr after = s.Copy();
+    const auto hold = [&] {
+        shape =
+            RigExecPosedShape::Open(session, made.AppendChild(kFull), nullptr);
+        if (!shape)
+            return false;
+        // As a stroke does: on, and offsets tried.
+        RigExecSculptPose pose;
+        pose.overrides = {{made.AppendProperty(kWeight), VtValue(1.0f)}};
+        return shape->Measure(pose).ok;
+    };
+    for (int round = 0; round < 2; ++round) {
+        CHECK(hold());
+        s.Restore(before);
+        prepare(", undone");
+        s.Restore(after);
+        prepare(", redone");
+        // Another is in hand.
+        shape = RigExecPosedShape::Open(session, sample, nullptr);
+        CHECK(shape && shape->Measure(on).ok);
+        s.Restore(before);
+        prepare(", undone with another in hand");
+        s.Restore(after);
+        prepare(", redone with another in hand");
+    }
+    s.Restore(before);
+}
+
+void
+TestSession(Scene &s, const SdfPath &sample)
+{
+    SessionThrough(s, sample, "a duplicate", [&] {
+        return RigExecDuplicateShape(s.stage, sample.GetParentPath(), "Twin");
+    });
+    SessionThrough(s, sample, "a pose", [&] { return s.AddPose(0.77f); });
+}
+
 /// Odd seeds go over shapes the program keeps fixed.
 void
 TestRandom(unsigned seed, int steps)
@@ -776,17 +1010,36 @@ main(int argc, char **argv)
 {
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
-    // A seed and a number of steps run one longer sequence; a file, a rig, a
-    // mesh and an avar after them, on that character.
+    // "random" runs short sequences of edits instead. A seed and a number of
+    // steps run one longer; a file, a rig, a mesh and an avar after them, on
+    // that character.
     std::vector<std::function<void()>> tests = {
-        TestDifference, TestSculptBesideOthers, TestMoverSwitch, TestRoom};
+        TestDifference,
+        TestSculptBesideOthers,
+        TestMoverSwitch,
+        TestRoom,
+        TestLastOfLayer,
+        [] { TestPoses(false); },
+        [] {
+            Scene s(Large());
+            const SdfPath sample = s.Shapes()[0].samples[0].path;
+            TestSession(s, sample);
+            // In a layer that says nothing else of the mover.
+            s.stage->SetEditTarget(s.stage->GetSessionLayer());
+            TestSession(s, sample);
+        },
+        [] { TestPoses(true); }};
     for (const ShapeStageOptions &options : {Large(), ShapeStageOptions()}) {
         tests.push_back([options] { TestEachEdit(options, false); });
         tests.push_back([options] { TestEachEdit(options, true); });
         tests.push_back([options] { TestTogether(options); });
     }
-    for (const unsigned seed : {1u, 2u, 3u})
-        tests.push_back([seed] { TestRandom(seed, 25); });
+    // A suite of its own: each step compiles the rig to compare with.
+    if (argc == 2) {
+        tests.clear();
+        for (const unsigned seed : {1u, 2u, 3u})
+            tests.push_back([seed] { TestRandom(seed, 25); });
+    }
     if (argc > 2)
         tests = {[argc, argv] {
             const unsigned seed = unsigned(std::atoi(argv[1]));

@@ -826,6 +826,15 @@ RigExecBakedSeedChain(Baked *B, uint32_t chain)
             SeedOp(B, uint32_t(i));
 }
 
+void
+RigExecBakedSeedStep(Baked *B, uint32_t step)
+{
+    if (step < B->sourceWatch.exact.size())
+        B->sourceWatch.exact[step] = 0;
+    B->sourceWatch.standingStale = true;
+    SeedOp(B, step);
+}
+
 bool
 RigExecBakedBindRepins(const Baked &B, RigExecRunState *run)
 {
@@ -841,6 +850,8 @@ RigExecBakedBindRepins(const Baked &B, RigExecRunState *run)
         ok = run->SetPayload(node, payload.get()) && ok;
     for (const auto &[node, size] : B.replacedValues->elementSizes)
         ok = run->SetPayloadField(node, "elementSize", &size) && ok;
+    for (const auto &[node, op] : B.replacedValues->mathOps)
+        ok = run->SetPayloadField(node, "op", &op) && ok;
     for (const RigExecNodeId node : B.replacedValues->nodes)
         ok = run->RevalidateNode(node) && ok;
     return ok;

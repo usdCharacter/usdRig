@@ -318,6 +318,8 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
             moved.push_back(HostKey(B.paths[size_t(sw.slot)].AppendProperty(
                 _tokens->spacesMatchValues)));
     for (const auto &chain : B.propertyChains) {
+        if (chain.spare)
+            continue;
         moved.push_back(HostKey(chain.target));
         for (const uint32_t r : chain.records)
             if (r < B.propertyRecords.size())

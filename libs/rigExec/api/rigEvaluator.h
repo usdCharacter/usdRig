@@ -392,6 +392,12 @@ public:
     {
         return _bakedProgramSplices;
     }
+    /// Why the last such edit took a compile after all, for a tool to
+    /// report; empty when it took none.
+    const std::string &GetSpliceRefusal() const
+    {
+        return _spliceRefusal;
+    }
     size_t GetBakedProgramBuildCount() const
     {
         return _bakedProgramBuilds;
@@ -1015,6 +1021,9 @@ private:
         /// few lanes rather than the whole pool. It changes where the reads
         /// run and nothing about the bytes.
         _DigestBesideCompile = 1u << 4,
+        /// Nor this: with _DigestMovers, the Movers segment holds only what
+        /// the one mover the call names writes.
+        _DigestOneMover = 1u << 5,
     };
     static constexpr size_t _DigestSegmentCount = 3;
     /// What one digest provably hashed, recorded so that an edit which
@@ -1107,6 +1116,14 @@ private:
         size_t at = 0;
         std::shared_ptr<_DigestFootprint> footprint;
     };
+    /// Where the Movers segment holds what \c mover wrote, from its path on.
+    /// A property mover's footprint is kept apart: a splice writes what one
+    /// wrote anew, or takes it out (rigEvaluatorSpliceChains.cpp).
+    struct _MoverBlock {
+        SdfPath mover;
+        size_t at = 0;
+        std::shared_ptr<_DigestFootprint> footprint;
+    };
     struct _DigestFootprint {
         /// Prims the digest looked at: an edit on, under or above one is
         /// suspect.
@@ -1118,17 +1135,26 @@ private:
         /// What the shapes of each blend shape mover contributed, apart from
         /// all of the above: a splice writes one mover's anew.
         std::vector<_BlendBlock> blends;
+        /// Every mover's place in the Movers segment, in the order they run.
+        std::vector<_MoverBlock> movers;
         /// What each connected input contributed, and where the text holds
         /// the hash of them all.
         std::map<SdfPath, std::string> connected;
         size_t connectedAt = 0;
+        /// What the pose interpolators contributed, apart from the above, and
+        /// where the text holds the hash of it.
+        std::shared_ptr<_DigestFootprint> drives;
+        size_t drivesAt = 0;
     };
     /// The committed footprint of the digest in _structureDigest, in the
     /// form the notice gate asks it: \c read as recorded, and \c covered,
     /// every recorded prim of either kind plus every ancestor of one, so
     /// "on or above a recorded prim" is one lookup of the notice's prim.
     /// \c certain is each segment's certain footprint, as recorded, then
-    /// that of each blend shape mover's shapes, in the order of \c blends.
+    /// that of each blend shape mover's shapes, in the order of \c blends,
+    /// then what the property movers' blocks hashed, all together
+    /// (\c chainCertain has it mover by mover), and last that of the pose
+    /// interpolators.
     /// \c text is the digest itself, by segment.
     struct _DigestGate {
         bool valid = false;
@@ -1136,8 +1162,19 @@ private:
         std::unordered_set<SdfPath, SdfPath::Hash> covered;
         std::vector<_CertainFootprint> certain;
         std::vector<_BlendBlock> blends;
+        std::vector<_MoverBlock> movers;
+        std::map<SdfPath, _CertainFootprint> chainCertain;
+        /// Makes the last of \c certain out of \c chainCertain again.
+        void JoinChainCertain();
+        /// Adds one more mover's to it, when none has left.
+        void AddChainCertain(const _CertainFootprint &wrote);
         std::map<SdfPath, std::string> connected;
         size_t connectedAt = 0;
+        size_t drivesAt = 0;
+        /// Where in \c certain the property movers' and the pose
+        /// interpolators' footprints are.
+        size_t chainsCertain = 0;
+        size_t drivesCertain = 0;
         std::string text[_DigestSegmentCount];
         /// Adds the prims \p part read to \c read and \c covered.
         void Cover(const _DigestFootprint &part);
@@ -1145,11 +1182,12 @@ private:
     /// The text of the selected \p segments, concatenated in segment order.
     /// With \p footprint, also the prims outside the rig the segments read,
     /// and what they provably hashed. With \p blendMover, only what that
-    /// mover's shapes contribute.
-    std::string
-    _ComputeStructureDigest(unsigned segments,
-                            _DigestFootprint *footprint = nullptr,
-                            const SdfPath &blendMover = SdfPath()) const;
+    /// mover's shapes contribute or, with _DigestOneMover, what that mover
+    /// does; with \p drives, only what the pose interpolators do.
+    std::string _ComputeStructureDigest(unsigned segments,
+                                        _DigestFootprint *footprint = nullptr,
+                                        const SdfPath &blendMover = SdfPath(),
+                                        bool drives = false) const;
     /// What the digest writes for each connected input the prims at and
     /// under \p prim lead to (_ForEachConnectedInput), by its path, and the
     /// hash it writes for them all.
@@ -1624,6 +1662,9 @@ private:
     /// CAN be connected to a double avar, and the avar-only fast path was
     /// built on the assumption that it could not.
     std::set<SdfPath> _propertyChainInputs;
+    /// The same by the mover that reads them, for an edit that takes some
+    /// movers' away and leaves the rest (rigEvaluatorSpliceChains.cpp).
+    std::map<SdfPath, SdfPathVector> _propertyChainMoverInputs;
 
     /// Property targets in dependency order. A chain that revises an input of
     /// another property mover (or of its bound weight object) runs first, so
@@ -1838,10 +1879,17 @@ private:
         std::set<SdfPath> resynced;
         /// Blend inputs whose rigExec:samples changed.
         std::set<SdfPath> renewed;
+        /// Blend inputs whose own weight was set.
+        std::set<SdfPath> weighed;
+        /// Pose interpolators of which, or of whose poses, a property changed.
+        std::set<SdfPath> drives;
         bool staleOwed = false;
         bool bumpOwed = false;
     };
     _PendingSplice _pendingSplice;
+    /// What a compile would have remarked on what was spliced, for the next
+    /// settle's diagnostics.
+    std::vector<std::string> _splicedNotes;
     /// Holds a suspect notice of \p disposition back when all it names is
     /// shapes of blend shape movers. False: the notice takes the full way,
     /// and so does whatever was held back.
@@ -1849,12 +1897,48 @@ private:
                         RigExecNoticeDisposition disposition);
     /// Gives the standing program what is owed: the settle compiles.
     void _ReleaseSplice();
+    /// The pose interpolators the edits held back may have changed, those
+    /// gone and those come, in \p drives. False when one is not for a splice.
+    struct _DriveSplice;
+    bool _GatherDrives(const std::set<SdfPath> &resynced, _DriveSplice *drives);
+    /// Has the program solve \p drives as they are now. \p touched as
+    /// RigExecBakedSpliceDrives'.
+    bool _SpliceDrives(_DriveSplice *drives, bool *touched);
     /// Splices what was held back into the program, the graph and the
     /// digest. False when that takes a compile.
     bool _SpliceCompiledRig();
     /// Whether \p input reads, through its connections, what a property
     /// chain writes.
     bool _ReadsPropertyChain(const SdfPath &input) const;
+    /// The property chains a splice makes, changes or takes away, and what
+    /// the evaluator, the program and the digest hold once it has
+    /// (rigEvaluatorSpliceChains.h).
+    struct _ChainSplice;
+    /// The targets of the chains that write the weight of a shape in
+    /// \p weighed or under \p resynced, or have a mover there.
+    std::set<SdfPath> _ChainsReached(const std::set<SdfPath> &resynced,
+                                     const std::set<SdfPath> &weighed) const;
+    /// Why \p mover, writing \p target, is more than a mover of a
+    /// combination, or null.
+    const char *_RefuseChainMover(const UsdPrim &mover,
+                                  const SdfPath &target) const;
+    /// Why the connected \p input of such a mover reads what only a compile
+    /// binds, with the chains being \p chains, or null.
+    const char *_RefuseChainInput(
+        const UsdAttribute &input,
+        const std::map<SdfPath, std::vector<_PropertyRevision>> &chains) const;
+    /// Works out the splice of the chains \p reached and of the movers
+    /// \p found under the prims \p resynced, writing nothing but \p plan.
+    /// Null, or why it takes a compile.
+    const char *_PlanChainSplice(const std::set<SdfPath> &resynced,
+                                 const std::set<SdfPath> &reached,
+                                 const std::vector<UsdPrim> &found,
+                                 _ChainSplice *plan) const;
+    /// Has the digest and the evaluator's tables hold \p plan.
+    void _CommitChainSplice(_ChainSplice *plan);
+    /// Why the last edit held for a splice took a compile; empty when it
+    /// took none.
+    std::string _spliceRefusal;
     /// RIGEXEC_VERIFY_COMPILE_SPLICE=1: after the first run of a spliced
     /// program, fails fatally unless a compile of the stage makes the same
     /// program, digest, graph and \p pose.

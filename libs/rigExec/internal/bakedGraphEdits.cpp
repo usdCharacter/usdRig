@@ -95,6 +95,8 @@ RigExecBakedReadsFit(const Baked &B,
     // order: the executor goes by the edges.
     std::set<uint32_t> from, to;
     for (const RigExecBakedStepRead &read : reads) {
+        if (Follows(B, read.writer, read.reader))
+            continue;
         // A history tick runs an op only beside all it depends on.
         if (read.writer < B.historyMask.size() && B.historyMask[read.reader] &&
             !B.historyMask[read.writer])
@@ -136,6 +138,9 @@ RigExecBakedAddReads(Baked *program,
             [&](const auto &a, const auto &b) { return key(a) < key(b); });
         if (at == reader.reads.end() || key(*at) != key(range))
             reader.reads.insert(at, range);
+        if (Follows(B, read.writer, read.reader) &&
+            graph.opClusters[read.writer] == graph.opClusters[read.reader])
+            continue;
         InsertSorted(&graph.ops[read.reader].predecessors, read.writer);
         InsertSorted(&graph.ops[read.reader].descriptor.predecessors,
                      read.writer);
@@ -156,9 +161,15 @@ RigExecBakedAddReads(Baked *program,
         // The closures hold already where the writer reached the reader.
         if (reaches[from].Test(int(to)))
             continue;
-        if (!cones)
-            cones = std::make_shared<std::vector<RigExecBakedClusterSet>>(
-                B.cones.Cone());
+        // This program's own to write on when no copy of it and no index
+        // holds them too.
+        if (!cones) {
+            cones = B.cones.cone.use_count() == 1
+                        ? std::const_pointer_cast<
+                              std::vector<RigExecBakedClusterSet>>(B.cones.cone)
+                        : std::make_shared<std::vector<RigExecBakedClusterSet>>(
+                              B.cones.Cone());
+        }
         // Everything that reaches the writer reaches what the reader does.
         const RigExecBakedClusterSet reached = (*cones)[to];
         std::vector<int> pending = {int(from)};
@@ -173,9 +184,20 @@ RigExecBakedAddReads(Baked *program,
     }
     if (cones)
         B.cones.cone = std::move(cones);
-    if (joined)
-        B.clustering.topologicalOrder =
-            RigExecBakedClusterTopologicalOrder(B.clustering);
+    if (joined) {
+        // The order stands where every new edge runs forward in it.
+        const std::vector<int> &order = B.clustering.topologicalOrder;
+        std::vector<uint32_t> place(B.clustering.clusters.size(), 0);
+        bool stands = order.size() == place.size();
+        for (size_t k = 0; stands && k < order.size(); ++k)
+            place[size_t(order[k])] = uint32_t(k);
+        for (const RigExecBakedStepRead &read : reads)
+            stands = stands && place[graph.opClusters[read.writer]] <
+                                   place[graph.opClusters[read.reader]];
+        if (!stands)
+            B.clustering.topologicalOrder =
+                RigExecBakedClusterTopologicalOrder(B.clustering);
+    }
     std::vector<uint32_t> deeper;
     for (const RigExecBakedStepRead &read : reads)
         deeper.push_back(read.writer);

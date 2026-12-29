@@ -160,6 +160,9 @@ public:
     const SdfPath &GetRigPath() const;
     /// How many times the rig was compiled into a program.
     size_t GetBuildCount() const;
+    /// Why the last edit of the rig's shapes was compiled and not taken up as
+    /// the program stands (RigExecRigEvaluator::GetSpliceRefusal).
+    const std::string &GetSpliceRefusal() const;
 
 private:
     friend class RigExecPosedShape;

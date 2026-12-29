@@ -13,6 +13,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/weakBase.h"
 #include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/notice.h"
@@ -26,6 +27,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -160,10 +162,14 @@ Text(const SdfLayerHandle &layer)
 /// each. Paths come from what the operations return.
 class Session {
 public:
-    explicit Session(const MakeScene &make)
+    /// With \p keep, one private stage serves all operations.
+    explicit Session(const MakeScene &make, bool keep = false)
         : _scene(make()), stage(_scene.stage), _counter(stage),
           _evaluator(stage, kShapeRig)
     {
+        if (keep) {
+            _kept.emplace(stage);
+        }
         CHECK(_evaluator.Compile(nullptr));
         CHECK(_evaluator.Evaluate(UsdTimeCode::Default()).valid);
     }
@@ -202,6 +208,13 @@ public:
             rounds);
         CHECK(refused);
         CHECK(_Text() == before);
+    }
+
+    /// A step's layer, whatever the character's layer is called.
+    std::string Unnamed(size_t step) const
+    {
+        return TfStringReplace(steps[step].second, _scene.base->GetIdentifier(),
+                               "base");
     }
 
 private:
@@ -245,6 +258,7 @@ public:
 private:
     Counter _counter;
     RigExecRigEvaluator _evaluator;
+    std::optional<RigExecKeptEdit> _kept;
 };
 
 bool Session::verbose = false;
@@ -453,6 +467,93 @@ TestRefusedLate()
     }
 }
 
+// What happens to the stage between two operations, by any road, is there for
+// the next one on a kept private stage.
+void
+TestKept()
+{
+    const Scene scene = InSession();
+    const UsdStageRefPtr &stage = scene.stage;
+    const SdfLayerHandle session = stage->GetSessionLayer();
+    const TfToken weight("inputs:weight");
+    const auto same = [&](const char *what) {
+        const RigExecOneEdit once(stage);
+        const UsdStagePtr trial = once.GetStage();
+        std::string ours, theirs;
+        stage->Flatten()->ExportToString(&ours);
+        trial->Flatten()->ExportToString(&theirs);
+        // The notes of a flattened layer name the layers it was made from.
+        ours.erase(0, ours.find("\ndef "));
+        theirs.erase(0, theirs.find("\ndef "));
+        if (trial == UsdStagePtr(stage) || ours != theirs) {
+            ++failures;
+            std::printf("FAIL kept, %s: another scene\n", what);
+        }
+        return trial;
+    };
+    std::optional<RigExecKeptEdit> kept;
+    kept.emplace(stage);
+    kept->Ready();
+    const UsdStagePtr first = same("ready");
+    const SdfPath mover =
+        RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
+    const SdfPath a = RigExecCreateShape(stage, mover, "A");
+    CHECK(same("a shape") == first);
+    // Straight on the stage, a value, a prim and a prim less.
+    stage->GetAttributeAtPath(a.AppendProperty(weight)).Set(0.5f);
+    stage->DefinePrim(SdfPath("/Char/Beside"));
+    CHECK(same("edits of the stage") == first);
+    stage->RemovePrim(SdfPath("/Char/Beside"));
+    CHECK(same("a prim less") == first);
+    // In a layer both stages read.
+    {
+        const UsdEditContext context(stage, scene.base);
+        stage->DefinePrim(SdfPath("/Char/Under"));
+    }
+    CHECK(same("an edit of another layer") == first);
+    // Refused, or left without a commit, when half is written.
+    const std::string before = Text(session);
+    {
+        const RigExecOneEdit once(stage);
+        once.GetStage()->RemovePrim(a);
+        once.GetStage()->DefinePrim(SdfPath("/Char/Left"));
+    }
+    CHECK(Text(session) == before);
+    CHECK(same("an edit left") == first);
+    // Undo as the application does it.
+    const SdfLayerRefPtr saved = SdfLayer::CreateAnonymous();
+    saved->TransferContent(session);
+    RigExecCreateShape(stage, mover, "B");
+    session->TransferContent(saved);
+    same("the layer as it was");
+    session->Clear();
+    same("the layer cleared");
+    // What makes it another stage.
+    const SdfLayerRefPtr under = SdfLayer::CreateAnonymous();
+    SdfCreatePrimInLayer(under, SdfPath("/Char/Deep"));
+    session->SetSubLayerPaths({under->GetIdentifier()});
+    CHECK(same("a layer more")->GetPrimAtPath(SdfPath("/Char/Deep")));
+    stage->SetEditTarget(under);
+    CHECK(same("another target")->GetEditTarget().GetLayer() !=
+          SdfLayerHandle(under));
+    RigExecCreateShape(
+        stage, RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh), "C");
+    CHECK(under->GetPrimAtPath(kShapeRig));
+    session->SetSubLayerPaths({});
+    session->SetSubLayerPaths({under->GetIdentifier()});
+    same("the layer taken out and back");
+    stage->SetEditTarget(session);
+    stage->MuteLayer(under->GetIdentifier());
+    CHECK(!same("a muted layer")->GetPrimAtPath(SdfPath("/Char/Deep")));
+    stage->UnmuteLayer(under->GetIdentifier());
+    // It goes with its keeper.
+    const UsdStagePtr last = same("the last");
+    CHECK(last);
+    kept.reset();
+    CHECK(!last);
+    CHECK(!same("none kept"));
+}
+
 // A layer on disk that names others by relative paths, on a stage with
 // unloaded payloads and a muted layer.
 void
@@ -551,6 +652,17 @@ main(int argc, char **argv)
             Session session(make);
             run(session);
             made[target] = session.steps;
+            Session kept(make, true);
+            run(kept);
+            CHECK(kept.steps.size() == session.steps.size());
+            for (size_t i = 0;
+                 i < std::min(kept.steps.size(), session.steps.size()); ++i) {
+                if (kept.Unnamed(i) != session.Unnamed(i)) {
+                    ++failures;
+                    std::printf("FAIL %s differs on a kept stage\n",
+                                session.steps[i].first.c_str());
+                }
+            }
             for (size_t i = 0; !folder.empty() && i < session.steps.size();
                  ++i) {
                 std::ofstream(folder + "/" + work + "-" + target + "-" +
@@ -573,6 +685,7 @@ main(int argc, char **argv)
         }
     }
     TestRefusedLate();
+    TestKept();
     TestFiles();
     std::printf(failures ? "%d FAILURES\n" : "OK\n", failures);
     return failures ? 1 : 0;

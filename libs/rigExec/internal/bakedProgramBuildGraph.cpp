@@ -13,6 +13,7 @@
 #include "rigExec/internal/oracleDispatch.h"
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/bakedSpliceChains.h"
 #include "rigExec/internal/bakedOpGraph.h"
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/frameExtraction.h"
@@ -561,17 +562,19 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
     // Property chains run INSIDE the program, off the authored stage through
     // the generation's resolved inputs, so their movers are read live like a
     // geometry mover: nothing captured, and an override on one places itself.
+    // Filed last, with the blend channels' paths, so a splice that takes a
+    // chain away knows which of them nothing else holds.
     for (const auto &[target, revisions] : E._propertyChains) {
-        B.prims.insert(target.GetPrimPath());
-        B.resolvedRoutedPrims.insert(target.GetPrimPath());
+        RigExecBakedChannelPaths &paths = build.propertyChainPaths[target];
+        paths.prims.push_back(target.GetPrimPath());
+        paths.routed.push_back(target.GetPrimPath());
         // Named: the head tier binds the target's existence and type, which
         // the compiled rig signature does not hash, so a resync or a type edit of it
         // rebuilds. Its value edits still route through the routed prim.
-        B.named.insert(target);
+        paths.named.push_back(target);
         for (const RigExecRigEvaluator::_PropertyRevision &revision :
              revisions) {
-            B.prims.insert(revision.moverPath);
-            B.resolvedRoutedPrims.insert(revision.moverPath);
+            RigExecBakedAddPropertyMoverPaths(revision.moverPath, &paths);
             // A path's curve points are read the same way, through the
             // revision's walk, so its curve is routed like the mover.
             const UsdPrim mover = E._stage->GetPrimAtPath(revision.moverPath);
@@ -587,8 +590,8 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
                 op == RigExecPropertyOp::Path &&
                 (RigExecBindPathOperation(mover, &binding),
                  !binding.curve.IsEmpty())) {
-                B.prims.insert(binding.curve);
-                B.resolvedRoutedPrims.insert(binding.curve);
+                paths.prims.push_back(binding.curve);
+                paths.routed.push_back(binding.curve);
             }
         }
     }
@@ -933,6 +936,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
                 target = B.propertyChains[chain].target;
                 revision = int(part);
                 owner = B.propertyChains[chain].revisions[part - 1].mover;
+                if (B.propertyChains[chain].spare)
+                    expression = "room/chain/" + std::to_string(chain);
             } else if (const int f = RigExecBakedWeightFieldOf(B, bakedStep);
                        f >= 0) {
                 const auto &field = B.weightFields[size_t(f)];
@@ -1056,6 +1061,13 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     }
 
     // Last, so what else asked about a channel's paths holds them already.
+    for (auto &chain : B.propertyChains) {
+        const auto paths = build.propertyChainPaths.find(chain.target);
+        if (chain.spare || paths == build.propertyChainPaths.end())
+            continue;
+        chain.paths = std::move(paths->second);
+        RigExecBakedFileChannelPaths(&B, chain.paths);
+    }
     for (const auto &chain : B.chains)
         for (const auto &revision : chain.revisions)
             for (const auto &channel : revision.blendChannels)

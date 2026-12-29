@@ -15,6 +15,7 @@
 #include <cmath>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <type_traits>
 #include <vector>
@@ -178,6 +179,8 @@ private:
                                              std::declval<const T &>())>>
         : std::true_type {};
     template <class T> struct _Compares<std::vector<T>, void> : _Compares<T> {};
+    template <class T>
+    struct _Compares<std::optional<T>, void> : _Compares<T> {};
     template <class K, class V, class L>
     struct _Compares<std::map<K, V, L>, void> : _Compares<V> {};
     template <class K, class V>
@@ -966,6 +969,7 @@ _FillSnapshot(const RigExecRigEvaluator &evaluator,
               RigExecFrozenProgram *snapshot, std::string *error)
 {
     snapshot->program = program;
+    snapshot->source = B.instance;
     snapshot->inputReplayCapture = RigExecInputReplayCaptureRequested();
     snapshot->inputReplayOwner = std::this_thread::get_id();
     // Workers clone this snapshot and index its spelled slot paths unchecked.
@@ -1024,6 +1028,7 @@ RigExecProgramFreezer::Step(const RigExecRigEvaluator &evaluator,
     const RigExecBakedProgram *live = evaluator.GetBakedProgram();
     const RigExecBakedProgramImpl *B =
         live ? &rigExec::RigExecBakedProgramAccess::StepGraph(*live) : nullptr;
+    const bool whole = stop == Clock::time_point::max();
     if (_impl && (!B || _impl->source != Impl::SourceOf(evaluator, *B)))
         _impl.reset();
     if (!_impl) {
@@ -1036,7 +1041,6 @@ RigExecProgramFreezer::Step(const RigExecRigEvaluator &evaluator,
         _ListClone(*B, _impl->program.get(), &_impl->copy);
     }
     // Neither the bindings nor the end divides, so each is a step.
-    const bool whole = stop == Clock::time_point::max();
     if (!_impl->copy.Done() && (!_impl->copy.Run(stop, true) || !whole))
         return State::Working;
     if (!_impl->bindings) {
@@ -1083,7 +1087,9 @@ RigExecFrozenSnapshotOwesLiveEdits(const RigExecFrozenProgram &base,
         patch ? patch->valueEditSerial : base.program->valueEditSerial;
     const uint64_t stamp =
         patch ? patch->programStamp : base.program->programStamp;
-    return L.valueEditSerial != serial || L.programStamp != stamp;
+    // Another program counts its edits from nothing.
+    return L.instance != base.source || L.valueEditSerial != serial ||
+           L.programStamp != stamp;
 }
 
 uint64_t

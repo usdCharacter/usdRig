@@ -73,9 +73,37 @@ public:
     void Commit();
 
 private:
+    friend class RigExecKeptEdit;
     struct _Private;
     UsdStagePtr _stage;
-    std::unique_ptr<_Private> _private;
+    std::shared_ptr<_Private> _private;
+};
+
+/// Keeps the private stage of a stage's operations from one to the next, as
+/// long as this lives: opening it is most of what a small edit of a character
+/// costs. The next operation brings it up to what the edit target's layer
+/// holds by then, and opens another when the stage has another edit target,
+/// other layers or loads other parts since.
+///
+/// Meanwhile a second composed stage takes memory, holds the layers open and
+/// follows the edits of those it shares. So its maker lets it go with the
+/// stage, and makes it and all operations on the stage on one thread.
+class RigExecKeptEdit {
+public:
+    explicit RigExecKeptEdit(const UsdStagePtr &stage);
+    ~RigExecKeptEdit();
+
+    RigExecKeptEdit(const RigExecKeptEdit &) = delete;
+    RigExecKeptEdit &operator=(const RigExecKeptEdit &) = delete;
+
+    /// Opens the private stage or brings it up to date, for a moment when
+    /// nobody waits.
+    void Ready();
+
+private:
+    friend class RigExecOneEdit;
+    UsdStagePtr _stage;
+    std::shared_ptr<RigExecOneEdit::_Private> _private;
 };
 
 } // namespace rigExec
