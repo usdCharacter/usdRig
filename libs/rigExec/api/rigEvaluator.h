@@ -30,6 +30,7 @@
 #include "pxr/usd/usdGeom/xformCache.h"
 
 #include <cassert>
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
@@ -1113,6 +1114,8 @@ private:
         /// each one's type and time-sample count, never its value, so only
         /// a sample, a retype or the attribute appearing moves the digest.
         std::unordered_map<SdfPath, TfToken, SdfPath::Hash> sampleCountReads;
+        /// Adds what another part of the digest wrote.
+        void Add(const _CertainFootprint &wrote);
     };
     /// The prims one digest read outside the rig's namespace (the
     /// prim-granular gate): relationship and connection
@@ -1129,12 +1132,33 @@ private:
     /// the rig, under the asset root the ancestor chains all pass through --
     /// out of the gate.
     struct _DigestFootprint;
+    /// What one shape of a blend shape mover, or one pose interpolator, wrote:
+    /// the text holds the hash of these hashes, so a splice writes only those
+    /// it changed.
+    struct _DigestPart {
+        std::string hash;
+        _CertainFootprint certain;
+    };
+    using _DigestParts = std::map<SdfPath, std::shared_ptr<const _DigestPart>>;
+    /// The parts written before, and which of them stand.
+    struct _DigestKept {
+        const _DigestParts *parts = nullptr;
+        std::function<bool(const SdfPath &, const _DigestPart &)> stands;
+        /// Of the pose interpolators: all there are, as a walk of the rig
+        /// meets them.
+        SdfPathVector order = {};
+    };
     /// Where the digest's text holds the hash of what \c mover's shapes
     /// wrote, and what they read.
     struct _BlendBlock {
         SdfPath mover;
         size_t at = 0;
         std::shared_ptr<_DigestFootprint> footprint;
+        /// Of its shapes, once the footprint is in the gate.
+        _DigestParts parts;
+        /// A splice judged the mover whole and its handler said nothing: the
+        /// next judges the shapes that changed.
+        bool judged = false;
     };
     /// Where the Movers segment holds what \c mover wrote, from its path on.
     /// A property mover's footprint is kept apart: a splice writes what one
@@ -1152,6 +1176,9 @@ private:
         /// or above one is suspect.
         std::unordered_set<SdfPath, SdfPath::Hash> ancestors;
         _CertainFootprint certain;
+        /// Where this is of a blend shape mover's shapes or of the pose
+        /// interpolators, each one's part; \c certain holds them all.
+        _DigestParts parts;
         /// What the shapes of each blend shape mover contributed, apart from
         /// all of the above: a splice writes one mover's anew.
         std::vector<_BlendBlock> blends;
@@ -1184,6 +1211,8 @@ private:
         std::vector<_BlendBlock> blends;
         std::vector<_MoverBlock> movers;
         std::map<SdfPath, _CertainFootprint> chainCertain;
+        /// Of the pose interpolators.
+        _DigestParts driveParts;
         /// Makes the last of \c certain out of \c chainCertain again.
         void JoinChainCertain();
         /// Adds one more mover's to it, when none has left.
@@ -1196,6 +1225,15 @@ private:
         size_t chainsCertain = 0;
         size_t drivesCertain = 0;
         std::string text[_DigestSegmentCount];
+        /// Which prims from \c pathRoot down the text spells, one bit to a
+        /// hash: a path not among them is not in the text, and only one that
+        /// is has to be looked for. What a splice writes is added, and what
+        /// it takes out stays.
+        std::vector<uint64_t> paths;
+        std::string pathRoot;
+        void IndexPaths(const std::string &root);
+        void AddPaths(const std::string &written);
+        bool MaySpell(const std::string &path) const;
         /// Adds the prims \p part read to \c read and \c covered.
         void Cover(const _DigestFootprint &part);
     };
@@ -1203,11 +1241,12 @@ private:
     /// With \p footprint, also the prims outside the rig the segments read,
     /// and what they provably hashed. With \p blendMover, only what that
     /// mover's shapes contribute or, with _DigestOneMover, what that mover
-    /// does; with \p drives, only what the pose interpolators do.
-    std::string _ComputeStructureDigest(unsigned segments,
-                                        _DigestFootprint *footprint = nullptr,
-                                        const SdfPath &blendMover = SdfPath(),
-                                        bool drives = false) const;
+    /// does; with \p drives, only what the pose interpolators do. Either
+    /// takes from \p kept what stands there.
+    std::string _ComputeStructureDigest(
+        unsigned segments, _DigestFootprint *footprint = nullptr,
+        const SdfPath &blendMover = SdfPath(), bool drives = false,
+        const _DigestKept *kept = nullptr) const;
     /// What the digest writes for each connected input the prims at and
     /// under \p prim lead to (_ForEachConnectedInput), by its path, and the
     /// hash it writes for them all.

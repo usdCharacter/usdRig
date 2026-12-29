@@ -407,7 +407,8 @@ std::string
 RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                              _DigestFootprint *footprint,
                                              const SdfPath &blendMover,
-                                             bool drives) const
+                                             bool drives,
+                                             const _DigestKept *kept) const
 {
     // Compiled rig identity: canonical mover paths, schema
     // types, targets, mover execution ordinals, and the structural dependency
@@ -677,15 +678,44 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         digest += '|';
     };
 
+    // What \p write writes for \p path, as its hash, or the hash it left
+    // before. Of a footprint it is a part.
+    const auto appendPart = [&](const SdfPath &path, const auto &write) {
+        if (kept) {
+            const auto found = kept->parts->find(path);
+            if (found != kept->parts->end() &&
+                kept->stands(path, *found->second)) {
+                digest += found->second->hash;
+                if (footprint) {
+                    footprint->certain.Add(found->second->certain);
+                    footprint->parts.insert(*found);
+                }
+                return;
+            }
+        }
+        _CertainFootprint beside;
+        if (footprint) {
+            std::swap(beside, footprint->certain);
+        }
+        const size_t begin = digest.size();
+        write();
+        std::string hash = _DigestHash(digest.substr(begin));
+        digest.resize(begin);
+        digest += hash;
+        if (footprint) {
+            const auto part = std::make_shared<_DigestPart>();
+            part->hash = std::move(hash);
+            part->certain = std::move(footprint->certain);
+            footprint->certain = std::move(beside);
+            footprint->certain.Add(part->certain);
+            footprint->parts[path] = part;
+        }
+    };
+
     // A blend shape mover's shapes, as the hash of what they come to.
     const auto appendBlendInputs = [&](const UsdPrim &prim) {
         const size_t begin = digest.size();
-        for (const SdfPath &inputPath :
-             appendRelTargets(prim, _tokens->rigExecBlendInputs, true)) {
-            const UsdPrim input = _stage->GetPrimAtPath(inputPath);
-            if (!input) {
-                continue;
-            }
+        const auto appendInput = [&](const UsdPrim &input) {
             for (const TfToken &field : _kDigestBlendInputFieldTokens) {
                 appendAttributeBinding(input, field);
             }
@@ -712,6 +742,12 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 digest += std::to_string(activation);
                 digest += '|';
             }
+        };
+        for (const SdfPath &inputPath :
+             appendRelTargets(prim, _tokens->rigExecBlendInputs, true)) {
+            if (const UsdPrim input = _stage->GetPrimAtPath(inputPath)) {
+                appendPart(inputPath, [&] { appendInput(input); });
+            }
         }
         const std::string hash = _DigestHash(digest.substr(begin));
         digest.resize(begin);
@@ -719,9 +755,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
     };
     const auto appendInterpolators = [&]() {
         const size_t begin = digest.size();
-        for (const SdfPath &interpolatorPath :
-             _DiscoverPoseInterpolators(_stage, _rigPath)) {
-            RigExecPollStageReading();
+        const auto appendInterpolator = [&](const SdfPath &interpolatorPath) {
             const UsdPrim interpolator =
                 _stage->GetPrimAtPath(interpolatorPath);
             notePrim(interpolatorPath, interpolator
@@ -789,6 +823,13 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 digest += ';';
             }
             digest += '|';
+        };
+        for (const SdfPath &interpolatorPath :
+             kept ? kept->order
+                  : _DiscoverPoseInterpolators(_stage, _rigPath)) {
+            RigExecPollStageReading();
+            appendPart(interpolatorPath,
+                       [&] { appendInterpolator(interpolatorPath); });
         }
         const std::string hash = _DigestHash(digest.substr(begin));
         digest.resize(begin);

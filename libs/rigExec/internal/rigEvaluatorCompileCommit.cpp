@@ -698,6 +698,10 @@ RigExecRigEvaluator::_CompileCommit(_CompileAttempt &attempt)
             _rigState.digestGate = _MakeDigestGate(digestFootprints);
             std::move(std::begin(digestParts), std::end(digestParts),
                       std::begin(_rigState.digestGate.text));
+            // Splices look for the prims they change in it.
+            if (_editRoom) {
+                _rigState.digestGate.IndexPaths(_rigPath.GetString());
+            }
         });
     }
     return true;

@@ -29,6 +29,7 @@
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
@@ -213,6 +214,8 @@ public:
         if (ahead && _evaluator.GetBakedProgramBuildCount() != builds)
             _Fail(name, "taken up, it was compiled all the same");
         taken += _evaluator.GetBakedProgramSpliceCount() - splices;
+        if (builds && _evaluator.GetBakedProgramBuildCount() != builds)
+            ++compiled[_evaluator.GetSpliceRefusal()];
         if (spliced && (_evaluator.GetBakedProgramBuildCount() != builds ||
                         _evaluator.GetBakedProgramSpliceCount() != splices + 1))
             _Fail(name, "the program was not spliced");
@@ -284,6 +287,8 @@ public:
 
     /// Edits taken up without a compile, and steps the session sculpted at.
     size_t taken = 0, sculpted = 0;
+    /// Why the others took a compile, as the evaluator says, with how often.
+    std::map<std::string, int> compiled;
     /// Whether it goes on with programs made beside it now and then.
     bool takesOver = true;
     static std::string last;
@@ -599,6 +604,44 @@ TestMoverSwitch()
         s.Restore(before);
         living.Step("undone, the time too");
     }
+}
+
+// A compile remarks on normal offsets it leaves out, each time: an edit beside
+// such a shape is left to it. Once it has nothing to say, a splice asks only
+// about the shapes that changed, and one that comes to have them is asked.
+void
+TestRemarks()
+{
+    const std::string says = "a compile has something to say of a mover";
+    Scene s(Large());
+    const auto normals = [&s](const SdfPath &shape) {
+        SdfPathVector offsets;
+        s.stage->GetPrimAtPath(shape.AppendChild(kFull))
+            .GetRelationship(TfToken("rigExec:blendShape"))
+            .GetTargets(&offsets);
+        CHECK(offsets.size() == 1);
+        return s.stage->GetPrimAtPath(offsets.at(0))
+            .GetAttribute(TfToken("normalOffsets"));
+    };
+    const SdfPath remarked = s.Shapes()[0].path;
+    normals(remarked).Set(VtVec3fArray(2, GfVec3f(0, 1, 0)));
+    Living living(&s);
+    // The splice after a splice is what asks about less.
+    living.takesOver = false;
+    s.Add();
+    living.Step("beside a remark");
+    s.Add();
+    living.Step("beside it again");
+    CHECK(living.taken == 0 && living.compiled[says] == 2);
+    normals(remarked).Clear();
+    living.Step("nothing to remark on");
+    s.Add();
+    living.Step("a shape", true);
+    s.Add();
+    living.Step("another", true);
+    normals(s.Add()).Set(VtVec3fArray(2, GfVec3f(0, 1, 0)));
+    living.Step("one to remark on");
+    CHECK(living.compiled[says] == 3);
 }
 
 // Shapes that come and go, off and on, leave no more behind than they hold.
@@ -1170,6 +1213,7 @@ main(int argc, char **argv)
         TestDifference,
         TestSculptBesideOthers,
         TestMoverSwitch,
+        TestRemarks,
         TestRoom,
         TestStageReading,
         [] { TestRefill(false); },

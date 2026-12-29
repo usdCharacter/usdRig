@@ -884,6 +884,9 @@ RigExecRigEvaluator::_SettleCompiledRig(std::vector<std::string> *diagnostics)
                 _DigestGate gate;
                 digestMoved = _SettleStructureDigest(&gate) != _structureDigest;
                 if (!digestMoved) {
+                    // The text is the same, so what it spells is.
+                    gate.paths = std::move(_rigState.digestGate.paths);
+                    gate.pathRoot = std::move(_rigState.digestGate.pathRoot);
                     _rigState.digestGate = std::move(gate);
                 }
             }

@@ -145,6 +145,9 @@ _ValidateBlendShapeMover(const rigExec::RigExecMoverValidateContext &ctx,
     SdfPathVector inputs;
     prim.GetRelationship(_blendShapeTokens->blendInputs).GetTargets(&inputs);
     for (const SdfPath &inputPath : inputs) {
+        if (ctx.settled && (*ctx.settled)(inputPath)) {
+            continue;
+        }
         const UsdPrim input = stage->GetPrimAtPath(inputPath);
         if (!input) {
             continue;
