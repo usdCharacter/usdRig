@@ -289,6 +289,9 @@ struct RigExecSculptSession::_Impl {
     std::set<SdfPath> held;
     /// The shape whose pose stands on the evaluator.
     const void *standing = nullptr;
+    /// The time a shape was measured at last. The rig is made ready there: at
+    /// another one every input that may vary is read again.
+    UsdTimeCode time = UsdTimeCode::Default();
 
     /// Puts one value on the layer. The private stage has no other writer and
     /// its edit target is never used, so nothing can reach the layers it
@@ -466,8 +469,7 @@ bool
 RigExecSculptSession::Prepare(std::string *reason)
 {
     _impl->Follow();
-    const RigExecRigPose pose =
-        _impl->evaluator->Evaluate(UsdTimeCode::Default());
+    const RigExecRigPose pose = _impl->evaluator->Evaluate(_impl->time);
     if (!pose.valid && reason) {
         *reason = "the rig does not evaluate";
         if (!pose.diagnostics.empty()) {
@@ -755,6 +757,7 @@ RigExecPosedShape::_Impl::Evaluate(std::vector<GfVec3f> *points,
                                    std::vector<float> *shares)
 {
     ++evaluations;
+    session.time = pose.time;
     if (session.standing != this) {
         SetOverrides();
     }
