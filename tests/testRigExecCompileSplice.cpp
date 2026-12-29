@@ -858,6 +858,74 @@ TestRandom(Scene &s, unsigned seed, int steps)
     CHECK(living.sculpted * 2 >= size_t(steps));
 }
 
+/// A sculpt session takes up an edit, its undo and its redo: with the shape
+/// \p edit makes in hand, the first it ever holds, and with \p sample.
+void
+SessionThrough(const Scene &s, const SdfPath &sample, const std::string &name,
+               const std::function<SdfPath()> &edit)
+{
+    const auto session = RigExecSculptSession::Open(s.stage, s.rig, nullptr);
+    CHECK(session);
+    RigExecSculptPose on;
+    on.overrides = {
+        {sample.GetParentPath().AppendProperty(kWeight), VtValue(1.0f)}};
+    std::unique_ptr<RigExecPosedShape> shape;
+    size_t builds = session->GetBuildCount();
+    const auto prepare = [&](const char *what) {
+        std::string why;
+        if (!session->Prepare(&why)) {
+            ++failures;
+            std::printf("FAIL the session, %s%s: %s\n", name.c_str(), what,
+                        why.c_str());
+        }
+        if (session->GetBuildCount() != builds) {
+            ++failures;
+            std::printf("FAIL the session compiles for %s%s: %s\n",
+                        name.c_str(), what,
+                        session->GetSpliceRefusal().c_str());
+            builds = session->GetBuildCount();
+        }
+    };
+    const SdfLayerRefPtr before = s.Copy();
+    const SdfPath made = edit();
+    prepare("");
+    const SdfLayerRefPtr after = s.Copy();
+    const auto hold = [&] {
+        shape =
+            RigExecPosedShape::Open(session, made.AppendChild(kFull), nullptr);
+        if (!shape)
+            return false;
+        // As a stroke does: on, and offsets tried.
+        RigExecSculptPose pose;
+        pose.overrides = {{made.AppendProperty(kWeight), VtValue(1.0f)}};
+        return shape->Measure(pose).ok;
+    };
+    for (int round = 0; round < 2; ++round) {
+        CHECK(hold());
+        s.Restore(before);
+        prepare(", undone");
+        s.Restore(after);
+        prepare(", redone");
+        // Another is in hand.
+        shape = RigExecPosedShape::Open(session, sample, nullptr);
+        CHECK(shape && shape->Measure(on).ok);
+        s.Restore(before);
+        prepare(", undone with another in hand");
+        s.Restore(after);
+        prepare(", redone with another in hand");
+    }
+    s.Restore(before);
+}
+
+void
+TestSession(Scene &s, const SdfPath &sample)
+{
+    SessionThrough(s, sample, "a duplicate", [&] {
+        return RigExecDuplicateShape(s.stage, sample.GetParentPath(), "Twin");
+    });
+    SessionThrough(s, sample, "a pose", [&] { return s.AddPose(0.77f); });
+}
+
 /// Odd seeds go over shapes the program keeps fixed.
 void
 TestRandom(unsigned seed, int steps)
@@ -877,9 +945,20 @@ main(int argc, char **argv)
     // steps run one longer; a file, a rig, a mesh and an avar after them, on
     // that character.
     std::vector<std::function<void()>> tests = {
-        TestDifference,         TestSculptBesideOthers,
-        TestMoverSwitch,        TestRoom,
-        TestLastOfLayer,        [] { TestPoses(false); },
+        TestDifference,
+        TestSculptBesideOthers,
+        TestMoverSwitch,
+        TestRoom,
+        TestLastOfLayer,
+        [] { TestPoses(false); },
+        [] {
+            Scene s(Large());
+            const SdfPath sample = s.Shapes()[0].samples[0].path;
+            TestSession(s, sample);
+            // In a layer that says nothing else of the mover.
+            s.stage->SetEditTarget(s.stage->GetSessionLayer());
+            TestSession(s, sample);
+        },
         [] { TestPoses(true); }};
     for (const ShapeStageOptions &options : {Large(), ShapeStageOptions()}) {
         tests.push_back([options] { TestEachEdit(options, false); });
