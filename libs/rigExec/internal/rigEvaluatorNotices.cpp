@@ -521,9 +521,16 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
                 fields.end()) {
                 return true;
             }
-            const TfToken now =
-                attribute ? attribute.GetTypeName().GetAsToken() : TfToken();
-            if (now != found->second) {
+            // A default given over samples in a weaker layer, or taken
+            // away from over them, names no sample and moves the count.
+            _CertainFootprint::SampleRead now;
+            if (attribute) {
+                now.type = attribute.GetTypeName().GetAsToken();
+                now.samples = attribute.GetNumTimeSamples();
+                if (found->second.state >= 0)
+                    now.state = _SampleState(attribute);
+            }
+            if (!(now == found->second)) {
                 return true;
             }
         }

@@ -476,10 +476,25 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         }
     };
     // An attribute a connection walk writes the type and sample count of.
+    // \p state: _SampleState where the digest writes that too.
     const auto noteSamples = [footprint](const SdfPath &path,
-                                         const TfToken &type) {
+                                         const UsdAttribute &attribute,
+                                         bool state = false) {
         if (footprint && path.IsPropertyPath()) {
-            footprint->certain.sampleCountReads.insert_or_assign(path, type);
+            _CertainFootprint::SampleRead read;
+            if (attribute) {
+                read.type = attribute.GetTypeName().GetAsToken();
+                read.samples = attribute.GetNumTimeSamples();
+                if (state)
+                    read.state = _SampleState(attribute);
+            }
+            // One written both ways keeps its state.
+            const auto [at, inserted] =
+                footprint->certain.sampleCountReads.try_emplace(path, read);
+            if (!inserted) {
+                read.state = std::max(read.state, at->second.state);
+                at->second = std::move(read);
+            }
         }
     };
     // THE CERTAIN FOOTPRINT: what this call wrote that an edit can be seen
@@ -591,7 +606,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                                 const TfToken &name) {
         const UsdAttribute attr = prim.GetAttribute(name);
         if (!attr && prim) {
-            noteSamples(prim.GetPath().AppendProperty(name), TfToken());
+            noteSamples(prim.GetPath().AppendProperty(name), UsdAttribute());
         }
         digest += name.GetString();
         digest += "@sources=";
@@ -610,7 +625,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 }
                 digest += pathText(a.GetPath());
                 // Its type and sample count are written below.
-                noteSamples(a.GetPath(), a.GetTypeName().GetAsToken());
+                noteSamples(a.GetPath(), a);
                 const auto frameInputs = appendRelTargets(
                     a.GetPrim(), _tokens->rigExecPoseInputs, false);
                 for (const SdfPath &input : frameInputs)
@@ -624,7 +639,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                     const UsdAttribute sourceAttr =
                         _stage->GetAttributeAtPath(source);
                     if (!sourceAttr) {
-                        noteSamples(source, TfToken());
+                        noteSamples(source, UsdAttribute());
                         digest += "missing:";
                         digest += pathText(source);
                         digest += ',';
@@ -2337,9 +2352,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                         ":samples=" +
                                         std::to_string(
                                             attribute.GetNumTimeSamples());
-                                    noteSamples(
-                                        path,
-                                        attribute.GetTypeName().GetAsToken());
+                                    noteSamples(path, attribute, true);
                                     // A uniform structure attribute is compiled
                                     // layout, so its Default value is rig identity.
                                     if (attribute.GetVariability() ==

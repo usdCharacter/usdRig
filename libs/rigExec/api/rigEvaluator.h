@@ -1122,7 +1122,22 @@ private:
         /// type it wrote (empty where it wrote "missing"): the walk writes
         /// each one's type and time-sample count, never its value, so only
         /// a sample, a retype or the attribute appearing moves the digest.
-        std::unordered_map<SdfPath, TfToken, SdfPath::Hash> sampleCountReads;
+        /// And the count: a default given over samples in a weaker layer,
+        /// or taken away again, moves it and names no sample.
+        struct SampleRead {
+            TfToken type;
+            size_t samples = 0;
+            /// Where the digest wrote more of the attribute than that:
+            /// whether a value is authored, whether it is blocked, and its
+            /// variability (_SampleState). -1 where it did not.
+            int state = -1;
+            bool operator==(const SampleRead &other) const
+            {
+                return type == other.type && samples == other.samples &&
+                       state == other.state;
+            }
+        };
+        std::unordered_map<SdfPath, SampleRead, SdfPath::Hash> sampleCountReads;
         /// Adds what another part of the digest wrote.
         void Add(const _CertainFootprint &wrote);
     };
