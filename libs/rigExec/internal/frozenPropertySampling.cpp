@@ -4,6 +4,8 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/parallel.h"
+#include "pxr/base/work/loops.h"
 #include <algorithm>
 #include <set>
 
@@ -111,7 +113,7 @@ _OrderDiscoveredChains(
                     return;
                 }
                 if (chains.count(a.GetPath())) {
-                    dependsOn[consumer].insert(a.GetPath());
+                    dependsOn.at(consumer).insert(a.GetPath());
                 }
                 SdfPathVector connections;
                 if (a.HasAuthoredConnections()) {
@@ -158,20 +160,35 @@ _OrderDiscoveredChains(
             }
         };
 
-    for (const auto &[target, revisions] : chains) {
-        for (const _ChainMoverDesc &revision : revisions) {
-            const UsdPrim mover = stage->GetPrimAtPath(revision.moverPath);
-            addPrimDependencies(target, mover);
-            SdfPathVector weights;
-            if (const UsdRelationship rel =
-                    mover.GetRelationship(_tokens->rigExecWeightObject)) {
-                rel.GetTargets(&weights);
-            }
-            std::set<SdfPath> visitedWeights;
-            for (const SdfPath &weight : weights) {
-                addWeightDependencies(target, weight, &visitedWeights);
+    // Each chain's edges are its own, so they are found on the pool.
+    std::vector<const std::pair<const SdfPath, std::vector<_ChainMoverDesc>> *>
+        entries;
+    entries.reserve(chains.size());
+    for (const auto &entry : chains) {
+        entries.push_back(&entry);
+    }
+    const auto findEdges = [&](size_t begin, size_t end) {
+        for (size_t c = begin; c < end; ++c) {
+            const auto &[target, revisions] = *entries[c];
+            for (const _ChainMoverDesc &revision : revisions) {
+                const UsdPrim mover = stage->GetPrimAtPath(revision.moverPath);
+                addPrimDependencies(target, mover);
+                SdfPathVector weights;
+                if (const UsdRelationship rel =
+                        mover.GetRelationship(_tokens->rigExecWeightObject)) {
+                    rel.GetTargets(&weights);
+                }
+                std::set<SdfPath> visitedWeights;
+                for (const SdfPath &weight : weights) {
+                    addWeightDependencies(target, weight, &visitedWeights);
+                }
             }
         }
+    };
+    if (RigExecParallelEvaluationEnabled()) {
+        WorkParallelForN(entries.size(), findEdges);
+    } else {
+        findEdges(0, entries.size());
     }
 
     std::map<SdfPath, int> colour;
