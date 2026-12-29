@@ -1263,6 +1263,13 @@ struct RigExecBakedOpInjection {
     std::vector<std::pair<std::string, RigExecOutputId>> outputs;
 };
 
+inline uint64_t
+RigExecBakedNextInstance()
+{
+    static std::atomic<uint64_t> last{0};
+    return ++last;
+}
+
 struct RigExecBakedProgramImpl {
     using ConstraintArrays = RigExecBakedConstraintArray;
     using NativeXformSource = RigExecBakedNativeXformSource;
@@ -1823,7 +1830,7 @@ struct RigExecBakedProgramImpl {
     /// Body reads counted under purityAudit. Relaxed, because nothing is
     /// published through it; the test thread reads it after the run joins.
     /// A copy or move starts at zero, so it does not make the program
-    /// immovable; _CloneImpl copies purityAudit and zeroes this, so a frozen
+    /// immovable; a clone copies purityAudit and zeroes this, so a frozen
     /// clone counts its own.
     struct PurityCounter {
         std::atomic<uint64_t> count{0};
@@ -1879,6 +1886,9 @@ struct RigExecBakedProgramImpl {
     /// and cleared, which the snapshot's own state has never seen.
     uint64_t valueEditSerial = 0;
     std::vector<uint64_t> editSerial;
+    /// Tells this program from any other of the process, one that stood at
+    /// the same address included.
+    const uint64_t instance = RigExecBakedNextInstance();
     /// How many splices changed what the program reads (bakedSplice.h).
     uint64_t spliceSerial = 0;
     /// Whether each chain's base read at all last run.
@@ -2389,10 +2399,6 @@ struct RigExecBakedProgramImpl {
     /// every memoized leaf and check it, and the vector's digest, against
     /// the unmemoized answer.
     bool verifyFrozenStatic = false;
-    /// RIGEXEC_VERIFY_CLONE_KEYS, read by RigExecFreezeProgram: an inherited
-    /// clone verdict is also computed and a disagreement counted here.
-    bool verifyCloneKeys = false;
-    size_t cloneVerdictMismatches = 0;
     /// The reads after the head tier that a chain result or a record can
     /// answer (RigExecBakedReaderWalk), bound at Build; per walk, whether
     /// something it depends on moved this run (RigExecBakedNoteReaderWalks)
@@ -3615,10 +3621,10 @@ bool RigExecBakedRunOpBatchNodes(RigExecBakedProgramImpl *program,
                                  RigExecBakedStep *const *steps, size_t count);
 void RigExecBakedPublishOpOutputs(const RigExecBakedProgramImpl &program,
                                   RigExecRigPose *pose);
-/// A clone's own run of the source's op nodes, pointed at the clone.
-bool RigExecBakedCloneOpState(const RigExecBakedProgramImpl &source,
-                              RigExecBakedProgramImpl *clone,
-                              std::string *error);
+/// A new run of \p program's op nodes at the values edits left them, that has
+/// run none of them.
+bool RigExecBakedMakeOpState(RigExecBakedProgramImpl *program,
+                             std::string *error);
 /// Op value \p slot's version in \p domain (OpValue or OpGroupValue).
 bool RigExecBakedOpValueVersion(const RigExecBakedProgramImpl &program,
                                 RigExecBakedSlotDomain domain, uint32_t slot,

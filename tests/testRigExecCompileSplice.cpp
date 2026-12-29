@@ -8,6 +8,7 @@
 #include "rigExecAuthoring/stageEdit.h"
 
 #include "rigExec/api/bakedProgram.h"
+#include "rigExec/api/frozenContext.h"
 #include "rigExec/api/posedShape.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramCompare.h"
@@ -225,6 +226,8 @@ public:
         at("at a time", UsdTimeCode(5), {});
         at("at another", UsdTimeCode(8), {});
         at("back", rest, {});
+        _Background(name);
+        _Evaluate(name, "back from the background", fresh, rest, {}, false);
         const std::vector<RigExecShapeInfo> shapes = _scene->Shapes();
         // The newest of many: a few of a character's shapes stand for all.
         for (size_t i = shapes.size() > 12 ? shapes.size() - 12 : 0;
@@ -282,6 +285,70 @@ private:
     {
         return RigExecBakedProgramClosedSteps(
             RigExecBakedProgramAccess::StepGraph(*evaluator.GetBakedProgram()));
+    }
+
+    /// A frame a background lane makes, and what it is to be.
+    struct _Frame {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        RigExecFrameInputs inputs;
+        RigExecFrozenEvalContext context;
+        RigExecRigPose live;
+    };
+
+    void _CheckFrame(const std::string &name, _Frame *frame)
+    {
+        frame->context.frozen = frame->frozen.get();
+        const RigExecRigPose made = RigExecEvaluateFrozen(
+            frame->context, frame->inputs, RigExecMakeProductionStepRunner());
+        RigExecRigPose compared;
+        RigExecComparePoses(frame->live, made, &compared);
+        if (!made.valid || compared.comparisonMismatches)
+            _Fail(name, made.valid ? compared.diagnostics.empty()
+                                         ? "another pose"
+                                         : compared.diagnostics[0]
+                                   : "declined");
+    }
+
+    /// The program frozen before the edit makes the frame it was to make, and
+    /// so does the edited one, frozen a little at a time while the live one
+    /// goes on.
+    void _Background(const std::string &name)
+    {
+        if (_kept.frozen)
+            _CheckFrame(name + ", a frame of before", &_kept);
+        _kept = _Frame();
+        std::string error;
+        auto state = RigExecProgramFreezer::State::Working;
+        // A frame of another time falls between any two steps, however short
+        // a step is; the last few go on undisturbed.
+        for (int step = 0; state == RigExecProgramFreezer::State::Working;
+             ++step) {
+            state = _freezer.Step(_evaluator, step < 40 ? 0.05 : 5.0,
+                                  &_kept.frozen, &error);
+            _evaluator.Evaluate(UsdTimeCode(1 + step % 7));
+        }
+        const UsdTimeCode time(6);
+        if (state != RigExecProgramFreezer::State::Done ||
+            !RigExecSampleFrameInputs(_evaluator, time, {}, &_kept.inputs,
+                                      &error)) {
+            _Fail(name, "not frozen: " + error);
+            _kept = _Frame();
+            return;
+        }
+        _kept.context.compiledRigSignature =
+            _evaluator.GetCompiledRigSignature();
+        _kept.context.slotCount =
+            _evaluator.GetBakedProgram()->GetProviderCount();
+        _kept.context.varyingInputCount = _kept.inputs.values.size();
+        if (_evaluator.GetPublishWeightFields())
+            _kept.context.flags |= kRigExecFrozenPublishWeightFields;
+        if (_evaluator.GetSolverGuidesEnabled())
+            _kept.context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        _kept.live = _evaluator.Evaluate(time);
+        _CheckFrame(name + ", a frame of the background", &_kept);
+        // The next edit comes in the middle of a copy.
+        std::shared_ptr<const RigExecFrozenProgram> none;
+        _freezer.Step(_evaluator, 0.05, &none);
     }
 
     /// The steps the last run ran, but for room, which runs nothing.
@@ -382,6 +449,8 @@ private:
     Scene *_scene;
     RigExecRigEvaluator _evaluator;
     size_t _steps = 0;
+    _Frame _kept;
+    RigExecProgramFreezer _freezer;
     std::shared_ptr<RigExecSculptSession> _session;
 };
 

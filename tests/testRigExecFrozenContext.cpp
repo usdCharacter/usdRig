@@ -2368,8 +2368,8 @@ CheckFrozenWeightFramesMatchLive(RigExecRigEvaluator *evaluator,
                 CHECK(placementSteps.count(entry.step) == 1);
                 CHECK(ranPlacements.insert(entry.step).second);
             }
-        // Both jobs branch from a completed same-time snapshot.
-        CHECK(ranPlacements.empty());
+        // A lane's first job runs every op, its second holds them all.
+        CHECK(repeat ? ranPlacements.empty() : ranPlacements == placementSteps);
     }
     return frozen;
 }
@@ -3280,8 +3280,7 @@ def Xform "Asset"
         ++failures;
         return;
     }
-    // A completed unmodified snapshot carries its owned output payloads and
-    // signatures. Its first held job must not become an artificial cold run.
+    // A lane's first job runs every op; the next runs what it moves.
     auto completedWorkspace = RigExecCreateFrozenWorkspace(frozen);
     CHECK(completedWorkspace);
     if (completedWorkspace) {
@@ -3297,7 +3296,13 @@ def Xform "Asset"
             completedContext, held, RigExecMakeProductionStepRunner(),
             RigExecCancellationToken(), &completedReport);
         CHECK(completedReport.ran && completed.valid);
-        CHECK(completedReport.region.empty());
+        CHECK(!completedReport.region.empty());
+        RigExecFrozenRunReport heldReport;
+        CHECK(RigExecEvaluateFrozen(completedContext, held,
+                                    RigExecMakeProductionStepRunner(),
+                                    RigExecCancellationToken(), &heldReport)
+                  .valid);
+        CHECK(heldReport.ran && heldReport.region.empty());
         completedContext.varyingInputCount = moved.values.size();
         RigExecFrozenRunReport independentReport;
         const auto independent = RigExecEvaluateFrozen(
@@ -3314,10 +3319,9 @@ def Xform "Asset"
     GfMatrix4d poison(1.0);
     poison.SetTranslate(GfVec3d(0, 100, 0));
     auto corruptProgram = std::make_shared<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*poisoned->program, corruptProgram.get());
+    frozenDetail::_CloneForLane(*poisoned->program, corruptProgram.get());
     corruptProgram->volumePlacement[size_t(guideSlot->second)] =
         RigExecToRr(poison);
-    frozenDetail::_SettleCloneVerdict(corruptProgram.get());
     auto corruptSnapshot = std::make_shared<RigExecFrozenProgram>(*poisoned);
     corruptSnapshot->program = std::move(corruptProgram);
     poisoned = std::move(corruptSnapshot);
@@ -5827,7 +5831,6 @@ TestSparseRawDefaultFrozenLifecycle()
         const auto warm = RunWarmingJob(&evaluator, rig, frozen, inputs,
                                         &cancellation, nullptr);
         CheckPosesBitIdentical("sparse rawDefault frozen", live, warm);
-        CHECK(warm.executedOpCount == 0);
         const auto held = evaluator.Evaluate(UsdTimeCode(1));
         CHECK(held.executedOpCount == 0);
     };
@@ -6075,7 +6078,6 @@ TestRangeChainWarmsBitIdentical()
         RunWarmingJob(&evaluator, rig, frozen, at1, &cancellation, nullptr);
     CheckPosesBitIdentical("range chain frame 1", live1, warm1);
     CheckJobAccepted("range chain frame 1", at1, warm1);
-    CHECK(warm1.executedOpCount == 0);
     RigExecFrameInputs at2;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(2.0), noOverrides,
                                    &at2, &error));
@@ -7225,9 +7227,9 @@ TestOpMatrixCloneKeepsLookups()
 // A weighted Range matrix runs as op nodes in a frozen job too: Move reads
 // a dense painted packet and Tilt a sparse one from their packet nodes, and
 // both read an animated rigExec:weightBlend through a per-frame lookup that
-// their range steps read directly. At frames 2 and 3 neither head reruns in
-// the job, only their groups behind Raise, so the clone's looked-up blend
-// is the one CopyOpLookups carried from the source.
+// their range steps read directly. The clone's own run looks both up in its
+// first job; at the later frames neither head reruns, only their groups
+// behind Raise, which read the blend that job left.
 void
 TestWeightedOpMatrixClone()
 {
@@ -8788,6 +8790,8 @@ TestUnboundConstraintArrayKeysIgnoreEmptyRows()
     context.compiledRigSignature = evaluator.GetCompiledRigSignature();
     context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
     context.varyingInputCount = inputs.values.size();
+    // A lane's first job runs every op.
+    bool first = true;
     const auto run = [&](const char *label, bool expectConstraint,
                          bool valid = true) {
         RigExecFrozenRunReport report;
@@ -8798,7 +8802,8 @@ TestUnboundConstraintArrayKeysIgnoreEmptyRows()
         const bool executed = std::any_of(
             report.region.begin(), report.region.end(),
             [&](const auto &entry) { return entry.kind == "Constraint"; });
-        CHECK(executed == expectConstraint);
+        CHECK(executed == expectConstraint || first);
+        first = false;
         if (!expectConstraint)
             CheckPosesBitIdentical(label, baseline, pose);
         return pose;
@@ -9874,7 +9879,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
         // The frozen worker, as a job clones it, with the poisoned final
         // frame.
         auto worker = std::make_unique<frozenDetail::_FrozenWorker>();
-        frozenDetail::_CloneImpl(*frozen->program, &worker->B);
+        frozenDetail::_CloneForLane(*frozen->program, &worker->B);
         CHECK(finIndex < worker->B.fin.size() &&
               stepIndex < worker->B.steps.size());
         if (finIndex >= worker->B.fin.size() ||
@@ -9889,10 +9894,7 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
         worker->B.stage = UsdStageRefPtr();
         // A non-finite landmark of a valid frame stops the frame with the
         // op's error, frozen and live alike, and places nothing.
-        const auto fails = [&](RigExecBakedProgramImpl &copy,
-                               const RigExecBakedProgramImpl &source) {
-            std::string why;
-            CHECK(RigExecBakedCloneOpState(source, &copy, &why));
+        const auto fails = [&](RigExecBakedProgramImpl &copy) {
             copy.fin[finIndex] = poisoned;
             const RrMat4r before = copy.volumePlacement[slot];
             RigExecBakedStep &step = copy.steps[stepIndex];
@@ -9910,10 +9912,10 @@ TestFrozenVolumePlacementUsesTheSharedGate(const std::string &examplesDir)
                                 : step.diagnostics[0].c_str());
             return failed && copy.volumePlacement[slot] == before;
         };
-        CHECK(fails(worker->B, *frozen->program));
+        CHECK(fails(worker->B));
         auto liveCopy = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(B, liveCopy.get());
-        CHECK(fails(*liveCopy, B));
+        frozenDetail::_CloneForLane(B, liveCopy.get());
+        CHECK(fails(*liveCopy));
     }
 }
 
@@ -10601,25 +10603,6 @@ TestFrozenEnvelopeVolumesRecovery(const std::string &examples)
     }
 }
 
-// RIGEXEC_VERIFY_CLONE_KEYS set to \p on for one scope (a freeze inside it
-// reads it), and put back as it was after.
-struct _CloneKeysJudgeScope {
-    explicit _CloneKeysJudgeScope(bool on)
-        : before(TfGetenv("RIGEXEC_VERIFY_CLONE_KEYS"))
-    {
-        TfSetenv("RIGEXEC_VERIFY_CLONE_KEYS", on ? "1" : "0");
-    }
-    ~_CloneKeysJudgeScope()
-    {
-        if (before.empty()) {
-            TfUnsetenv("RIGEXEC_VERIFY_CLONE_KEYS");
-        } else {
-            TfSetenv("RIGEXEC_VERIFY_CLONE_KEYS", before);
-        }
-    }
-    const std::string before;
-};
-
 // A freeze shares the live program's cone table rather than copying it, and
 // so does every lane cloned from the snapshot. A rebuild publishes a new
 // table; the snapshot and its lane keep the one they share.
@@ -10680,8 +10663,7 @@ TestAFreezeSharesTheConeTable(const std::string &examplesDir)
     CHECK(unchanged && unchanged->program == frozen->program);
     CHECK(unchanged && unchanged->bindings == frozen->bindings);
     auto lane = std::make_unique<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*frozen->program, lane.get(),
-                             frozenDetail::_CloneVerdict::Inherit);
+    frozenDetail::_CloneForLane(*frozen->program, lane.get());
     CHECK(lane->cones.cone.get() == table);
     CHECK(lane->compiledProviderProgram.get() == providers);
 
@@ -10704,13 +10686,10 @@ TestAFreezeSharesTheConeTable(const std::string &examplesDir)
     CHECK(lane->cones.cone.get() == table);
 }
 
-// A lane inherits its snapshot's settled clone verdict, and the judge
-// (RIGEXEC_VERIFY_CLONE_KEYS, read at freeze) agrees with it. Patched jobs
-// place their inputs in a private lane and agree with live. A key edited
-// after the settle is caught by the judge, which counts
-// without deciding, and a settle turns the verdict cold.
+// A job on a workspace, one without, and one on a patched snapshot equal live,
+// and a patch shares its base's program.
 void
-TestAWorkspaceInheritsTheVerdict()
+TestAPatchSharesTheProgram()
 {
     _TinyRigOptions options;
     options.staticTx = true;
@@ -10723,51 +10702,22 @@ TestAWorkspaceInheritsTheVerdict()
     CHECK(evaluator.Compile());
     CHECK(evaluator.Evaluate(UsdTimeCode(1.0)).valid);
     CHECK(evaluator.Evaluate(UsdTimeCode(2.0)).valid);
-    std::shared_ptr<const RigExecFrozenProgram> unjudged, frozen;
-    {
-        const _CloneKeysJudgeScope judge(false);
-        CHECK(RigExecFreezeProgram(evaluator, &unjudged, &error));
-    }
-    {
-        const _CloneKeysJudgeScope judge(true);
-        CHECK(RigExecFreezeProgram(evaluator, &frozen, &error));
-    }
-    CHECK(unjudged && frozen);
-    if (!unjudged || !frozen) {
-        std::printf("FAIL inherited verdict: freeze refused: %s\n",
-                    error.c_str());
-        ++failures;
+    std::shared_ptr<const RigExecFrozenProgram> base, patched;
+    CHECK(RigExecFreezeProgram(evaluator, &base, &error));
+    CHECK(base);
+    if (!base)
         return;
-    }
-    CHECK(!unjudged->program->verifyCloneKeys);
-    CHECK(frozen->program->verifyCloneKeys);
-    // A completed run's snapshot: its keys stand.
-    CHECK(frozen->program->opAdapter.everRan);
-    {
-        auto inherited = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(*frozen->program, inherited.get(),
-                                 frozenDetail::_CloneVerdict::Inherit);
-        auto computed = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(*frozen->program, computed.get());
-        CHECK(inherited->opAdapter.everRan ==
-              frozen->program->opAdapter.everRan);
-        CHECK(inherited->opAdapter.everRan == computed->opAdapter.everRan);
-        CHECK(inherited->opAdapter.retainedFirst ==
-              computed->opAdapter.retainedFirst);
-        CHECK(inherited->verifyCloneKeys);
-        CHECK(inherited->cloneVerdictMismatches == 0);
-    }
     RigExecFrameInputs at3;
     CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {}, &at3,
                                    &error));
     const RigExecRigPose warmed3 =
-        RunWarmingJob(&evaluator, rig, frozen, at3, &cancellation, nullptr);
-    auto workspace = RigExecCreateFrozenWorkspace(frozen);
+        RunWarmingJob(&evaluator, rig, base, at3, &cancellation, nullptr);
+    auto workspace = RigExecCreateFrozenWorkspace(base);
     CHECK(workspace);
     RigExecRigPose laned3;
     if (workspace) {
         RigExecFrozenEvalContext context;
-        context.frozen = frozen.get();
+        context.frozen = base.get();
         context.workspace = workspace.get();
         context.compiledRigSignature = evaluator.GetCompiledRigSignature();
         context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
@@ -10777,101 +10727,30 @@ TestAWorkspaceInheritsTheVerdict()
     }
     const RigExecRigPose live3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(live3.valid);
-    CheckPosesBitIdentical("an inherited verdict's job, frame 3", live3,
-                           warmed3);
-    CheckPosesBitIdentical("an inherited verdict's workspace, frame 3", live3,
-                           laned3);
+    CheckPosesBitIdentical("a snapshot's job, frame 3", live3, warmed3);
+    CheckPosesBitIdentical("a snapshot's workspace, frame 3", live3, laned3);
 
-    // A key that no longer describes its bytes, on a copy whose verdict was
-    // deferred (the source's, as copied).
-    auto poisoned = std::make_unique<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*frozen->program, poisoned.get(),
-                             frozenDetail::_CloneVerdict::Defer);
-    CHECK(poisoned->opAdapter.everRan);
-    bool edited = false;
-    for (const auto &op : poisoned->opGraph->ops) {
-        for (const auto id : op.descriptor.writes) {
-            if (!edited && id < poisoned->opAdapter.values.size() &&
-                poisoned->opAdapter.values[size_t(id)].initialized) {
-                poisoned->opAdapter.values[size_t(id)].key.push_back('\x01');
-                edited = true;
-            }
-        }
-    }
-    CHECK(edited);
-    for (const bool judged : {true, false}) {
-        poisoned->verifyCloneKeys = judged;
-        auto inherited = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(*poisoned, inherited.get(),
-                                 frozenDetail::_CloneVerdict::Inherit);
-        CHECK(inherited->opAdapter.everRan);
-        CHECK(inherited->cloneVerdictMismatches == (judged ? 1u : 0u));
-    }
-    frozenDetail::_SettleCloneVerdict(poisoned.get());
-    CHECK(!poisoned->opAdapter.everRan);
-    CHECK(poisoned->opAdapter.retainedFirst.empty());
-    {
-        auto inherited = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(*poisoned, inherited.get(),
-                                 frozenDetail::_CloneVerdict::Inherit);
-        CHECK(!inherited->opAdapter.everRan);
-        CHECK(inherited->opAdapter.retainedFirst.empty());
-    }
-
-    // A patch shares the completed history. The worker places the changed
-    // constant through its normal input path before checking graph keys.
-    UsdStageRefPtr patchStage = MakeTinyRigWith(options);
-    RigExecRigEvaluator patchEvaluator(patchStage, rig);
-    CHECK(patchEvaluator.Compile());
-    CHECK(patchEvaluator.Evaluate(UsdTimeCode(1.0)).valid);
-    CHECK(patchEvaluator.Evaluate(UsdTimeCode(2.0)).valid);
-    std::shared_ptr<const RigExecFrozenProgram> base, patched;
-    {
-        const _CloneKeysJudgeScope judge(true);
-        CHECK(RigExecFreezeProgram(patchEvaluator, &base, &error));
-    }
-    CHECK(base != nullptr);
-    if (!base) {
-        return;
-    }
-    CHECK(base->program->opAdapter.everRan);
-    patchStage->GetAttributeAtPath(SdfPath("/Asset/Rig/AlongX.avars:tx"))
+    stage->GetAttributeAtPath(SdfPath("/Asset/Rig/AlongX.avars:tx"))
         .Set(TinyTx(2.0) + 1.5);
-    const RigExecBakedProgram *liveProgram = patchEvaluator.GetBakedProgram();
+    const RigExecBakedProgram *liveProgram = evaluator.GetBakedProgram();
     CHECK(liveProgram != nullptr);
-    if (!liveProgram) {
+    if (!liveProgram)
         return;
-    }
     RigExecFrameInputs patchedAt3;
-    CHECK(RigExecSampleFrameInputs(patchEvaluator, UsdTimeCode(3.0), {},
-                                   &patchedAt3, &error));
-    const RigExecRigPose patchedLive3 =
-        patchEvaluator.Evaluate(UsdTimeCode(3.0));
+    CHECK(RigExecSampleFrameInputs(evaluator, UsdTimeCode(3.0), {}, &patchedAt3,
+                                   &error));
+    const RigExecRigPose patchedLive3 = evaluator.Evaluate(UsdTimeCode(3.0));
     CHECK(patchedLive3.valid);
     CHECK(
         RigExecPatchFrozenAvarConstants(*base, *liveProgram, &patched, &error));
-    CHECK(patched != nullptr);
-    if (!patched) {
+    CHECK(patched);
+    if (!patched)
         return;
-    }
-    CHECK(patched->program->verifyCloneKeys);
-    CHECK(patched->program->compiledProviderProgram ==
-          base->program->compiledProviderProgram);
     CHECK(patched->program == base->program);
     CHECK(patched->bindings == base->bindings);
     CHECK(patched->avarPatch);
-    CHECK(patched->program->opAdapter.everRan);
-    {
-        auto inherited = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(*patched->program, inherited.get(),
-                                 frozenDetail::_CloneVerdict::Inherit);
-        auto computed = std::make_unique<RigExecBakedProgramImpl>();
-        frozenDetail::_CloneImpl(*patched->program, computed.get());
-        CHECK(inherited->opAdapter.everRan == computed->opAdapter.everRan);
-        CHECK(inherited->cloneVerdictMismatches == 0);
-    }
     const RigExecRigPose patchedWarm3 = RunWarmingJob(
-        &patchEvaluator, rig, patched, patchedAt3, &cancellation, nullptr);
+        &evaluator, rig, patched, patchedAt3, &cancellation, nullptr);
     CheckPosesBitIdentical("a patched snapshot's job, frame 3", patchedLive3,
                            patchedWarm3);
 }
@@ -11362,7 +11241,7 @@ main(int argc, char **argv)
     TestBurstBuildIntoNullDeclines();
     // Clone verdicts, shared cones, blend delta buffers and
     // clone scratch.
-    TestAWorkspaceInheritsTheVerdict();
+    TestAPatchSharesTheProgram();
     if (argc > 1) {
         TestAFreezeSharesTheConeTable(argv[1]);
     }

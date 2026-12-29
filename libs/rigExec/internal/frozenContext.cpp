@@ -5,7 +5,10 @@
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/api/frameCache.h"
 #include "rigExec/internal/generation.h"
+#include "pxr/base/work/loops.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <optional>
 #include <set>
@@ -326,16 +329,82 @@ RigExecMakeProductionStepRunner()
     };
 }
 
-bool
-RigExecBindChainSampleInputs(const RigExecRigEvaluator &evaluator,
-                             RigExecChainSampleBindings *out,
-                             std::string *error)
+namespace {
+
+// One chain of the evaluator's, every input of its revisions bound.
+RigExecChainSampleChain
+_BindChain(const RigExecRigEvaluator &evaluator, const UsdStageRefPtr &stage,
+           const SdfPath &targetPath,
+           const std::vector<_ChainMoverDesc> &movers)
 {
-    const auto fail = [&error](const std::string &why) {
+    const auto &T = *_tokens;
+    RigExecChainSampleChain chain;
+    chain.targetPath = targetPath;
+    chain.target = stage->GetAttributeAtPath(targetPath);
+    if (chain.target) {
+        chain.targetQuery = UsdAttributeQuery(chain.target);
+        chain.valueType = chain.target.GetTypeName();
+    }
+    for (const _ChainMoverDesc &mover : movers) {
+        RigExecChainSampleRevision revision;
+        revision.moverPath = mover.moverPath;
+        revision.moverPrim = stage->GetPrimAtPath(mover.moverPath);
+        if (const UsdRelationship rel =
+                revision.moverPrim.GetRelationship(T.rigExecWeightObject)) {
+            rel.GetTargets(&revision.weightObjects);
+        }
+        const UsdPrim &prim = revision.moverPrim;
+        revision.enabled = _BindChainInput(prim, T.inputsEnabled);
+        revision.defaultWeight = _BindChainInput(prim, T.inputsDefaultWeight);
+        revision.operation = _BindChainInput(prim, T.rigExecOperation);
+        revision.value = _BindChainInput(prim, T.inputsValue);
+        revision.minimum = _BindChainInput(prim, T.inputsMin);
+        revision.maximum = _BindChainInput(prim, T.inputsMax);
+        revision.keys = _BindChainInput(prim, T.inputsKeys);
+        revision.tangents = _BindChainInput(prim, T.inputsTangents);
+        chain.revisions.push_back(std::move(revision));
+    }
+    for (const RigExecPhasedConnection &connection :
+         evaluator.GetPhasedConnections()) {
+        if (connection.target == targetPath) {
+            chain.phased.push_back(connection);
+        }
+    }
+    return chain;
+}
+
+} // namespace
+
+struct RigExecChainBinder::Impl {
+    uint64_t compiledRig = 0, edits = 0;
+    std::map<SdfPath, std::vector<_ChainMoverDesc>> movers;
+    std::vector<SdfPath> order;
+    RigExecChainSampleBindings bound;
+    /// By place in `order`.
+    std::vector<char> done;
+};
+
+RigExecChainBinder::RigExecChainBinder() = default;
+RigExecChainBinder::~RigExecChainBinder() = default;
+
+RigExecChainBinder::State
+RigExecChainBinder::Step(const RigExecRigEvaluator &evaluator,
+                         double milliseconds, RigExecChainSampleBindings *out,
+                         std::string *error)
+{
+    using Clock = std::chrono::steady_clock;
+    const Clock::time_point begin = Clock::now();
+    const auto spent = [&] {
+        return milliseconds > 0.0 &&
+               std::chrono::duration<double, std::milli>(Clock::now() - begin)
+                       .count() >= milliseconds;
+    };
+    const auto fail = [&](const std::string &why) {
         if (error) {
             *error = why;
         }
-        return false;
+        _impl.reset();
+        return State::Refused;
     };
     if (!out) {
         return fail("no bindings to bind into");
@@ -344,58 +413,61 @@ RigExecBindChainSampleInputs(const RigExecRigEvaluator &evaluator,
     if (!stage) {
         return fail("no stage to bind the chains against");
     }
-    std::vector<_ChainMoverDesc> movers;
-    if (!_DiscoverChainMovers(evaluator, &movers, error)) {
-        return false;
+    if (_impl && (_impl->compiledRig != evaluator.GetCompiledRigSignature() ||
+                  _impl->edits != evaluator.GetStageEditSerial())) {
+        _impl.reset();
     }
-    std::map<SdfPath, std::vector<_ChainMoverDesc>> grouped;
-    for (const _ChainMoverDesc &mover : movers) {
-        grouped[mover.target].push_back(mover);
-    }
-    std::vector<SdfPath> order;
-    if (!_OrderDiscoveredChains(stage, grouped, &order, error)) {
-        return false;
-    }
-    RigExecChainSampleBindings bound;
-    const auto &T = *_tokens;
-    for (const SdfPath &targetPath : order) {
-        RigExecChainSampleChain chain;
-        chain.targetPath = targetPath;
-        chain.target = stage->GetAttributeAtPath(targetPath);
-        if (chain.target) {
-            chain.targetQuery = UsdAttributeQuery(chain.target);
-            chain.valueType = chain.target.GetTypeName();
+    if (!_impl) {
+        _impl = std::make_unique<Impl>();
+        _impl->compiledRig = evaluator.GetCompiledRigSignature();
+        _impl->edits = evaluator.GetStageEditSerial();
+        std::vector<_ChainMoverDesc> movers;
+        std::string why;
+        if (!_DiscoverChainMovers(evaluator, &movers, &why)) {
+            return fail(why);
         }
-        for (const _ChainMoverDesc &mover : grouped[targetPath]) {
-            RigExecChainSampleRevision revision;
-            revision.moverPath = mover.moverPath;
-            revision.moverPrim = stage->GetPrimAtPath(mover.moverPath);
-            if (const UsdRelationship rel =
-                    revision.moverPrim.GetRelationship(T.rigExecWeightObject)) {
-                rel.GetTargets(&revision.weightObjects);
+        for (const _ChainMoverDesc &mover : movers) {
+            _impl->movers[mover.target].push_back(mover);
+        }
+        if (!_OrderDiscoveredChains(stage, _impl->movers, &_impl->order,
+                                    &why)) {
+            return fail(why);
+        }
+        _impl->bound.chains.resize(_impl->order.size());
+        _impl->done.assign(_impl->order.size(), 0);
+    }
+    Impl &impl = *_impl;
+    std::atomic<bool> whole{true};
+    WorkParallelForN(impl.order.size(), [&](size_t first, size_t last) {
+        for (size_t k = first; k < last; ++k) {
+            if (impl.done[k]) {
+                continue;
             }
-            const UsdPrim &prim = revision.moverPrim;
-            revision.enabled = _BindChainInput(prim, T.inputsEnabled);
-            revision.defaultWeight =
-                _BindChainInput(prim, T.inputsDefaultWeight);
-            revision.operation = _BindChainInput(prim, T.rigExecOperation);
-            revision.value = _BindChainInput(prim, T.inputsValue);
-            revision.minimum = _BindChainInput(prim, T.inputsMin);
-            revision.maximum = _BindChainInput(prim, T.inputsMax);
-            revision.keys = _BindChainInput(prim, T.inputsKeys);
-            revision.tangents = _BindChainInput(prim, T.inputsTangents);
-            chain.revisions.push_back(std::move(revision));
-        }
-        for (const RigExecPhasedConnection &connection :
-             evaluator.GetPhasedConnections()) {
-            if (connection.target == targetPath) {
-                chain.phased.push_back(connection);
+            if (spent()) {
+                whole = false;
+                return;
             }
+            const SdfPath &target = impl.order[k];
+            impl.bound.chains[k] =
+                _BindChain(evaluator, stage, target, impl.movers.at(target));
+            impl.done[k] = 1;
         }
-        bound.chains.push_back(std::move(chain));
+    });
+    if (!whole) {
+        return State::Working;
     }
-    *out = std::move(bound);
-    return true;
+    *out = std::move(impl.bound);
+    _impl.reset();
+    return State::Done;
+}
+
+bool
+RigExecBindChainSampleInputs(const RigExecRigEvaluator &evaluator,
+                             RigExecChainSampleBindings *out,
+                             std::string *error)
+{
+    return RigExecChainBinder().Step(evaluator, 0.0, out, error) ==
+           RigExecChainBinder::State::Done;
 }
 
 } // namespace rigExec

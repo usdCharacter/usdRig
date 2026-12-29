@@ -1,6 +1,8 @@
 // benchFreeze -- what taking a rig's program for background frames costs, a
 // step at a time.
-//   benchFreeze FILE [--rounds N] [--time T] [--threads N]
+//   benchFreeze FILE [--rounds N] [--time T] [--threads N] [--slice MS]
+// With --slice the freeze goes MS at a time and the live rig evaluates another
+// frame after each step, as while it plays.
 // Whoever has the evaluator and the stage waits for `freeze`, `bind`, `burst`
 // and `sample`; a background lane pays `lane` once a snapshot and `frame` for
 // each frame. Prints numbers and asserts nothing but that the frames are the
@@ -59,12 +61,14 @@ main(int argc, char **argv)
 {
     std::string file;
     int rounds = 7;
-    double time = 1.0;
+    double time = 1.0, slice = 0.0;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--rounds") && i + 1 < argc) {
             rounds = std::max(1, std::atoi(argv[++i]));
         } else if (!std::strcmp(argv[i], "--time") && i + 1 < argc) {
             time = std::atof(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--slice") && i + 1 < argc) {
+            slice = std::atof(argv[++i]);
         } else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) {
             WorkSetConcurrencyLimit(unsigned(std::atoi(argv[++i])));
         } else {
@@ -92,8 +96,9 @@ main(int argc, char **argv)
     }
     std::printf("compiled and evaluated in %.0f ms\n", Now() - start);
 
-    Step freeze{"freeze", {}}, bind{"bind", {}}, burst{"burst", {}},
-        sample{"sample", {}}, lane{"lane", {}}, frame{"frame", {}};
+    Step freeze{"freeze", {}}, last{"last", {}}, bind{"bind", {}},
+        burst{"burst", {}}, sample{"sample", {}}, lane{"lane", {}},
+        frame{"frame", {}};
     const auto timed = [&start](Step *step) {
         step->times.push_back(Now() - start);
         start = Now();
@@ -106,8 +111,19 @@ main(int argc, char **argv)
         std::string error;
         std::shared_ptr<const RigExecFrozenProgram> frozen;
         start = Now();
-        ok = ok && RigExecFreezeProgram(evaluator, &frozen, &error);
-        timed(&freeze);
+        RigExecProgramFreezer freezer;
+        for (int step = 0; ok; ++step) {
+            const auto state = freezer.Step(evaluator, slice, &frozen, &error);
+            ok = state != RigExecProgramFreezer::State::Refused;
+            if (state == RigExecProgramFreezer::State::Done) {
+                timed(&last);
+                std::printf("  round %d: %d steps\n", round, step + 1);
+                break;
+            }
+            timed(&freeze);
+            ok = ok && evaluator.Evaluate(time + round + step % 7).valid;
+            start = Now();
+        }
         RigExecChainSampleBindings bindings;
         ok = ok && RigExecBindChainSampleInputs(evaluator, &bindings, &error);
         timed(&bind);
@@ -120,6 +136,7 @@ main(int argc, char **argv)
         timed(&burst);
         const double at = time + round + 1.0;
         RigExecFrameInputs inputs;
+        cache.digestOrder = false;
         ok = ok && RigExecSampleFrameInputsWithBurstCache(
                        evaluator, UsdTimeCode(at), {}, &cache, &inputs, &error);
         timed(&sample);
@@ -134,21 +151,31 @@ main(int argc, char **argv)
         context.compiledRigSignature = evaluator.GetCompiledRigSignature();
         context.slotCount = program.GetProviderCount();
         context.varyingInputCount = inputs.values.size();
+        if (evaluator.GetPublishWeightFields()) {
+            context.flags |= kRigExecFrozenPublishWeightFields;
+        }
+        if (evaluator.GetSolverGuidesEnabled()) {
+            context.flags |= kRigExecFrozenSolverGuidesEnabled;
+        }
         context.frozen = frozen.get();
         context.workspace = workspace.get();
-        const RigExecRigPose far = RigExecEvaluateFrozen(context, inputs, runner);
+        const RigExecRigPose warmed =
+            RigExecEvaluateFrozen(context, inputs, runner);
         timed(&frame);
-        const RigExecRigPose near = evaluator.Evaluate(at);
+        const RigExecRigPose live = evaluator.Evaluate(at);
         RigExecRigPose apart;
-        RigExecComparePoses(near, far, &apart);
-        ok = far.valid && near.valid && apart.comparisonMismatches == 0 &&
+        RigExecComparePoses(live, warmed, &apart);
+        ok = warmed.valid && live.valid && apart.comparisonMismatches == 0 &&
              apart.diagnostics.empty();
         if (!ok) {
             std::printf("round %d: %zu mismatches\n", round,
                         size_t(apart.comparisonMismatches));
+            for (size_t k = 0; k < apart.diagnostics.size() && k < 5; ++k) {
+                std::printf("  %s\n", apart.diagnostics[k].c_str());
+            }
         }
     }
-    for (const Step &step : {freeze, bind, burst, sample, lane, frame}) {
+    for (const Step &step : {freeze, last, bind, burst, sample, lane, frame}) {
         Print(step);
     }
     return ok ? 0 : 1;

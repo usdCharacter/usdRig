@@ -3006,28 +3006,19 @@ RigExecBakedStageInputEdit::Commit()
 }
 
 bool
-RigExecBakedCloneOpState(const RigExecBakedProgramImpl &source,
-                         RigExecBakedProgramImpl *clone, std::string *error)
+RigExecBakedMakeOpState(RigExecBakedProgramImpl *program, std::string *error)
 {
-    clone->opProgram = source.opProgram;
-    clone->opState.reset();
-    clone->ownOpStates.assign(clone->poseInterpolators.size(), nullptr);
-    if (!source.opProgram || !source.opState)
+    RigExecBakedProgramImpl &B = *program;
+    B.opState.reset();
+    if (!B.opProgram)
         return true;
     auto state = std::make_shared<eval::OpStepState>();
-    state->run = source.opState->run->Clone();
-    state->versions = source.opState->versions;
-    state->groupVersions = source.opState->groupVersions;
-    state->haloReads = source.opState->haloReads;
-    const RigExecBakedOpProgram &op = *source.opProgram;
-    const BakedOpHost host{*clone};
-    if (!eval::BindOpStepState(op.layout, host, state.get(), error))
+    if (!BindOpRun(B, *B.opProgram, state.get(), error))
         return false;
-    if (!RigExecBakedBindRepins(*clone, state->run.get()))
+    if (!RigExecBakedBindRepins(B, state->run.get()))
         return Fail(error, "the values edits replaced could not be bound");
-    eval::CopyOpLookups(*source.opState, state.get());
     state->run->ReleaseOwner();
-    clone->opState = std::move(state);
+    B.opState = std::move(state);
     return true;
 }
 

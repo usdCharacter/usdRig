@@ -443,6 +443,23 @@ _SampleBinding(const RigExecBakedInput<T> &input,
     out->Add(input.head.GetPath(), value, hasValue);
 }
 
+// A stage read and its digest take a few microseconds, so fewer than this many
+// stay on the calling thread and no slice is smaller.
+constexpr size_t kReadGrain = 64;
+
+// Runs \p range over \p count independent reads, on the pool where it may.
+template <class Range>
+void
+_ForEachRead(size_t count, const Range &range)
+{
+    if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
+        count > kReadGrain) {
+        WorkParallelForN(count, range, kReadGrain);
+    } else {
+        range(0, count);
+    }
+}
+
 // The constant head leaves of \p B, read fresh off the stage: the program's
 // table while the state it was read under stands, else a re-read, which
 // keeps the standing table when every entry is bitwise the same and
@@ -476,7 +493,6 @@ _HeadLeafConstants(const RigExecRigEvaluator &evaluator,
     });
     // One entry, read off the stage: whether it varies, its value when it
     // does not, and what the table's digests fold for it.
-    RigExecFrameInputs one;
     const auto readEntry = [&](const RigExecBakedHeadLeaf &leaf,
                                RigExecHeadLeafConstants *table, size_t j) {
         const bool varies = RigExecBakedHeadLeafVaries(leaf);
@@ -485,7 +501,7 @@ _HeadLeafConstants(const RigExecRigEvaluator &evaluator,
         char hashable = 1;
         if (!varies) {
             value = RigExecBakedReadHeadLeaf(leaf, time);
-            one.values.clear();
+            RigExecFrameInputs one;
             one.Add(leaf.frozenKey, value, !value.IsEmpty());
             entryDigest = RigExecSampleDigest(one.values.back());
             hashable = RigExecControlStateDigestible(one) ? 1 : 0;
@@ -579,10 +595,16 @@ _HeadLeafConstants(const RigExecRigEvaluator &evaluator,
     table->values.resize(n);
     table->entryDigests.resize(n);
     table->entryHashable.resize(n);
-    for (size_t j = 0; j < n; ++j) {
-        table->keys.push_back(leaves[j]->frozenKey);
-        readEntry(*leaves[j], table.get(), j);
+    table->keys.reserve(n);
+    for (const RigExecBakedHeadLeaf *leaf : leaves) {
+        table->keys.push_back(leaf->frozenKey);
     }
+    // Each entry is its leaf's alone.
+    _ForEachRead(n, [&](size_t begin, size_t end) {
+        for (size_t j = begin; j < end; ++j) {
+            readEntry(*leaves[j], table.get(), j);
+        }
+    });
     fold(table.get());
     if (memo && memo->keys == table->keys && memo->varying == table->varying &&
         memo->values.size() == table->values.size()) {
@@ -1068,10 +1090,6 @@ _SampleAttribute(const SdfPath &key, const UsdAttribute &attribute,
     out->Add(key, value, hasValue, false, blocked);
 }
 
-// A provider leaf read and its digest take a few microseconds, so fewer than
-// this many stay on the calling thread and no slice is smaller.
-constexpr size_t kProviderReadGrain = 64;
-
 // \p B's sampler memo for the state \p time samples under (see
 // RigExecFrozenSamplerMemo). Past a change of that state the transport
 // rows are forgotten and the held reads are taken again: each provider and
@@ -1218,12 +1236,7 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
             out.digestible = RigExecSampleDigestible(out.sample.back());
         }
     };
-    if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
-        readProviders.size() > kProviderReadGrain) {
-        WorkParallelForN(readProviders.size(), readRange, kProviderReadGrain);
-    } else {
-        readRange(0, readProviders.size());
-    }
+    _ForEachRead(readProviders.size(), readRange);
     for (size_t k = 0, i = 0; k < B.providerFrozenKeys.size(); ++k) {
         if (i < readProviders.size() && readProviders[i] == k) {
             ProviderRead &taken = providerReads[i++];
@@ -3729,7 +3742,8 @@ RigExecSampleFrameInputsWithBurstCache(
     }
 
     _AttachStaticEntries(&memo, &sampled);
-    _AttachDigestOrder(B, &memo, &sampled);
+    if (cache->digestOrder)
+        _AttachDigestOrder(B, &memo, &sampled);
     samplePhase("Sample.OverrideFinish");
     // The windowed operations' history at this time (see the pinned route).
     if (cache->program->GetWindowedOpCount()) {

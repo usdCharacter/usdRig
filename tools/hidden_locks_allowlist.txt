@@ -134,7 +134,6 @@ libs/rigExec/internal/frozenDigest.cpp | local-static | static const std::vector
 libs/rigExec/internal/frozenSampling.cpp | token-text | TfToken("rigExec:override:" + o.computation.GetString()));
 libs/rigExec/internal/frozenSampling.cpp | token-text | TfToken("rigExec:override:" + o.computation.GetString()));
 
-libs/rigExec/internal/frozenSnapshot.cpp | env | program->verifyCloneKeys = TfGetenvBool("RIGEXEC_VERIFY_CLONE_KEYS", false);
 
 libs/rigExec/internal/gpuCloth.cpp | env | const char *value = std::getenv("RIGEXEC_GPU_CLOTH");
 libs/rigExec/internal/gpuCloth.cpp | env | const char *value = std::getenv("RIGEXEC_GPU_CLOTH_MIN_POINTS");

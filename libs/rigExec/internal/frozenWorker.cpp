@@ -40,11 +40,8 @@ RigExecFrozenWorkspace::RigExecFrozenWorkspace(
 {
     _impl->snapshot = std::move(snapshot);
     _impl->worker.snapshot = _impl->snapshot.get();
-    _CloneImpl(*_impl->snapshot->program, &_impl->worker.B,
-               _CloneVerdict::Inherit);
+    _CloneForLane(*_impl->snapshot->program, &_impl->worker.B);
     _impl->worker.B.opAdapter.parallel = false;
-    // _CloneImpl adopts only completed owned output/signature state, by the
-    // snapshot's settled verdict.
 }
 
 RigExecFrozenWorkspace::~RigExecFrozenWorkspace() = default;
@@ -806,7 +803,7 @@ _RunFrozenWith(const RigExecFrozenEvalContext &context,
             return false;
     } else {
         ephemeral.snapshot = &snapshot;
-        _CloneImpl(*snapshot.program, &ephemeral.B, _CloneVerdict::Inherit);
+        _CloneForLane(*snapshot.program, &ephemeral.B);
         ephemeral.B.opAdapter.parallel = false;
         // The same completed-state guard applies to ephemeral workers.
         lane = &ephemeral;
