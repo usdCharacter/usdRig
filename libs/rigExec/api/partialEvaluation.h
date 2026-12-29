@@ -62,6 +62,12 @@ public:
     RigExecPointFrame GetFrame(size_t index) const;
     float GetWeight(size_t index) const;
 
+    /// Whether nothing in the rig reads \p avar, a joint's or control's, but
+    /// what places that joint or control: no connection and no mover. A turn
+    /// may then be written with other numbers that say the same. Also where
+    /// the outputs cannot be evaluated apart.
+    bool OnlyPlaces(const SdfPath &avar) const;
+
     /// How many of the program's operations the outputs depend on.
     size_t GetOperationCount() const
     {

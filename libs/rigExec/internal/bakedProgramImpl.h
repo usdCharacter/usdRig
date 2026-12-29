@@ -368,10 +368,9 @@ RigExecBakedRead(const RigExecBakedInput<T> &input,
 /// neither compared nor published, and holds what the last generation left.
 struct RigExecBakedPart {
     std::vector<char> ops;
-    /// The operation values without a writer that one of them reads, but for
-    /// the provider leaves.
-    std::vector<RigExecValueId> leaves;
-    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, those one of them keys.
+    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, the path leaves one of
+    /// them keys. The others hold what the stage says at the time, as do the
+    /// operation values without a writer, but for the provider leaves.
     std::vector<uint32_t> sourceEntries;
     /// Whether one of them resolves a weight object.
     bool weights = false;
@@ -2600,6 +2599,9 @@ bool RigExecRevisionLeafHopsComplete(const RigExecRevisionLeafKey &key);
 /// Fills `overridePathsSorted` from `*interactiveOverrides`. Owner thread,
 /// first thing in Run's prologue. (bakedGeometry.cpp)
 void RigExecBakedPrepareOverridePaths(RigExecBakedProgramImpl *program);
+/// Whether a reader of resolved inputs reaches \p path through connections.
+bool RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                                   const SdfPath &path);
 
 /// Numbers one leaf per binding _ForEachPatchableInput visits, in its order,
 /// seeded with the binding's constant, and files each under every path

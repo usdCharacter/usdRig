@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
 
@@ -40,6 +41,8 @@ const std::array<TfToken, 3> _tTurns = {TfToken(SchemaAttrText::avarsRx),
 const std::array<TfToken, 3> _tMoves = {TfToken(SchemaAttrText::avarsTx),
                                         TfToken(SchemaAttrText::avarsTy),
                                         TfToken(SchemaAttrText::avarsTz)};
+const TfToken _tRotationOrder(SchemaAttrText::avarsRotationOrder);
+const TfToken _tXYZ("XYZ");
 const TfToken _tHardMinimum("limits:hard:minimum");
 const TfToken _tHardMaximum("limits:hard:maximum");
 const TfToken _tSwing("swing");
@@ -246,6 +249,12 @@ public:
         _part.emplace(evaluator, time, frames, std::vector<SdfPath>{weight});
     }
 
+    /// Before the first Evaluate: RigExecPartialEvaluation::OnlyPlaces.
+    bool OnlyPlaces(const SdfPath &avar) const
+    {
+        return _part && _part->OnlyPlaces(avar);
+    }
+
     /// Throws std::invalid_argument where the rig does not evaluate the weight.
     void Evaluate(const RigExecSculptPose &pose)
     {
@@ -338,12 +347,138 @@ _Limits(const UsdAttribute &attribute)
     return {read(_tHardMinimum, -kNone), read(_tHardMaximum, kNone)};
 }
 
+/// How many degrees nearer 0 a turn must get, for each one that a channel
+/// leaves the recorded value by, to be written in other numbers.
+constexpr double _kKeep = 1e-3;
+
+/// The rotation channels that turn their joint or control and do nothing else,
+/// and what other numbers say the same turn: full turns more or less on each,
+/// and, with all three there, half a turn more on the outer two and the middle
+/// one taken from half a turn.
+class _Turns {
+public:
+    _Turns(const std::vector<UsdAttribute> &controls,
+           const std::vector<std::pair<double, double>> &limits,
+           const RigExecSculptPose &at, const _Tries &tries)
+        : _limits(limits)
+    {
+        for (size_t i = 0; i < controls.size(); ++i) {
+            const auto axis = std::find(_tTurns.begin(), _tTurns.end(),
+                                        controls[i].GetName());
+            if (axis != _tTurns.end() &&
+                tries.OnlyPlaces(controls[i].GetPath())) {
+                _Control &control = _controls[controls[i].GetPrimPath()];
+                control.at[size_t(axis - _tTurns.begin())] = int(i);
+                control.order =
+                    controls[i].GetPrim().GetAttribute(_tRotationOrder);
+            }
+        }
+        for (auto &[path, control] : _controls) {
+            const UsdAttribute &order = control.order;
+            TfToken axes = _tXYZ;
+            if (order) {
+                order.Get(&axes, at.time);
+            }
+            const bool elsewhere =
+                order && (order.HasAuthoredConnections() ||
+                          std::any_of(at.overrides.begin(), at.overrides.end(),
+                                      [&](const auto &entry) {
+                                          return entry.first == order.GetPath();
+                                      }));
+            if (!elsewhere && axes.size() == 3 &&
+                std::count(control.at.begin(), control.at.end(), -1) == 0) {
+                control.middle = axes.GetText()[1] - 'X';
+            }
+        }
+    }
+
+    /// \p x with each turn in the numbers whose largest is nearest 0, within
+    /// the limits. Of those as near, the ones nearest \p recorded.
+    std::vector<double> Nearest(std::vector<double> x,
+                                const std::vector<double> &recorded) const
+    {
+        for (const auto &[path, control] : _controls) {
+            std::array<double, 3> best = {};
+            double least = std::numeric_limits<double>::infinity();
+            for (const bool other : {false, true}) {
+                if (other && control.middle < 0) {
+                    break;
+                }
+                std::array<double, 3> turn = {};
+                double most = 0.0, left = 0.0;
+                bool within = true;
+                for (int axis = 0; axis < 3; ++axis) {
+                    const int i = control.at[size_t(axis)];
+                    if (i < 0) {
+                        continue;
+                    }
+                    double nearest = std::numeric_limits<double>::infinity();
+                    const auto offer = [&](double value) {
+                        const double reach =
+                            std::abs(value) +
+                            _kKeep * std::abs(value - recorded[size_t(i)]);
+                        if (reach < nearest) {
+                            nearest = reach;
+                            turn[size_t(axis)] = value;
+                        }
+                    };
+                    // As it is it may lie past a limit.
+                    const double as = x[size_t(i)];
+                    if (!other) {
+                        offer(as);
+                    }
+                    const double about =
+                        std::remainder(!other                   ? as
+                                       : axis == control.middle ? 180.0 - as
+                                                                : as + 180.0,
+                                       360.0);
+                    for (const double full : {0.0, -360.0, 360.0}) {
+                        const double value = about + full;
+                        if (value >= _limits[size_t(i)].first &&
+                            value <= _limits[size_t(i)].second) {
+                            offer(value);
+                        }
+                    }
+                    within = within && std::isfinite(nearest);
+                    most = std::max(most, std::abs(turn[size_t(axis)]));
+                    left += std::abs(turn[size_t(axis)] - recorded[size_t(i)]);
+                }
+                if (within && most + _kKeep * left < least) {
+                    least = most + _kKeep * left;
+                    best = turn;
+                }
+            }
+            for (size_t axis = 0; axis < 3; ++axis) {
+                if (control.at[axis] >= 0) {
+                    x[size_t(control.at[axis])] = best[axis];
+                }
+            }
+        }
+        return x;
+    }
+
+private:
+    struct _Control {
+        /// Which of the values its rx, ry and rz are, or -1.
+        std::array<int, 3> at = {-1, -1, -1};
+        /// The axis that turns between the others, or -1 when a value is
+        /// missing or the order is not the stage's to say.
+        int middle = -1;
+        UsdAttribute order;
+    };
+    std::map<SdfPath, _Control> _controls;
+    const std::vector<std::pair<double, double>> _limits;
+};
+
 /// How hard, in radians a unit, a search holds on to the recorded values: too
 /// little to keep it from the target, enough to choose between ways there.
 constexpr double _kPull = 1e-4;
 /// The farthest from 0 a turn is left as it is, unless recorded farther: half a
 /// turn, and a little more so that one recorded there does not flip its sign.
 constexpr double _kTurn = 190.0;
+/// A way whose largest turn is no more than this over the recorded one's, in
+/// degrees, is not needlessly long, and no other is looked for.
+constexpr double _kLonger = 10.0;
 /// How far the driver may be from where the pose has it, as _Target::Error
 /// measures it, and be there.
 constexpr double _kThere = 1e-3;
@@ -568,9 +703,37 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
         out.evaluations = tries.GetCount();
         return tries.GetWeight();
     };
+    const auto keep = [&](const std::vector<double> &x) {
+        for (size_t i = 0; i < x.size(); ++i) {
+            out.values[i].second = x[i];
+        }
+    };
+    std::vector<std::pair<double, double>> limits;
+    for (const UsdAttribute &control : controls) {
+        limits.push_back(_Limits(control));
+    }
+    const _Turns turns(controls, limits, at, tries);
     out.values = values;
     out.weight = out.givenWeight = weigh(given);
     constexpr float kReached = 1e-3f;
+    // A pose recorded a turn as the animator got there, which may be the long
+    // way around for who goes there from elsewhere.
+    const std::vector<double> shorter = turns.Nearest(given, given);
+    if (shorter != given) {
+        const bool stood = tries.Stands();
+        const _Stand from = tries.GetStand();
+        const float weight = weigh(shorter);
+        const _Stand &to = tries.GetStand();
+        if (std::abs(weight - out.weight) <= 1e-5f && stood == tries.Stands() &&
+            (!stood ||
+             (_Target::Between(from.rotation, to.rotation).GetLength() < 1e-6 &&
+              (from.translation - to.translation).GetLength() <
+                  1e-6 * (1.0 + from.translation.GetLength())))) {
+            given = shorter;
+            out.weight = weight;
+            keep(given);
+        }
+    }
     if (values.empty() || drivers.size() != 1 || !numbers.empty() ||
         std::abs(out.weight - 1.0f) <= kReached) {
         return out;
@@ -591,9 +754,7 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
     // Only the channels of the kind the pose measures: the others it records,
     // such as an IK switch, say how the rig is worked and not where it stands.
     std::vector<size_t> free;
-    std::vector<std::pair<double, double>> limits;
     for (size_t i = 0; i < controls.size(); ++i) {
-        limits.push_back(_Limits(controls[i]));
         const TfToken &name = controls[i].GetName();
         if ((target.turns && _Has(_tTurns, name)) ||
             (target.moves && _Has(_tMoves, name))) {
@@ -618,9 +779,20 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
             return std::min(std::abs(from), std::abs(mirror)) <= 75.0;
         });
     };
+    // The largest turn from 0.
+    const auto travel = [&](const std::vector<double> &x) {
+        double largest = 0.0;
+        for (size_t i : free) {
+            if (_Has(_tTurns, controls[i].GetName())) {
+                largest = std::max(largest, std::abs(x[i]));
+            }
+        }
+        return largest;
+    };
     // Turns the controls from \p x until the driver stands on the target. Of
-    // the ways there it takes one near the recorded values.
-    const auto solve = [&](std::vector<double> x) {
+    // the ways there it takes one near the recorded values. It is given up
+    // once it turns as far as \p longest.
+    const auto solve = [&](std::vector<double> x, double longest) {
         const auto cost = [&](const std::vector<double> &tried,
                               const std::vector<double> &error) {
             double sum = 0.0;
@@ -643,6 +815,9 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
             // Half way through, one that is not on its way there is given up.
             if (step == maxSteps / 2 && _Length(error) > 0.5 * first &&
                 (_Length(error) > 0.3 || !nearGiven(x))) {
+                break;
+            }
+            if (step >= 2 && travel(turns.Nearest(x, given)) >= longest) {
                 break;
             }
             measured = measured || jacobian.empty();
@@ -766,31 +941,46 @@ RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
         }
     }
     std::sort(order.begin(), order.end());
+    const double recorded = travel(given);
+    double travelled = std::numeric_limits<double>::infinity();
+    bool found = false, done = false;
     for (const auto &[distance, s] : order) {
         // One that starts across from the pose is only worth it when all do.
         if (distance > _kAcross && order[0].first <= _kAcross) {
             break;
         }
-        const std::vector<double> x = solve(starts[s]);
+        std::vector<double> x = solve(starts[s], travelled);
         bool sane = x != given && nearGiven(x);
         for (size_t i : free) {
             sane = sane && std::abs(x[i]) <=
                                std::max(_kTurn, std::abs(given[i])) + 1e-9;
         }
-        const float weight = sane ? weigh(x) : out.weight;
-        const bool there =
-            sane && tries.Stands() &&
-            _Length(target.Error(tries.GetStand())) <= 2.0 * _kThere;
-        // Values that do not get there either are no better than the pose's.
-        if (off(weight) < off(out.weight) && off(weight) <= 0.1f) {
-            out.weight = weight;
-            for (size_t i = 0; i < x.size(); ++i) {
-                out.values[i].second = x[i];
+        if (sane) {
+            x = turns.Nearest(x, given);
+            const float weight = weigh(x);
+            done = done ||
+                   (tries.Stands() &&
+                    _Length(target.Error(tries.GetStand())) <= 2.0 * _kThere);
+            const double reach = travel(x);
+            // Of ways that get as near, the one that turns the least.
+            const bool better =
+                found && std::abs(off(weight) - off(out.weight)) <= kReached
+                    ? reach < travelled
+                    : off(weight) < off(out.weight);
+            // Values that do not get there either are no better than the
+            // pose's.
+            if (better && off(weight) <= 0.1f) {
+                out.weight = weight;
+                keep(x);
+                travelled = reach;
+                found = true;
             }
         }
         // Where the driver stands is all the weight depends on: once it is
-        // where the pose has it, no other way there gets a better one.
-        if (off(out.weight) <= 0.01f || there) {
+        // where the pose has it, no other way there gets a better one, but
+        // one may be shorter than one much longer than the pose recorded.
+        if ((done || off(out.weight) <= 0.01f) &&
+            (!found || travelled <= recorded + _kLonger)) {
             break;
         }
     }
