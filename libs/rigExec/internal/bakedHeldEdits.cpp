@@ -1,8 +1,10 @@
 #include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/oracleInputs.h"
+#include "rigExecEvalCore/weights.h"
 #include "rigExecMath/blendLayoutKernel.h"
 #include "rigExecScene/geometryProgram.h"
+#include "rigExecSchema/schemaTokens.h"
 
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/stage.h"
@@ -354,6 +356,86 @@ SameBytes(const VtArray<T> &a, const Held &b)
             std::memcmp(a.cdata(), &*b.begin(), a.size() * sizeof(T)) == 0);
 }
 
+/// Puts \p edit's values in \p values, a static weight's, or says why not:
+/// \p at finds a point's, and is empty for a weight that has one a point.
+std::string
+Put(const RigExecHeldEdit &edit, const std::map<int, size_t> &at, bool dense,
+    VtFloatArray *values)
+{
+    if (!edit.offsets.empty() || !edit.influences.empty())
+        return "a weight takes one value a point";
+    if (edit.points.size() != edit.weights.size())
+        return "it has another number of weights than of points";
+    std::vector<size_t> slots(edit.points.size());
+    for (size_t k = 0; k < edit.points.size(); ++k) {
+        const int point = edit.points[k];
+        const auto found = at.find(point);
+        if (dense ? point < 0 || size_t(point) >= values->size()
+                  : found == at.end())
+            return "it has no value at point " + std::to_string(point);
+        if (!std::isfinite(edit.weights[k]))
+            return "a weight is not finite";
+        slots[k] = dense ? size_t(point) : found->second;
+    }
+    float *to = slots.empty() ? nullptr : values->data();
+    for (size_t k = 0; k < slots.size(); ++k)
+        to[slots[k]] = edit.weights[k];
+    return std::string();
+}
+
+void
+PlaceWeights(const Baked &B, Placing *placing)
+{
+    for (size_t i = 0; i < B.weightObjects.size(); ++i) {
+        const auto &object = B.weightObjects[i];
+        if (!placing->prims.count(object.path))
+            continue;
+        const SdfPath path =
+            object.path.AppendProperty(TfToken(SchemaAttrText::rigExecValues));
+        Pinned owner;
+        owner.kind = Pinned::Kind::StaticWeight;
+        owner.revision = int(i);
+        VtFloatArray values;
+        std::string why;
+        const bool dense = object.fieldRepresentation == eval::kWeightDense;
+        if (object.fieldKind != eval::kWeightKindStatic ||
+            (!dense && object.fieldRepresentation != eval::kWeightSparse))
+            why = "it is not a painted weight";
+        else if (B.upstream.count(path))
+            why = "an upstream value stands on its values";
+        else if (!ReadStatic(B, path, &values))
+            why = "its values are animated or connected";
+        else if (values.size() != object.values.size() ||
+                 !IsPinned(B, path, owner))
+            why = "the program cannot replace its values";
+        if (!why.empty()) {
+            placing->Each(object.path,
+                          [&](const RigExecHeldEdit &, std::string *refused) {
+                              *refused = why;
+                          });
+            placing->ok = placing->ok && !WasHeld(B, path);
+            continue;
+        }
+        placing->held->stage[path] = VtValue(values);
+        std::map<int, size_t> at;
+        for (size_t k = 0; !dense && k < object.indices.size(); ++k)
+            at.emplace(object.indices[k], k);
+        bool edited = false;
+        placing->Each(object.path,
+                      [&](const RigExecHeldEdit &edit, std::string *refused) {
+                          *refused = Put(edit, at, dense, &values);
+                          edited = edited || refused->empty();
+                      });
+        if (edited)
+            placing->held->arrays[path] = VtValue(values);
+        if (SameBytes(values, object.values))
+            continue;
+        placing->repins.emplace_back();
+        placing->repins.back().owner = owner;
+        placing->repins.back().weights = values;
+    }
+}
+
 /// A skin's arrays, and the chains that read them.
 struct SkinTable {
     std::vector<Pinned> owners;
@@ -521,7 +603,8 @@ RigExecBakedPlaceHeldEdits(Baked *program,
     held->stageSerial = stageSerial;
     held->spliceSerial = B.spliceSerial;
     Placing placing{edits};
-    placing.refused.assign(edits.size(), "the rig has no sample or skin there");
+    placing.refused.assign(
+        edits.size(), "the rig has no sample, painted weight or skin there");
     placing.held = held;
     for (const RigExecHeldEdit &edit : edits)
         placing.prims.insert(edit.target);
@@ -529,6 +612,7 @@ RigExecBakedPlaceHeldEdits(Baked *program,
         for (const auto &[path, value] : B.held->arrays)
             placing.prims.insert(path.GetPrimPath());
     PlaceShapes(B, &placing);
+    PlaceWeights(B, &placing);
     PlaceSkins(B, &placing);
     held->refused = std::move(placing.refused);
     // What a sample of each property reads from now on.

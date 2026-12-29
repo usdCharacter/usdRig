@@ -72,15 +72,15 @@ struct RigExecValueOverride {
 /// An edit of a painted array that stands on an evaluator and is not authored
 /// (RigExecRigEvaluator::SetHeldEdits).
 struct RigExecHeldEdit {
-    /// What it edits: a RigExecBlendSample whose shape holds offsets, or a
-    /// skin mover.
+    /// What it edits: a RigExecBlendSample whose shape holds offsets, a
+    /// RigExecStaticWeight with values at points, or a skin mover.
     SdfPath target;
     /// Points of the mesh, each once.
     std::vector<int> points;
     /// A sample's: per point, what is added to its offset.
     std::vector<GfVec3f> offsets;
-    /// A skin's: per point, a row of rigExec:elementSize weights it has
-    /// instead.
+    /// A weight's: per point, the value it has instead. A skin's: per point,
+    /// a row of rigExec:elementSize weights it has instead.
     std::vector<float> weights;
     /// A skin's: the influence each of \a weights is of, an index into
     /// rigExec:influences.

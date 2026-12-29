@@ -2,13 +2,14 @@
 // held, at any pose and time, in the live program, the reference walk and a
 // frozen copy, every published point has to be the one a rig compiled fresh
 // publishes on a stage with the same edits authored (RigExecAddShapeDeltas, a
-// skin's rows written over), to the bit. Holding authors nothing, sends no notice and compiles nothing;
+// painted weight's values or a skin's rows written over), to the bit. Holding authors nothing, sends no notice and compiles nothing;
 // lifting gives the stage's shape back; and a stage that then says the same
 // moves nothing.
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/frameCache.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/weightAuthoring.h"
 #include "rigExecShapeStage.h"
@@ -80,9 +81,41 @@ Rows(int first, int count, int joint, int other, float weight)
     return edit;
 }
 
+// \p count points of a painted weight from \p first, at \p value and up.
+RigExecHeldEdit
+Paint(const SdfPath &weight, int first, int count, float value)
+{
+    RigExecHeldEdit edit;
+    edit.target = weight;
+    for (int i = 0; i < count; ++i) {
+        edit.points.push_back(first + i);
+        edit.weights.push_back(value + 0.0001f * float(i % 100));
+    }
+    return edit;
+}
+
 void
 Author(const UsdStageRefPtr &stage, const RigExecHeldEdit &edit)
 {
+    if (edit.target != kSkin && !edit.weights.empty()) {
+        const UsdPrim prim = stage->GetPrimAtPath(edit.target);
+        const UsdAttribute attribute =
+            prim.GetAttribute(TfToken("rigExec:values"));
+        VtFloatArray values;
+        VtIntArray indices;
+        CHECK(attribute.Get(&values));
+        prim.GetAttribute(TfToken("rigExec:indices")).Get(&indices);
+        for (size_t k = 0; k < edit.points.size(); ++k) {
+            size_t at = size_t(edit.points[k]);
+            if (!indices.empty())
+                at = size_t(std::find(indices.cbegin(), indices.cend(),
+                                      edit.points[k]) -
+                            indices.cbegin());
+            values[at] = edit.weights[k];
+        }
+        attribute.Set(values);
+        return;
+    }
     if (edit.target == kSkin) {
         RigExecSkinWeights skin = RigExecReadSkinWeights(stage, kSkin);
         const size_t size = size_t(skin.elementSize);
@@ -136,6 +169,8 @@ struct Listener : TfWeakBase {
 struct Session {
     UsdStageRefPtr stage;
     SdfPath mover, full, half, empty, dense;
+    // The painted weight of the blend shape mover.
+    SdfPath mask;
     std::unique_ptr<RigExecRigEvaluator> evaluator;
     std::vector<RigExecHeldEdit> held;
     std::vector<RigExecValueOverride> drag;
@@ -186,6 +221,11 @@ struct Session {
                 skin.weights[p * 3 + k] = k ? 0.0f : 1.0f;
             }
         RigExecWriteSkinWeights(stage, kSkin, skin);
+        mask = RigExecRigBuilder::Create(stage, kShapeRig)
+                   .AddStaticWeight("Mask", kShapeMeshPoints,
+                                    std::vector<float>(points.size(), 0.8f))
+                   .GetPath();
+        RigExecBlendShapeMoverHandle(stage, mover).SetWeightObject(mask);
         evaluator = std::make_unique<RigExecRigEvaluator>(stage, kShapeRig);
         evaluator->SetEditRoom(true);
         CHECK(evaluator->Compile());
@@ -479,6 +519,54 @@ TestSkin(bool dualQuaternion)
     s.Hold("let go", {});
 }
 
+void
+TestWeights()
+{
+    Session s;
+    const std::vector<uint64_t> untouched = s.Keys();
+    const size_t builds = s.evaluator->GetBakedProgramBuildCount();
+    s.Hold("a painted weight", {Paint(s.mask, 12000, 400, 0.1f)});
+    s.Hold("more of it", {Paint(s.mask, 11900, 700, 0.1f)});
+    s.Hold("painted twice, a shape and a skin",
+           {Paint(s.mask, 12000, 400, 0.1f), Dab(s.full, 12100, 300, 0.2f),
+            Paint(s.mask, 12200, 400, 0.5f), Rows(12000, 400, 1, 0, 0.5f)});
+    s.Change("another pose", [&] { PoseShapeStage(s.stage, 20.0, 10.0); });
+    s.Change("the stage's own values",
+             [&] { Author(s.stage, Paint(s.mask, 12100, 900, 0.3f)); });
+    // The stage takes over.
+    const std::vector<uint64_t> keys = s.Keys();
+    for (const RigExecHeldEdit &edit : s.held)
+        Author(s.stage, edit);
+    s.held.clear();
+    s.evaluator->SetHeldEdits({});
+    CHECK(s.Keys() == keys);
+    s.Check("authored");
+    s.Hold("held again", {Paint(s.mask, 12000, 10, 0.9f)});
+    s.Hold("let go", {});
+    CHECK(s.Keys() == keys && keys != untouched);
+    CHECK(s.evaluator->GetBakedProgramBuildCount() == builds);
+}
+
+// A weight that has values at some points only.
+void
+TestSparseWeight()
+{
+    Session s;
+    const UsdPrim mask = s.stage->GetPrimAtPath(s.mask);
+    VtIntArray indices;
+    VtFloatArray values;
+    for (int i = 0; i < 2000; ++i) {
+        indices.push_back(13000 - i);
+        values.push_back(0.6f);
+    }
+    mask.GetAttribute(TfToken("rigExec:representation")).Set(TfToken("sparse"));
+    mask.GetAttribute(TfToken("rigExec:indices")).Set(indices);
+    mask.GetAttribute(TfToken("rigExec:values")).Set(values);
+    s.Check("sparse");
+    s.Hold("a sparse weight", {Paint(s.mask, 12000, 400, 0.1f)});
+    s.Hold("let go", {});
+}
+
 // Before anything is compiled, and for a consumer that goes by the serials.
 void
 TestSerials()
@@ -528,7 +616,7 @@ TestRefusals()
     };
     refused("target points", Dab(s.dense, 1, 1, 1.0f), "target points");
     refused("no sample", Dab(SdfPath("/Char/Rig/None"), 1, 1, 1.0f),
-            "has no sample or skin there");
+            "has no sample, painted weight or skin there");
     refused("a point off the mesh", Dab(s.full, kColumns * 4 - 1, 2, 1.0f),
             "is not on the mesh");
     RigExecHeldEdit uneven = Dab(s.full, 1, 2, 1.0f);
@@ -537,6 +625,13 @@ TestRefusals()
     RigExecHeldEdit none = Dab(s.full, 1, 2, 1.0f);
     none.offsets[1][2] = std::numeric_limits<float>::quiet_NaN();
     refused("no number", none, "an offset is not finite");
+    refused("a weight for a shape", Paint(s.full, 1, 1, 1.0f), "takes offsets");
+    refused("offsets for a weight", Dab(s.mask, 1, 1, 1.0f), "takes one value");
+    refused("no value there", Paint(s.mask, kColumns * 4 - 1, 2, 0.5f),
+            "it has no value at point");
+    refused("not a number",
+            Paint(s.mask, 1, 1, std::numeric_limits<float>::quiet_NaN()),
+            "not finite");
     RigExecHeldEdit wrong = Rows(1, 1, 1, 0, 0.5f);
     wrong.target = s.full;
     refused("a row for a shape", wrong, "takes offsets");
@@ -578,6 +673,9 @@ TestAnyOrder()
             edits.push_back(Rows(below(kColumns * 4 - 700), 1 + below(700),
                                  below(3), below(3),
                                  0.1f * float(1 + below(9))));
+        if (below(2))
+            edits.push_back(Paint(s.mask, below(kColumns * 4 - 700),
+                                  1 + below(700), 0.1f * float(below(9))));
         for (int n = below(4); n > 0; --n)
             edits.push_back(Dab(below(3) ? below(2) ? s.full : s.half : s.empty,
                                 below(kColumns * 4 - 700), 1 + below(700),
@@ -612,6 +710,8 @@ main()
     TestTheStageTakesOver();
     TestSkin(false);
     TestSkin(true);
+    TestWeights();
+    TestSparseWeight();
     TestSerials();
     TestRefusals();
     TestAnyOrder();

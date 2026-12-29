@@ -501,8 +501,8 @@ public:
     /// Holds \p edits of painted arrays on the rig without authoring them: a
     /// stroke in progress, seen at any pose and any time. Each generation is
     /// the one it would be had they been authored on the stage as it stands,
-    /// offsets by RigExecAddShapeDeltas and a skin's rows in place of its own,
-    /// bit for bit, and so is every snapshot, cached frame and history tick.
+    /// offsets by RigExecAddShapeDeltas, a weight's values and a skin's rows
+    /// in place of its own, bit for bit, and so is every snapshot, cached frame and history tick.
     /// The list replaces the last one, and an empty one gives the stage's
     /// arrays back. An edit of the stage made meanwhile is read, and the held
     /// ones stand over it: a caller that authors what it held lifts it before
@@ -515,7 +515,7 @@ public:
     ///
     /// An edit that cannot be held is ignored, and each generation reports
     /// "held edit <target>: <reason>; ignored": a sample of target points,
-    /// anything the rig has no shape or skin for, arrays that are animated or
+    /// anything the rig has no shape, painted weight or skin for, arrays that are animated or
     /// connected, points that are not on the mesh, a weight that cannot be,
     /// rows of another size than the skin's.
     void SetHeldEdits(std::vector<RigExecHeldEdit> edits);
