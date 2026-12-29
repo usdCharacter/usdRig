@@ -207,6 +207,10 @@ RigExecRigEvaluator::_HoldForSplice(const UsdNotice::ObjectsChanged &notice,
             // Its first or last spec in a layer: the shape is read anew, if
             // that is all it is.
             pending.resynced.insert(path.GetPrimPath());
+        else if (_propertyChainMoverInputs.count(path.GetPrimPath()))
+            // A chain's mover that gained or lost a property is read anew
+            // with its chain, which judges what it has now.
+            pending.resynced.insert(path.GetPrimPath());
         else
             return false;
         return true;
@@ -501,8 +505,7 @@ RigExecRigEvaluator::_SpliceCompiledRig()
             if (!chains.any)
                 return true;
             touched = true;
-            return RigExecBakedSpliceChains(&B, chains.gone, chains.made,
-                                            &why);
+            return RigExecBakedSpliceChains(&B, chains.gone, chains.made, &why);
         };
         if (!_SpliceDrives(&drives, &touched) || !spliceChains() ||
             !RigExecBakedSpliceBlends(&B, splices, &touched, &why) ||
