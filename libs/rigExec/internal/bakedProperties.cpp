@@ -1441,6 +1441,7 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
     std::vector<const std::vector<RigExecRigEvaluator::_PropertyRevision> *>
         revisionsOf;
     for (const SdfPath &target : E._propertyChainOrder) {
+        RigExecPollStageReading();
         const auto found = E._propertyChains.find(target);
         if (found == E._propertyChains.end()) {
             continue;
@@ -1465,6 +1466,7 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
     }
     // Their phased records, chain by chain in _phasedConnections order.
     for (size_t c = 0; c < B.propertyChains.size(); ++c) {
+        RigExecPollStageReading();
         Chain &chain = B.propertyChains[c];
         for (const RigExecPhasedConnection &connection : E._phasedConnections) {
             if (connection.target != chain.target) {
@@ -1486,6 +1488,7 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
     }
     const UsdStageRefPtr &stage = B.stage;
     for (size_t c = 0; c < B.propertyChains.size(); ++c) {
+        RigExecPollStageReading();
         Chain &chain = B.propertyChains[c];
         if (chain.spare) {
             continue;
@@ -1539,8 +1542,10 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
         }
     };
     for (RigExecBakedProgramImpl::GeomChain &chain : B.chains) {
+        RigExecPollStageReading();
         for (RigExecBakedProgramImpl::GeomRevision &revision :
              chain.revisions) {
+            RigExecPollStageReading();
             bindPathLeaves(&revision.leaves);
         }
         for (RigExecBakedProgramImpl::GeomChain::Derived &derived :
@@ -1552,11 +1557,13 @@ RigExecBakedProgram::_BindPropertyChains(const RigExecRigEvaluator &E,
     // the keys are distinct, and none is an attribute's own path.
     std::vector<char> own(B.headLeaves.size(), 0);
     for (const Chain &chain : B.propertyChains) {
+        RigExecPollStageReading();
         if (chain.ownLeaf >= 0) {
             own[size_t(chain.ownLeaf)] = 1;
         }
     }
     for (size_t i = 0; i < B.headLeaves.size(); ++i) {
+        RigExecPollStageReading();
         RigExecBakedHeadLeaf &leaf = B.headLeaves[i];
         if (!leaf.typeMatches || !leaf.path.IsPropertyPath()) {
             continue;
@@ -1921,6 +1928,7 @@ RigExecBakedSampleHeadLeaves(RigExecBakedProgramImpl *program, UsdTimeCode time,
     const bool defaultMoved =
         timeMoved && (time.IsDefault() || B.headLeafTime.IsDefault());
     for (RigExecBakedHeadLeaf &leaf : B.headLeaves) {
+        RigExecPollStageReading();
         leaf.changed = 0;
         const bool rebind = all || leaf.mustSample;
         if (!rebind && !(timeMoved && (leaf.varying || defaultMoved))) {

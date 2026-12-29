@@ -4,6 +4,7 @@
 #include "rigExec/api/posedShape.h"
 
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecShapeStage.h"
 
@@ -11,8 +12,10 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <random>
@@ -237,6 +240,99 @@ TestRefusals()
 
     CHECK(!RigExecPosedShape::Open(rig.stage, kShapeRig, rig.mover, &reason));
     CHECK(reason.find("is not a RigExecBlendSample") != std::string::npos);
+}
+
+// A weight that maths revises, as a combination's is, is held at any value
+// whatever the maths makes of it, and is what it was once let go.
+void
+TestHeldRevised()
+{
+    const TfToken weight("inputs:weight");
+    enum { Product, Minimum, Halved };
+    for (const int kind : {Product, Minimum, Halved}) {
+        const Rig rig = MakeRig({}, 0.0f);
+        const SdfPath shape = RigExecCreateShape(rig.stage, rig.mover, "Both");
+        const SdfPath sample = shape.AppendChild(TfToken("Full"));
+        const SdfPath property = shape.AppendProperty(weight);
+        RigExecAddShapeDeltas(rig.stage, sample,
+                              {{160}, {GfVec3f(0, 0.4f, 0)}});
+        if (kind == Halved) {
+            rig.stage->GetAttributeAtPath(property).Set(0.5f);
+            RigExecRigBuilder::Create(rig.stage, kShapeRig)
+                .NewMoverChain("Halved", property)
+                .AddFloatMathMover("Half", TfToken("multiply"), 0.5f);
+        } else {
+            const SdfPath other =
+                RigExecCreateShape(rig.stage, rig.mover, "Off");
+            RigExecCombineShapes(rig.stage, shape, {rig.shape, other},
+                                 kind == Product
+                                     ? RigExecShapeCombine::Product
+                                     : RigExecShapeCombine::Minimum);
+        }
+        std::string reason;
+        const auto edit =
+            RigExecPosedShape::Open(rig.stage, kShapeRig, sample, &reason);
+        CHECK(edit);
+        RigExecRigEvaluator evaluator(rig.stage, kShapeRig);
+        // Asked before it has compiled, it finds the same.
+        const auto uncompiled =
+            evaluator.GetHoldOverrides(property, VtValue(1.0f));
+        CHECK(evaluator.GetBakedProgramBuildCount() == 0);
+        const auto points = [&] {
+            return evaluator.Evaluate(UsdTimeCode::Default())
+                .movedProperties[kShapeMeshPoints]
+                .Get<VtVec3fArray>();
+        };
+        const auto same = [&](const VtVec3fArray &drawn) {
+            const std::vector<GfVec3f> &posed = edit->GetPosedPoints();
+            return drawn.size() == posed.size() &&
+                   std::equal(drawn.cbegin(), drawn.cend(), posed.begin());
+        };
+        const VtVec3fArray loose = points();
+        const auto compiled =
+            evaluator.GetHoldOverrides(property, VtValue(1.0f));
+        CHECK(compiled.size() == (kind == Halved    ? 2u
+                                  : kind == Minimum ? 3u
+                                                    : 5u));
+        CHECK(std::is_permutation(compiled.begin(), compiled.end(),
+                                  uncompiled.begin(), uncompiled.end()));
+        for (const float at : {1.0f, 0.75f, 0.25f, 0.0f}) {
+            // Beside it, the same weight with nothing to revise it.
+            const UsdStageRefPtr plain = UsdStage::Open(rig.stage->Flatten());
+            RigExecDriveShape(plain, shape, SdfPath());
+            for (const UsdPrim &prim : plain->Traverse()) {
+                if (prim.GetName() == "Half") {
+                    prim.SetActive(false);
+                }
+            }
+            plain->GetAttributeAtPath(property).Set(at);
+            const VtVec3fArray wanted = Posed(plain);
+
+            RigExecSculptPose held;
+            held.overrides.push_back({property, VtValue(at)});
+            const RigExecPosedMeasure measure = edit->Measure(held);
+            CHECK(measure.ok == (at > 0.0f));
+            if (measure.ok) {
+                CHECK(std::abs(measure.effect - at) < 0.01f);
+                CHECK(measure.shares.size() == 1 && measure.shares[0] == at);
+                CHECK(same(wanted));
+                CHECK(edit->Refine(Dab()).maxError < 1e-4f);
+            } else {
+                // Off, and not beyond reach.
+                CHECK(measure.reason.find("raise the shape's weight") !=
+                      std::string::npos);
+            }
+            // What draws the rig holds it alike, and lets it go.
+            evaluator.SetInteractiveOverrides(
+                evaluator.GetHoldOverrides(property, VtValue(at)));
+            CHECK(points() == wanted);
+            evaluator.ClearInteractiveOverrides();
+            CHECK(points() == loose);
+        }
+        const RigExecPosedMeasure measure = edit->Measure({});
+        CHECK(measure.ok == (kind == Halved));
+        CHECK(!measure.ok || same(loose));
+    }
 }
 
 // A joint scaled flat along one axis: no offset moves its points that way.
@@ -676,6 +772,7 @@ main()
     TestResiduals();
     TestDense();
     TestRefusals();
+    TestHeldRevised();
     TestSingular();
     TestMasked();
     TestLimited();

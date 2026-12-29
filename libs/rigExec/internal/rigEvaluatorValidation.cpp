@@ -518,6 +518,7 @@ RigExecRigEvaluator::_DiscoverMovers(
     int ordinal = 0;
     if (moverRig) {
         for (const UsdPrim &prim : _GetMoverExecutionOrder(moverRig)) {
+            RigExecPollStageReading();
             if (_IsSkippedOperation(prim.GetPath())) {
                 continue;
             }

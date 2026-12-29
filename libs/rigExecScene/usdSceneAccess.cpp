@@ -1,6 +1,7 @@
 #include "pxr/base/ts/spline.h"
 #include "pxr/usd/usdGeom/metrics.h"
 #include "usdSceneAccess.h"
+#include "rigExec/api/stageReading.h"
 #include "pxr/usd/pcp/layerStack.h"
 #include "pxr/usd/pcp/primIndex.h"
 #include "pxr/usd/sdf/layer.h"
@@ -111,8 +112,10 @@ RigExecUsdSceneAccess::Prims(const SdfPath &root) const
                           ? _stage->GetPseudoRoot()
                           : _stage->GetPrimAtPath(root);
     if (prim)
-        for (const auto &entry : UsdPrimRange(prim, UsdPrimAllPrimsPredicate))
+        for (const auto &entry : UsdPrimRange(prim, UsdPrimAllPrimsPredicate)) {
+            RigExecPollStageReading();
             result.push_back(entry.GetPath());
+        }
     std::sort(result.begin(), result.end());
     return result;
 }

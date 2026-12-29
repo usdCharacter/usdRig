@@ -452,7 +452,7 @@ RigExecBakedSpliceChains(Baked *program, const std::vector<SdfPath> &gone,
     for (const RigExecBakedChainSplice &chain : made)
         after.insert(chain.target);
     if (before != after)
-        B.epilogue.keys = RigExecBakedBuildKeyTable(B);
+        B.epilogue.keys = RigExecBakedMoveKeys(B, *B.epilogue.keys);
     B.replacedValues = replaced;
     ++B.spliceSerial;
     ++B.valueEditSerial;

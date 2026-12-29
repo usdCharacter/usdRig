@@ -14,6 +14,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <memory>
 
@@ -79,29 +80,33 @@ SameSamples(const RigExecRevisionBinding &a, const RigExecRevisionBinding &b,
     return of(a) == of(b);
 }
 
-/// What a property chain writes or a phased record hands on. A read meeting
-/// one is a walk Build binds with the chains.
-std::set<SdfPath>
-ProducedPaths(const Baked &B)
+/// Whether a property chain writes \p path or a phased record hands it on. A
+/// read meeting such is a walk Build binds with the chains.
+bool
+Produced(const Baked &B, const SdfPath &path)
 {
-    std::set<SdfPath> produced;
-    for (const RigExecBakedPropertyChain &chain : B.propertyChains)
-        produced.insert(chain.target);
-    for (const RigExecBakedPropertyRecord &record : B.propertyRecords)
-        produced.insert(record.consumer);
-    for (const Baked::GeomChain &chain : B.chains)
-        produced.insert(chain.target);
-    return produced;
+    // A few are asked about: walking them all costs less than filing them.
+    return std::any_of(B.propertyChains.begin(), B.propertyChains.end(),
+                       [&path](const RigExecBakedPropertyChain &chain) {
+                           return chain.target == path;
+                       }) ||
+           std::any_of(B.propertyRecords.begin(), B.propertyRecords.end(),
+                       [&path](const RigExecBakedPropertyRecord &record) {
+                           return record.consumer == path;
+                       }) ||
+           std::any_of(
+               B.chains.begin(), B.chains.end(),
+               [&path](const Baked::GeomChain &c) { return c.target == path; });
 }
 
 /// Whether a read from \p attribute is a plain one, whatever it is
 /// connected to.
 bool
-PlainRead(UsdAttribute attribute, const std::set<SdfPath> &produced)
+PlainRead(const Baked &B, UsdAttribute attribute)
 {
     std::set<SdfPath> visiting;
     while (attribute && visiting.insert(attribute.GetPath()).second) {
-        if (produced.count(attribute.GetPath()) ||
+        if (Produced(B, attribute.GetPath()) ||
             attribute.HasAuthoredMetadata(kReadPhase) ||
             attribute.HasAuthoredMetadata(kInputElement))
             return false;
@@ -111,7 +116,7 @@ PlainRead(UsdAttribute attribute, const std::set<SdfPath> &produced)
         if (connections.size() != 1)
             break;
         attribute = attribute.GetStage()->GetAttributeAtPath(connections[0]);
-        if (!attribute && produced.count(connections[0]))
+        if (!attribute && Produced(B, connections[0]))
             return false;
     }
     return true;
@@ -135,8 +140,7 @@ ChainWritten(const Baked &B, const UsdAttribute &weight)
 
 /// Why channel \p channel cannot join a program in place, or null.
 const char *
-RefuseChannel(const Baked &B, const Channel &channel,
-              const std::set<SdfPath> &produced)
+RefuseChannel(const Baked &B, const Channel &channel)
 {
     if (!channel.weight)
         return "a shape has no weight";
@@ -145,22 +149,22 @@ RefuseChannel(const Baked &B, const Channel &channel,
     if (ChainWritten(B, channel.weight)) {
         if (channel.poseWeight >= 0)
             return "a pose and a property chain drive a shape's weight";
-    } else if (!PlainRead(channel.weight, produced))
+    } else if (!PlainRead(B, channel.weight))
         return "a property chain drives a shape's weight";
     for (const auto &sample : channel.samples) {
         if (!sample.phase.IsBase())
             return "a sample reads its points at a phase";
-        if (!PlainRead(sample.activation, produced))
+        if (!PlainRead(B, sample.activation))
             return "a property chain drives a sample's activation";
         if (sample.blendShape.IsEmpty()) {
             if (!sample.points || sample.points.HasAuthoredConnections() ||
-                produced.count(sample.pointsPath))
+                Produced(B, sample.pointsPath))
                 return "a sample's points are made elsewhere";
         } else if (!sample.shapeValid || sample.layoutRefused) {
             return "a sample names no plain BlendShape";
         } else {
             for (const SdfPath &path : channel.paths.rebuild)
-                if (produced.count(path))
+                if (Produced(B, path))
                     return "a property chain writes a sample's offsets";
         }
     }
@@ -169,8 +173,7 @@ RefuseChannel(const Baked &B, const Channel &channel,
 
 /// Judges \p splice, writing nothing.
 const char *
-Judge(const Baked &B, const RigExecBakedBlendSplice &splice,
-      const std::set<SdfPath> &produced, Plan *plan)
+Judge(const Baked &B, const RigExecBakedBlendSplice &splice, Plan *plan)
 {
     if (!B.opProgram || !B.opState || !B.stage ||
         B.roleMode != RigExecBakedRoleMode::Live)
@@ -233,7 +236,7 @@ Judge(const Baked &B, const RigExecBakedBlendSplice &splice,
         } else {
             plan->made.push_back(
                 RigExecBakedBakeBlendChannel(B, splice.binding, input));
-            if (const char *why = RefuseChannel(B, plan->made.back(), produced))
+            if (const char *why = RefuseChannel(B, plan->made.back()))
                 return why;
         }
         plan->from.push_back(from);
@@ -456,14 +459,48 @@ PlaceHeadReads(Baked *program, uint32_t head, const HeadReads &before,
     RigExecBakedUnfileIdleHeads(&B, idle);
 }
 
+/// The op programs kept for splices to write: one for the edit at hand, one a
+/// snapshot of the last may still run.
+constexpr size_t kSpareOps = 2;
+
+std::shared_ptr<RigExecBakedOpProgram>
+CopyOp(const Baked &B)
+{
+    auto op = std::make_shared<RigExecBakedOpProgram>(*B.opProgram);
+    if (!op->stateOf)
+        op->stateOf = B.opProgram;
+    return op;
+}
+
+/// A copy of the op program to write: one a splice replaced that no clone runs
+/// any more, of which only the lookups are not what they are now, or a new one.
+std::shared_ptr<RigExecBakedOpProgram>
+SpareOp(Baked *program)
+{
+    Baked &B = *program;
+    const RigExecBakedOpProgram *made =
+        B.opProgram->stateOf ? B.opProgram->stateOf.get() : B.opProgram.get();
+    std::shared_ptr<RigExecBakedOpProgram> op;
+    for (size_t i = 0; i < B.spareOps.size() && !op; ++i)
+        if (B.spareOps[i].use_count() == 1 &&
+            B.spareOps[i]->stateOf.get() == made) {
+            op = std::move(B.spareOps[i]);
+            B.spareOps.erase(B.spareOps.begin() + std::ptrdiff_t(i));
+        }
+    if (!op)
+        return CopyOp(B);
+    // After the last read of whichever thread let go of it.
+    std::atomic_thread_fence(std::memory_order_acquire);
+    op->layout.lookups = B.opProgram->layout.lookups;
+    return op;
+}
+
 /// Has the op at \p plan's node list \p count channel weights.
 void
 ListWeights(Baked *program, const Plan &plan, size_t count)
 {
     Baked &B = *program;
-    auto op = std::make_shared<RigExecBakedOpProgram>(*B.opProgram);
-    if (!op->stateOf)
-        op->stateOf = B.opProgram;
+    auto op = SpareOp(&B);
     std::vector<eval::OpLookup> &lookups = op->layout.lookups;
     const uint32_t list = op->layout.hostInputs[plan.weights].object;
     const auto weight = [&plan](size_t channel) {
@@ -495,6 +532,9 @@ ListWeights(Baked *program, const Plan &plan, size_t count)
         B.chainVersionGather.resize(lookups.size());
     }
     lookups[list].part = int32_t(count);
+    if (B.opProgram->stateOf && B.spareOps.size() < kSpareOps)
+        B.spareOps.push_back(
+            std::const_pointer_cast<RigExecBakedOpProgram>(B.opProgram));
     B.opProgram = std::move(op);
 }
 
@@ -716,6 +756,13 @@ Apply(Baked *program, const RigExecBakedWriters &writers, Plan *plan,
 
 } // namespace
 
+void
+RigExecBakedKeepSpareOps(Baked *program)
+{
+    while (program->opProgram && program->spareOps.size() < kSpareOps)
+        program->spareOps.push_back(CopyOp(*program));
+}
+
 bool
 RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim,
                              const std::set<SdfPath> &replaced,
@@ -833,10 +880,9 @@ RigExecBakedSpliceBlends(Baked *program,
                          bool *touched, std::string *why)
 {
     Baked &B = *program;
-    const std::set<SdfPath> produced = ProducedPaths(B);
     std::vector<Plan> plans(splices.size());
     for (size_t i = 0; i < splices.size(); ++i)
-        if (const char *refused = Judge(B, splices[i], produced, &plans[i])) {
+        if (const char *refused = Judge(B, splices[i], &plans[i])) {
             *why = refused;
             return false;
         }

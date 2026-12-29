@@ -395,6 +395,7 @@ RigExecBakedAssignStepCosts(RigExecBakedProgramImpl *program, size_t firstStep)
     LazyGeometrySizes geometry(B);
     RigExecPathText labels;
     for (int index = int(firstStep); index < int(B.steps.size()); ++index) {
+        RigExecPollStageReading();
         RigExecBakedStep &step = B.steps[size_t(index)];
         // Compiled identity owns the label; handwritten diagnostics may
         // still derive a label before the final descriptor is assigned.

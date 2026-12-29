@@ -218,6 +218,14 @@ To check that the program is the one a compile would make, set
 `RIGEXEC_VERIFY_COMPILE_SPLICE=1`: after every such edit the rig is compiled as
 well, and a difference in the program or the pose is fatal.
 
+The room can be made anew before it is used up, without anyone waiting for the
+compile. `RigExecRoomRefill` (`rigExec/api/roomRefill.h`) compiles the rig on a
+worker while the hand is still and has the evaluator go on with that program:
+call `Begin` and `Take` while nothing is edited, `Cancel` at a press, and `Stop`
+before anything writes to the stage or its layers. `Stop` returns as soon as the
+worker reads the stage no more. It does not wait for the worker to clear away
+what it was making.
+
 A compile reads again only the prims the change reached, and
 keeps the provider program unless one of the prims it was built from gained,
 lost or rewired something. The rest of the program is built anew. To check that

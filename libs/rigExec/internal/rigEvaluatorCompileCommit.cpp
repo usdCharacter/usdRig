@@ -87,6 +87,7 @@ RigExecRigEvaluator::_CompileSpaceSwitches(_CompileAttempt &attempt)
     if (const UsdPrim rig = _stage->GetPrimAtPath(_rigPath)) {
         std::set<SdfPath> targets;
         for (const UsdPrim &prim : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             if (prim.GetTypeName() != SchemaTypeName::RigExecSpaceSwitch)
                 continue;
             const SdfPath path = prim.GetPath();
@@ -362,8 +363,10 @@ RigExecRigEvaluator::_CompileRestConstancy(_CompileAttempt &attempt)
     auto &newRestCompiledRigProviders = attempt.newRestCompiledRigProviders;
     // Close the provider universe from connected-expression facts. Values
     // are composed by native domain operations after all producers exist.
-    for (const auto &[provider, info] : newPoseInputInfo)
+    for (const auto &[provider, info] : newPoseInputInfo) {
+        RigExecPollStageReading();
         _SeedProvider(attempt, provider, false);
+    }
     auto &newCompiledRigRestsConstant = attempt.newCompiledRigRestsConstant;
     std::set<SdfPath> restChainTargets;
     for (const auto &entry : newPropertyChains)
@@ -684,14 +687,22 @@ RigExecRigEvaluator::_CompileCommit(_CompileAttempt &attempt)
         // behind it on the rigs where the digest is the longer lane.
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Compile.DigestJoin", "compile");
         digestDispatcher.Wait();
+        RigExecPollStageReading();
         _structureDigest = _stage ? _JoinStructureDigest(digestParts) : 0;
         digestJoined = true;
+        RigExecPollStageReading();
     }
     if (_stage) {
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Compile.DigestGate", "compile");
-        _rigState.digestGate = _MakeDigestGate(digestFootprints);
-        std::move(std::begin(digestParts), std::end(digestParts),
-                  std::begin(_rigState.digestGate.text));
+        RigExecRunOffStage([&] {
+            _rigState.digestGate = _MakeDigestGate(digestFootprints);
+            std::move(std::begin(digestParts), std::end(digestParts),
+                      std::begin(_rigState.digestGate.text));
+            // Splices look for the prims they change in it.
+            if (_editRoom) {
+                _rigState.digestGate.IndexPaths(_rigPath.GetString());
+            }
+        });
     }
     return true;
 }

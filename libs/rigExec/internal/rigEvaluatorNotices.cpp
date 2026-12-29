@@ -248,6 +248,7 @@ RigExecRigEvaluator::_MakeDigestGate(
         for (_BlendBlock &block : part.blends) {
             gate.Cover(*block.footprint);
             gate.certain.push_back(std::move(block.footprint->certain));
+            block.parts = std::move(block.footprint->parts);
             block.footprint.reset();
             gate.blends.push_back(std::move(block));
         }
@@ -271,17 +272,98 @@ RigExecRigEvaluator::_MakeDigestGate(
     if (parts[0].drives) {
         gate.Cover(*parts[0].drives);
         drives = std::move(parts[0].drives->certain);
+        gate.driveParts = std::move(parts[0].drives->parts);
     }
     gate.drivesCertain = gate.certain.size();
     gate.certain.push_back(std::move(drives));
     return gate;
 }
 
+namespace {
+
+constexpr size_t _pathBits = size_t(1) << 22;
+
+/// What the paths of the digest's text are made of, the slashes aside.
+bool
+_InName(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || (unsigned char)c >= 0x80;
+}
+
+constexpr uint64_t _pathSeed = 0xcbf29ce484222325ull;
+
+uint64_t
+_NextPathHash(uint64_t hash, char c)
+{
+    return (hash ^ (unsigned char)c) * 0x100000001b3ull;
+}
+
+size_t
+_PathBit(uint64_t hash)
+{
+    return size_t((hash ^ (hash >> 32)) % _pathBits);
+}
+
+} // namespace
+
+void
+RigExecRigEvaluator::_DigestGate::IndexPaths(const std::string &root)
+{
+    pathRoot = root;
+    paths.assign(_pathBits / 64, 0);
+    for (const std::string &segment : text)
+        AddPaths(segment);
+}
+
+void
+RigExecRigEvaluator::_DigestGate::AddPaths(const std::string &written)
+{
+    if (paths.empty())
+        return;
+    const auto spelled = [this](uint64_t hash) {
+        const size_t bit = _PathBit(hash);
+        paths[bit / 64] |= uint64_t(1) << (bit % 64);
+    };
+    for (size_t at = written.find(pathRoot); at != std::string::npos;
+         at = written.find(pathRoot, at + 1)) {
+        // Every prim on the way is spelled too.
+        uint64_t hash = _pathSeed;
+        for (size_t end = at + pathRoot.size();
+             end < written.size() &&
+             (written[end] == '/' || _InName(written[end]));
+             ++end) {
+            if (written[end] == '/')
+                spelled(hash);
+            hash = _NextPathHash(hash, written[end]);
+        }
+        spelled(hash);
+    }
+}
+
+bool
+RigExecRigEvaluator::_DigestGate::MaySpell(const std::string &path) const
+{
+    if (paths.empty() || path.compare(0, pathRoot.size(), pathRoot) != 0)
+        return true;
+    uint64_t hash = _pathSeed;
+    for (size_t i = pathRoot.size(); i < path.size(); ++i)
+        hash = _NextPathHash(hash, path[i]);
+    const size_t bit = _PathBit(hash);
+    return (paths[bit / 64] >> (bit % 64)) & 1;
+}
+
 void
 RigExecRigEvaluator::_DigestGate::AddChainCertain(
     const _CertainFootprint &wrote)
 {
-    _CertainFootprint &all = certain[chainsCertain];
+    certain[chainsCertain].Add(wrote);
+}
+
+void
+RigExecRigEvaluator::_CertainFootprint::Add(const _CertainFootprint &wrote)
+{
+    _CertainFootprint &all = *this;
     all.prims.insert(wrote.prims.begin(), wrote.prims.end());
     for (const auto &[key, targets] : wrote.targets) {
         const auto held = all.targets.emplace(key, targets);

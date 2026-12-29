@@ -414,8 +414,10 @@ RigExecRigEvaluator::_PlanChainSplice(const std::set<SdfPath> &resynced,
                 const SdfPath &path = coming[j];
                 _DigestFootprint wrote;
                 const size_t at = plan->text.size();
-                plan->text += _ComputeStructureDigest(
+                const std::string made = _ComputeStructureDigest(
                     _DigestMovers | _DigestOneMover, &wrote, path);
+                plan->text += made;
+                plan->written += made + '\n';
                 if (wrote.movers.size() != 1 || !wrote.movers[0].footprint ||
                     wrote.movers[0].at != 0) {
                     refused = "a chain's mover is not written as one";
@@ -503,6 +505,7 @@ RigExecRigEvaluator::_CommitChainSplice(_ChainSplice *plan)
 {
     _DigestGate &gate = _rigState.digestGate;
     gate.text[_DigestSegmentCount - 1] = std::move(plan->text);
+    gate.AddPaths(plan->written);
     gate.movers = std::move(plan->blocks);
     for (size_t b = 0; b < gate.blends.size(); ++b)
         gate.blends[b].at = plan->blendAt[b];

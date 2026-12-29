@@ -128,6 +128,7 @@ RigExecBakedProgram::_BuildPoseDescriptors(_BuildAttempt &build)
             return oa != ob ? oa < ob : a.path < b.path;
         });
     for (const PoseDomainEntry &step : domains) {
+        RigExecPollStageReading();
         RigExecBakedWalkEntry entry;
         entry.solverBatch = step.solverBatch;
         if (step.solverBatch) {
@@ -240,14 +241,17 @@ RigExecBakedProgram::_BuildPublication(_BuildAttempt &build)
     RigExecBakedProgramImpl &B = *build.impl;
     auto &ctx = build.ctx;
     for (const SdfPath &joint : E._jointPaths) {
+        RigExecPollStageReading();
         B.jointSlots.push_back(ctx.SlotOf(joint));
         B.jointPaths.push_back(joint);
     }
     for (const SdfPath &control : E._controlPaths) {
+        RigExecPollStageReading();
         B.controlSlots.push_back(ctx.SlotOf(control));
         B.controlPaths.push_back(control);
     }
     for (const SdfPath &solverPath : E._nativeGuideSolvers) {
+        RigExecPollStageReading();
         const auto it = B.solverIndex.find(solverPath);
         if (it == B.solverIndex.end()) {
             // Walk + guide pass cover this map exactly.
@@ -303,12 +307,12 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
     RigExecBakedProgramImpl &B = *build.impl;
     auto &ctx = build.ctx;
     // Room for the poses an edit makes, in an evaluator that asks for it.
-    constexpr size_t kPoseRoom = 16, kInterpolatorRoom = 8;
     const bool room = B.editRoom;
     // Geometry readers bind these compiled weight output identities.
     RigExecPathText interpolatorText;
     for (const RigExecRigEvaluator::_PoseInterpolator &record :
          E._poseInterpolators) {
+        RigExecPollStageReading();
         if (!record.descriptor) {
             ctx.Refuse("pose interpolator has no detached descriptor",
                        record.prim);
@@ -407,12 +411,13 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
             out.primvarSources.push_back(int(captured.primvarSources[k]));
         }
         if (room)
-            B.poseWeightPaths.resize(B.poseWeightPaths.size() + kPoseRoom);
+            B.poseWeightPaths.resize(B.poseWeightPaths.size() +
+                                     kRigExecBakedPoseRoom);
         out.weightEnd = int(B.poseWeightPaths.size());
         out.poseCount = out.poseSlots.size();
         B.poseInterpolators.push_back(std::move(out));
     }
-    for (size_t k = 0; room && k < kInterpolatorRoom; ++k) {
+    for (size_t k = 0; room && k < kRigExecBakedInterpolatorRoom; ++k) {
         RigExecBakedProgramImpl::PoseInterpolator out;
         out.spare = true;
         out.poseCount = 0;
@@ -421,7 +426,8 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
         out.enabled.overrideIndex = int(B.overridden.size());
         B.overridden.push_back(0);
         out.weightBegin = int(B.poseWeightPaths.size());
-        B.poseWeightPaths.resize(B.poseWeightPaths.size() + kPoseRoom);
+        B.poseWeightPaths.resize(B.poseWeightPaths.size() +
+                                 kRigExecBakedPoseRoom);
         out.weightEnd = int(B.poseWeightPaths.size());
         B.poseInterpolators.push_back(std::move(out));
     }
@@ -434,6 +440,7 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
     // common graph binds the active selector and every frame producer.
     B.spaceSwitchBySlot.assign(B.paths.size(), -1);
     for (const RigExecRigEvaluator::_SpaceSwitch &sw : E._spaceSwitches) {
+        RigExecPollStageReading();
         if (!sw.descriptor) {
             ctx.Refuse("space switch has no detached descriptor",
                        sw.switchPath);
@@ -502,6 +509,7 @@ RigExecBakedProgram::_BuildPoseInterpolators(_BuildAttempt &build)
     }
     B.autoClavicleBySlot.assign(B.paths.size(), -1);
     for (const auto &[path, node] : B.sceneDescriptors->nodes) {
+        RigExecPollStageReading();
         if (node.domain != RigExecSceneDomain::AutoClavicle ||
             !node.fact.active || !path.HasPrefix(E._rigPath))
             continue;
@@ -651,6 +659,7 @@ RigExecBakedProgram::_BuildGeometry(_BuildAttempt &build)
         RigExecBakedChainSpec spec;
         spec.target = target;
         for (const auto &revision : chainIt->second) {
+            RigExecPollStageReading();
             if (keepRevision(revision))
                 spec.revisions.push_back(revisionSpec(revision));
         }

@@ -10,6 +10,8 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/posedShape.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/roomRefill.h"
+#include "rigExec/api/stageReading.h"
 #include "rigExec/internal/bakedProgramCompare.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/evaluatorTesting.h"
@@ -22,13 +24,17 @@
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <exception>
 #include <functional>
+#include <map>
 #include <random>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace rigExec;
@@ -195,10 +201,22 @@ public:
         const bool ahead = _steps++ % 2 && _evaluator.TakeUpEdits();
         if (_evaluator.GetBakedProgramBuildCount() != builds)
             _Fail(name, "taking it up built a program");
+        // Every third time it goes on with a program made beside it.
+        if (takesOver && _steps % 3 == 0) {
+            RigExecRigEvaluator beside(_scene->stage, _scene->rig);
+            beside.SetEditRoom(true);
+            CHECK(beside.Evaluate(UsdTimeCode::Default()).valid);
+            _evaluator.Evaluate(UsdTimeCode::Default());
+            if (_evaluator.GetBakedProgramBuildCount() == builds &&
+                !_evaluator.TakeProgramOf(&beside))
+                _Fail(name, "the program made beside it was refused");
+        }
         _Evaluate(name, "at rest", fresh, UsdTimeCode::Default(), {}, false);
         if (ahead && _evaluator.GetBakedProgramBuildCount() != builds)
             _Fail(name, "taken up, it was compiled all the same");
         taken += _evaluator.GetBakedProgramSpliceCount() - splices;
+        if (builds && _evaluator.GetBakedProgramBuildCount() != builds)
+            ++compiled[_evaluator.GetSpliceRefusal()];
         if (spliced && (_evaluator.GetBakedProgramBuildCount() != builds ||
                         _evaluator.GetBakedProgramSpliceCount() != splices + 1))
             _Fail(name, "the program was not spliced");
@@ -274,6 +292,10 @@ public:
 
     /// Edits taken up without a compile, and steps the session sculpted at.
     size_t taken = 0, sculpted = 0;
+    /// Why the others took a compile, as the evaluator says, with how often.
+    std::map<std::string, int> compiled;
+    /// Whether it goes on with programs made beside it now and then.
+    bool takesOver = true;
     static std::string last;
 
 private:
@@ -590,12 +612,52 @@ TestMoverSwitch()
     }
 }
 
+// A compile remarks on normal offsets it leaves out, each time: an edit beside
+// such a shape is left to it. Once it has nothing to say, a splice asks only
+// about the shapes that changed, and one that comes to have them is asked.
+void
+TestRemarks()
+{
+    const std::string says = "a compile has something to say of a mover";
+    Scene s(Large());
+    const auto normals = [&s](const SdfPath &shape) {
+        SdfPathVector offsets;
+        s.stage->GetPrimAtPath(shape.AppendChild(kFull))
+            .GetRelationship(TfToken("rigExec:blendShape"))
+            .GetTargets(&offsets);
+        CHECK(offsets.size() == 1);
+        return s.stage->GetPrimAtPath(offsets.at(0))
+            .GetAttribute(TfToken("normalOffsets"));
+    };
+    const SdfPath remarked = s.Shapes()[0].path;
+    normals(remarked).Set(VtVec3fArray(2, GfVec3f(0, 1, 0)));
+    Living living(&s);
+    // The splice after a splice is what asks about less.
+    living.takesOver = false;
+    s.Add();
+    living.Step("beside a remark");
+    s.Add();
+    living.Step("beside it again");
+    CHECK(living.taken == 0 && living.compiled[says] == 2);
+    normals(remarked).Clear();
+    living.Step("nothing to remark on");
+    s.Add();
+    living.Step("a shape", true);
+    s.Add();
+    living.Step("another", true);
+    normals(s.Add()).Set(VtVec3fArray(2, GfVec3f(0, 1, 0)));
+    living.Step("one to remark on");
+    CHECK(living.compiled[says] == 3);
+}
+
 // Shapes that come and go, off and on, leave no more behind than they hold.
 void
 TestRoom()
 {
     Scene s(Large());
     Living living(&s);
+    // What one program gathers over all of them.
+    living.takesOver = false;
     const SdfPath kept = s.Shapes()[0].path;
     const auto cycle = [&] {
         const SdfPath added = s.Add();
@@ -613,6 +675,234 @@ TestRoom()
     for (int i = 0; i < 40; ++i)
         cycle();
     CHECK(living.Room() == room);
+}
+
+// Whoever stops a reading waits for its thread to be off the stage: not for
+// what the thread does off it, nor for it to destroy what it was making.
+void
+TestStageReading()
+{
+    using std::this_thread::yield;
+    std::atomic<int> at{0};
+    std::atomic<bool> done{false}, leave{false};
+    // Destroyed on the thread's way out, and only once it may.
+    struct Made {
+        std::atomic<bool> &leave;
+        ~Made()
+        {
+            while (!leave)
+                std::this_thread::yield();
+        }
+    };
+    const auto run = [&](const std::shared_ptr<RigExecStageReading> &reading,
+                         const auto &body) {
+        at = 0;
+        done = leave = false;
+        return std::thread([&, reading, body] {
+            bool stopped = false;
+            try {
+                const RigExecStageReadingScope scope(reading);
+                const Made made{leave};
+                body();
+            } catch (const RigExecStageReadingStopped &) {
+                stopped = true;
+            }
+            CHECK(stopped);
+            done = true;
+        });
+    };
+    const auto stop = [&](RigExecStageReading &reading) {
+        while (at == 0)
+            yield();
+        reading.Stop();
+        reading.WaitUntilLeft();
+        CHECK(!done);
+        leave = true;
+    };
+    {
+        const auto reading = std::make_shared<RigExecStageReading>();
+        std::thread thread = run(reading, [&at] {
+            for (;;) {
+                RigExecPollStageReading();
+                at = 1;
+            }
+        });
+        stop(*reading);
+        thread.join();
+        CHECK(done);
+    }
+    // Another thread's range of a loop finds out, this one waiting for it.
+    {
+        const auto reading = std::make_shared<RigExecStageReading>();
+        std::thread thread = run(reading, [&at] {
+            RigExecReadStageInLoop([&at] {
+                std::exception_ptr stopped;
+                std::thread range([&, share = RigExecShareStageReading()] {
+                    try {
+                        const RigExecStageReadingScope scope(share);
+                        for (;;) {
+                            RigExecPollStageReading();
+                            at = 1;
+                        }
+                    } catch (...) {
+                        stopped = std::current_exception();
+                    }
+                });
+                range.join();
+                std::rethrow_exception(stopped);
+            });
+        });
+        stop(*reading);
+        thread.join();
+        CHECK(done);
+    }
+    // Off the stage, it finds out when it comes back, or by what it meets.
+    for (const bool meets : {false, true}) {
+        const auto reading = std::make_shared<RigExecStageReading>();
+        std::thread thread = run(reading, [&, meets] {
+            RigExecRunOffStage([&] {
+                at = 1;
+                while (!leave)
+                    yield();
+                if (meets)
+                    throw std::runtime_error("an expired prim");
+            });
+            CHECK(!"it came back to the stage");
+        });
+        stop(*reading);
+        thread.join();
+        CHECK(done);
+    }
+    // Without a reading, nothing is stopped and nothing hidden.
+    RigExecPollStageReading();
+    CHECK(RigExecRunOffStage([] { return 3; }) == 3);
+    bool passed = false;
+    try {
+        RigExecRunOffStage([] { throw std::runtime_error("passed on"); });
+    } catch (const std::runtime_error &) {
+        passed = true;
+    }
+    CHECK(passed);
+}
+
+// Room made anew by a worker: more poses and combinations than a program has
+// room for are taken up without a compile, and what is given up or made for a
+// rig since edited is not taken over.
+void
+TestRefill(bool sculpting)
+{
+    Scene s(Large());
+    RigExecRigEvaluator own(s.stage, s.rig);
+    own.SetEditRoom(true);
+    const auto session = RigExecSculptSession::Open(s.stage, s.rig, nullptr);
+    CHECK(session && own.Evaluate(UsdTimeCode::Default()).valid);
+    RigExecRoomRefill ownRefill(own);
+    RigExecRoomRefill &refill =
+        sculpting ? session->GetRoomRefill() : ownRefill;
+    const auto builds = [&] {
+        return sculpting ? session->GetBuildCount()
+                         : own.GetBakedProgramBuildCount();
+    };
+    const auto evaluate = [&] {
+        if (sculpting)
+            CHECK(session->Prepare());
+        else
+            CHECK(own.Evaluate(UsdTimeCode::Default()).valid);
+    };
+    const auto wait = [&] {
+        while (refill.IsRunning()) {
+            if (refill.Take())
+                return true;
+            std::this_thread::yield();
+        }
+        return false;
+    };
+    const auto begin = [&] { return refill.Begin(UsdTimeCode::Default()); };
+    int made = 0;
+    const auto pose = [&] {
+        refill.Stop();
+        RigExecNewPose wanted;
+        wanted.driver = kWrist;
+        const float half = 0.02f + 0.02f * float(made);
+        wanted.rotation = GfQuatf(std::cos(half), 0, 0, std::sin(half));
+        wanted.name = "Refill" + std::to_string(made++);
+        const RigExecAddedPose added =
+            RigExecAddPose(s.stage, s.rig, wanted, s.mover);
+        evaluate();
+        return added;
+    };
+    CHECK(!begin());
+    CHECK(!refill.IsRunning() && !refill.Take());
+    const size_t before = builds();
+    size_t taken = 0;
+    for (int i = 0; i < 50; ++i) {
+        pose();
+        if (begin()) {
+            // Evaluating goes on beside it.
+            if (!sculpting)
+                evaluate();
+            CHECK(!begin());
+            taken += wait();
+            CHECK(!begin());
+            evaluate();
+        }
+    }
+    CHECK(taken >= 4);
+    CHECK(builds() == before);
+    if (!sculpting) {
+        CHECK(own.GetTakenProgramCount() == taken);
+        RigExecRigEvaluator fresh(s.stage, s.rig);
+        const RigExecRigPose theirs = fresh.Evaluate(UsdTimeCode::Default());
+        RigExecRigPose ours = own.Evaluate(UsdTimeCode::Default()), compared;
+        ours.diagnostics.clear();
+        RigExecRigPose wanted = theirs;
+        wanted.diagnostics.clear();
+        RigExecComparePoses(wanted, ours, &compared);
+        CHECK(compared.diagnostics.empty());
+        CHECK(
+            RigExecBakedProgramDifference(
+                RigExecBakedProgramAccess::StepGraph(*own.GetBakedProgram()),
+                RigExecBakedProgramAccess::StepGraph(*fresh.GetBakedProgram()))
+                .empty());
+    }
+    // Given up at any moment, it leaves the rig as it stands, and once Stop
+    // returns the rig may be edited, whatever its worker still clears away.
+    const auto beginAgain = [&] {
+        const auto patience =
+            std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (!begin()) {
+            if (std::chrono::steady_clock::now() > patience)
+                return false;
+            std::this_thread::yield();
+        }
+        return true;
+    };
+    while (!begin())
+        pose();
+    refill.Stop();
+    const UsdAttribute weight =
+        s.stage->GetAttributeAtPath(s.Shapes()[0].path.AppendProperty(kWeight));
+    for (int i = 0; i < 40; ++i) {
+        CHECK(beginAgain());
+        std::this_thread::sleep_for(std::chrono::microseconds(700 * i));
+        if (i % 4 == 0)
+            refill.Cancel();
+        refill.Stop();
+        CHECK(!refill.IsRunning() && !refill.Take());
+        weight.Set(0.01f * float(i));
+        evaluate();
+    }
+    CHECK(builds() == before);
+    // Ready, but for a rig that has been edited since.
+    CHECK(beginAgain());
+    while (!refill.IsReady() && refill.IsRunning())
+        std::this_thread::yield();
+    CHECK(refill.IsReady());
+    weight.Set(0.75f);
+    CHECK(!refill.Take());
+    CHECK(!refill.IsRunning());
+    evaluate();
+    CHECK(builds() == before);
 }
 
 // Poses that come, go and change, in the room a program has for them, and one
@@ -954,7 +1244,11 @@ main(int argc, char **argv)
         TestDifference,
         TestSculptBesideOthers,
         TestMoverSwitch,
+        TestRemarks,
         TestRoom,
+        TestStageReading,
+        [] { TestRefill(false); },
+        [] { TestRefill(true); },
         TestLastOfLayer,
         [] { TestPoses(false); },
         [] {

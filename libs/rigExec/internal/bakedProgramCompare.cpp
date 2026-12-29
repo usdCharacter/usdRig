@@ -611,6 +611,17 @@ AddRoutes(const Baked &B, const Names &names, Facts *facts)
             backward += B.steps[size_t(succ)].level <= B.steps[i].level;
         }
     facts->push_back("edges outside the closures " + Num(int64_t(uncovered)));
+    // A cluster reaches itself and what its successors reach, no more.
+    size_t inexact = cones.size() != B.clustering.clusters.size();
+    for (size_t c = 0; !inexact && c < cones.size(); ++c) {
+        RigExecBakedClusterSet reached;
+        reached.Resize(cones.size());
+        reached.Set(int(c));
+        for (const int succ : B.clustering.clusters[c].succs)
+            reached.Union(cones[size_t(succ)]);
+        inexact += !reached.Holds(cones[c]);
+    }
+    facts->push_back("inexact closures " + Num(int64_t(inexact)));
     facts->push_back("edges against the levels " + Num(int64_t(backward)));
 }
 

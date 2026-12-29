@@ -748,13 +748,17 @@ template <class Body>
 void
 _ForEachLeaf(size_t count, const Body &body)
 {
-    const auto range = [&body](size_t begin, size_t end) {
-        for (size_t k = begin; k < end; ++k)
+    const RigExecStageReadingShare share = RigExecShareStageReading();
+    const auto range = [&body, &share](size_t begin, size_t end) {
+        const RigExecStageReadingScope reading(share);
+        for (size_t k = begin; k < end; ++k) {
+            RigExecPollStageReading();
             body(k);
+        }
     };
     if (count > 1 && RigExecParallelEvaluationEnabled() &&
         !RigExecFrozenSerialActive())
-        WorkParallelForN(count, range);
+        RigExecReadStageInLoop([&] { WorkParallelForN(count, range); });
     else
         range(0, count);
 }
@@ -790,11 +794,15 @@ RigExecBakedBuildSpaces(
         sceneOwner = own;
     }
     const RigExecSceneDescriptors &scene = *sceneOwner;
-    if (!memo->ProviderProgram(sceneOwner, selected, &B.providerProgram, error))
+    if (!RigExecRunOffStage([&] {
+            return memo->ProviderProgram(sceneOwner, selected,
+                                         &B.providerProgram, error);
+        }))
         return false;
     B.sceneDescriptors = std::move(sceneOwner);
     B.providerActive.assign(B.paths.size(), 0);
     for (size_t slot = 0; slot < B.paths.size(); ++slot) {
+        RigExecPollStageReading();
         const auto node = scene.nodes.find(B.paths[slot]);
         B.providerActive[slot] =
             node != scene.nodes.end() && node->second.fact.active;
@@ -802,8 +810,11 @@ RigExecBakedBuildSpaces(
     B.providerValues =
         RigExecTypedValueStore(B.providerProgram.valueKeys.size());
     std::vector<RigExecValueId> changed;
-    if (!RigExecSampleProviderProgram(B.providerProgram, scene, 0, {},
-                                      &B.providerValues, &changed, error))
+    if (!RigExecRunOffStage([&] {
+            return RigExecSampleProviderProgram(B.providerProgram, scene, 0, {},
+                                                &B.providerValues, &changed,
+                                                error);
+        }))
         return false;
     B.providerLeaves = RigExecBakedPathLeaves();
     B.providerLeafValues.clear();
@@ -818,6 +829,7 @@ RigExecBakedBuildSpaces(
             TfToken("rigExec:providerRaw:" + path.GetName()));
     });
     for (size_t k = 0; k < sampledLeaves.size(); ++k) {
+        RigExecPollStageReading();
         const auto &input = sampledLeaves[k];
         const auto attribute = scene.attributes.find(input.attribute);
         if (attribute == scene.attributes.end())
@@ -855,6 +867,7 @@ RigExecBakedBuildSpaces(
                                    indexedOps);
     };
     for (size_t slot = 0; slot < B.paths.size(); ++slot) {
+        RigExecPollStageReading();
         if (B.slotKind[slot] != RigExecBakedSlotKind::FirstFramePose)
             continue;
         for (size_t channel = 0; channel < 7; ++channel) {
@@ -954,6 +967,7 @@ RigExecBakedBuildSpaces(
     }
     const evaluatorDetail::_PoseInputInfo noPoseInputs;
     for (size_t slot = 0; slot < B.paths.size(); ++slot) {
+        RigExecPollStageReading();
         const auto computed = poseInfos.find(B.paths[slot]);
         const auto &info =
             computed != poseInfos.end() ? computed->second : noPoseInputs;
@@ -999,7 +1013,7 @@ RigExecBakedBuildSpaces(
         p.ops.push_back(std::move(op));
         p.descriptors.push_back(std::move(descriptor));
     }
-    RigExecSpellProviderOwners(&B.providerProgram);
+    RigExecRunOffStage([&] { RigExecSpellProviderOwners(&B.providerProgram); });
     B.providerValues.values.resize(B.providerProgram.valueKeys.size());
     RigExecBakedSampleSpaces(&B, capture, true);
     return true;
@@ -1082,6 +1096,7 @@ RigExecBakedSampleSpaces(RigExecBakedProgramImpl *program, UsdTimeCode time,
     _ForEachLeaf(built.size(),
                  [&](size_t k) { builtBlocked[k] = read(k, &built[k]); });
     for (size_t k = 0; k < leaves.attributes.size(); ++k) {
+        RigExecPollStageReading();
         leaves.changed[k] = 0;
         if (!full && !leaves.mustSample[k] &&
             !(timeMoved && (leaves.varying[k] || defaultMoved)))
@@ -1313,6 +1328,7 @@ RigExecBakedBindOwnPropertySpaces(RigExecBakedProgramImpl *program,
         _tokens->parentDefaultSpace, _tokens->avarsDefaultSpace,
         _tokens->posedDefaultSpace};
     for (size_t slot = 0; slot < B.ladders.size(); ++slot) {
+        RigExecPollStageReading();
         if (B.slotKind[slot] != RigExecBakedSlotKind::FirstFramePose)
             continue;
         for (size_t channel = 0; channel < 7; ++channel) {
@@ -1360,6 +1376,7 @@ RigExecBakedBindOwnPropertySpaces(RigExecBakedProgramImpl *program,
                                 _tokens->defaultTz, _tokens->defaultRx,
                                 _tokens->defaultRy, _tokens->defaultRz};
     for (size_t index = 0; index < B.providerProgram.ops.size(); ++index) {
+        RigExecPollStageReading();
         auto &op = B.providerProgram.ops[index];
         if (op.kind != RigExecProviderOpKind::DefaultSpace)
             continue;

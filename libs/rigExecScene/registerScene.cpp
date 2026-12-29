@@ -33,12 +33,12 @@ RecaptureStage(const UsdStageRefPtr &stage, const SdfPath &rigRoot,
 bool
 CapturePrims(const UsdStageRefPtr &stage, const SdfPath &rigRoot,
              const std::vector<UsdTimeCode> &identities,
-             const std::set<SdfPath> &prims, RigExecSceneDescriptors *result,
-             std::string *error)
+             const std::set<SdfPath> &prims, const std::set<SdfPath> &nodes,
+             RigExecSceneDescriptors *result, std::string *error)
 {
     const RigExecUsdSceneAccess source(stage);
-    return RigExecCaptureScenePrims(source, rigRoot, identities, prims, result,
-                                    error);
+    return RigExecCaptureScenePrims(source, rigRoot, identities, prims, nodes,
+                                    result, error);
 }
 
 const RigExecSceneHooks hooks = {&CaptureStage,

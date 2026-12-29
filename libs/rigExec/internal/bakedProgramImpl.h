@@ -2070,6 +2070,10 @@ struct RigExecBakedProgramImpl {
     /// The op nodes the schedule runs, and this program's run of them; null
     /// without op nodes.
     std::shared_ptr<const RigExecBakedOpProgram> opProgram;
+    /// With edit room, copies of it for splices to write: what a splice
+    /// replaced comes back here, and is written again once no clone holds it.
+    /// None is of a clone.
+    std::vector<std::shared_ptr<RigExecBakedOpProgram>> spareOps;
     std::shared_ptr<eval::OpStepState> opState;
     /// By pose interpolator: the state of the node it runs of its own, made
     /// by its step. Never shared by a clone.

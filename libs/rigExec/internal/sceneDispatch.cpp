@@ -69,11 +69,12 @@ RigExecDispatchCaptureScenePrims(const UsdStageRefPtr &stage,
                                  const SdfPath &rigRoot,
                                  const std::vector<UsdTimeCode> &identities,
                                  const std::set<SdfPath> &prims,
+                                 const std::set<SdfPath> &nodes,
                                  RigExecSceneDescriptors *result,
                                  std::string *error)
 {
     return Dispatch(&RigExecSceneHooks::capturePrims, error, stage, rigRoot,
-                    identities, prims, result, error);
+                    identities, prims, nodes, result, error);
 }
 
 bool

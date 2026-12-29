@@ -1259,6 +1259,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     chain->spareIds.clear();
     std::vector<std::vector<SdfPath>> pinned(chain->revisions.size());
     for (size_t r = 0; r < chain->revisions.size(); ++r) {
+        RigExecPollStageReading();
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
         revision.opMatrix = false;
         revision.opSmooth = false;
@@ -1609,6 +1610,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
     std::vector<int> derivedOps;
     int nextChunk = 0;
     for (size_t c = 0; c < B.chains.size(); ++c) {
+        RigExecPollStageReading();
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         // The chain's vertex groups, roles, gates and pins: every Range
         // revision of it carries the group bounds as its chunks.
@@ -1633,6 +1635,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         const int last = B.chainRevisionEnd[c];
         B.revisionFuseStep.resize(size_t(last), -1);
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
+            RigExecPollStageReading();
             RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
             const int id = first + int(r);
@@ -1673,6 +1676,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
                 RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
         }
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
+            RigExecPollStageReading();
             const RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
             const int id = first + int(r);
@@ -1804,6 +1808,7 @@ RigExecBakedGeometryReport(const RigExecBakedProgramImpl &B)
     std::string out;
     char line[256];
     for (size_t c = 0; c < B.chains.size(); ++c) {
+        RigExecPollStageReading();
         const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const RigExecBakedProgramImpl::GeomRevision &revision =

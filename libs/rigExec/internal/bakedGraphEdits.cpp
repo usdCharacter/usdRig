@@ -69,6 +69,17 @@ DropSlot(RigExecBakedStep *step, RigExecBakedSlotDomain domain, uint32_t slot)
     step->reads = std::move(kept);
 }
 
+/// The closures, to write to: the program's own when no copy of it and no
+/// index holds them too.
+std::shared_ptr<std::vector<RigExecBakedClusterSet>>
+OwnCones(const Baked &B)
+{
+    using Cones = std::vector<RigExecBakedClusterSet>;
+    return B.cones.cone.use_count() == 1
+               ? std::const_pointer_cast<Cones>(B.cones.cone)
+               : std::make_shared<Cones>(B.cones.Cone());
+}
+
 /// Whether step \p reader follows step \p writer for a value it reads or an
 /// order Build declared.
 bool
@@ -161,15 +172,8 @@ RigExecBakedAddReads(Baked *program,
         // The closures hold already where the writer reached the reader.
         if (reaches[from].Test(int(to)))
             continue;
-        // This program's own to write on when no copy of it and no index
-        // holds them too.
-        if (!cones) {
-            cones = B.cones.cone.use_count() == 1
-                        ? std::const_pointer_cast<
-                              std::vector<RigExecBakedClusterSet>>(B.cones.cone)
-                        : std::make_shared<std::vector<RigExecBakedClusterSet>>(
-                              B.cones.Cone());
-        }
+        if (!cones)
+            cones = OwnCones(B);
         // Everything that reaches the writer reaches what the reader does.
         const RigExecBakedClusterSet reached = (*cones)[to];
         std::vector<int> pending = {int(from)};
@@ -270,10 +274,10 @@ RigExecBakedDropReads(Baked *program,
     }
     if (!any)
         return;
-    // What reached a cut cluster gathers its closure again from its
-    // successors', which come after it in the order that still holds.
-    auto cones =
-        std::make_shared<std::vector<RigExecBakedClusterSet>>(B.cones.Cone());
+    // A cut cluster gathers its closure again from its successors', which come
+    // after it in the order that still holds, and so does what it is a
+    // successor of when that changed it.
+    const auto cones = OwnCones(B);
     const size_t count = cones->size();
     const std::vector<int> &order = B.clustering.topologicalOrder;
     for (size_t k = order.size(); k-- > 0;) {
@@ -291,9 +295,11 @@ RigExecBakedDropReads(Baked *program,
         cone.Set(int(cluster));
         for (const int succ : succs)
             cone.Union((*cones)[size_t(succ)]);
-        (*cones)[cluster] = std::move(cone);
+        stale[cluster] = !cone.Holds((*cones)[cluster]);
+        if (stale[cluster])
+            (*cones)[cluster] = std::move(cone);
     }
-    B.cones.cone = std::move(cones);
+    B.cones.cone = cones;
 }
 
 } // namespace rigExec

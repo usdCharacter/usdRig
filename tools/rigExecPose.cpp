@@ -48,6 +48,9 @@
 #include <type_traits>
 #include <vector>
 
+// After the others: it has windows.h.
+#include "endProcess.h"
+
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
@@ -1969,9 +1972,5 @@ RunPose(int argc, char **argv)
 int
 main(int argc, char **argv)
 {
-    const int status = RunPose(argc, argv);
-    // The Windows C runtime flushes stdio only after ExitProcess has ended
-    // every other thread; flush while they still run.
-    std::fflush(nullptr);
-    return status;
+    return rigExec::RigExecEndProcess(RunPose(argc, argv));
 }

@@ -860,6 +860,11 @@ struct RigExecBakedPropertyRecord {
     uint32_t id = 0;
 };
 
+/// How many more poses each interpolator has room for, and how many
+/// interpolators there is room for.
+inline constexpr size_t kRigExecBakedPoseRoom = 16,
+                        kRigExecBakedInterpolatorRoom = 8;
+
 /// One version of a chain's running points: 0 is the authored base, v > 0
 /// what the fuse of the chain's revision v - 1 left.
 struct RigExecBakedPointVersion {

@@ -208,3 +208,22 @@ libs/rigExecScene/opPlugins.cpp | lock | std::call_once(gDiscovered, [] { Discov
 libs/rigExecScene/sceneDescriptors.cpp | token-text | scene.primvarNames.emplace(primvar, TfToken(primvar));
 
 libs/rigExec/internal/rigEvaluatorHostInputs.cpp | token-text | [](const std::string_view *e) { return TfToken(std::string(*e)); });
+
+libs/rigExec/api/stageReading.h | lock | std::mutex _mutex;
+libs/rigExec/api/stageReading.h | lock | std::condition_variable _left;
+
+libs/rigExec/internal/stageReading.cpp | lock | const std::lock_guard<std::mutex> lock(_mutex);
+libs/rigExec/internal/stageReading.cpp | lock | std::unique_lock<std::mutex> lock(_mutex);
+
+libs/rigExec/internal/rigEvaluatorRoom.cpp | env | const bool _verifySplice = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_SPLICE", false);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | mutable std::mutex mutex;
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::condition_variable ended;
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::unique_lock<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);

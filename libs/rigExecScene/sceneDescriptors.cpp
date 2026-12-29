@@ -1,6 +1,7 @@
 #include "sceneDescriptors.h"
 #include "usdSceneAccess.h"
 #include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/stageReading.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/api/parallel.h"
 #include "rigExecSchema/schemaTokens.h"
@@ -264,7 +265,7 @@ HoldsFile(const VtDictionary &metadata)
 void
 CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             const SdfPath &path, const std::vector<UsdTimeCode> &identities,
-            PrimCapture *capture)
+            bool properties, PrimCapture *capture)
 {
     RigExecSceneNodeDescriptor &node = capture->node;
     if (!source.Prim(path, &node.fact)) {
@@ -272,8 +273,10 @@ CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
         return;
     }
     node.domain = Domain(node.fact.type);
-    node.attributes = source.Attributes(path);
-    node.relationships = source.Relationships(path);
+    if (properties) {
+        node.attributes = source.Attributes(path);
+        node.relationships = source.Relationships(path);
+    }
     const auto schemaType =
         UsdSchemaRegistry::GetTypeFromSchemaTypeName(node.fact.type);
     node.transformProvider = node.domain == RigExecSceneDomain::Provider ||
@@ -329,12 +332,16 @@ template <class Body>
 void
 ForEachIndex(size_t count, bool parallel, const Body &body)
 {
-    const auto range = [&body](size_t begin, size_t end) {
-        for (size_t i = begin; i < end; ++i)
+    const RigExecStageReadingShare share = RigExecShareStageReading();
+    const auto range = [&body, &share](size_t begin, size_t end) {
+        const RigExecStageReadingScope reading(share);
+        for (size_t i = begin; i < end; ++i) {
+            RigExecPollStageReading();
             body(i);
+        }
     };
     if (parallel && count > 1)
-        WorkParallelForN(count, range);
+        RigExecReadStageInLoop([&] { WorkParallelForN(count, range); });
     else
         range(0, count);
 }
@@ -359,15 +366,18 @@ CaptureHeader(const RigExecSceneAccess &source, const SdfPath &root,
     return true;
 }
 /// Files the rows of \p prims, which \p scene has none of. Only each prim's
-/// own facts are read, which a USD stage answers on any thread.
+/// own facts are read, which a USD stage answers on any thread. \p whole,
+/// when given, names the prims whose properties are read too, not all.
 bool
 CaptureRows(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             const SdfPathVector &prims, bool parallel,
-            RigExecSceneDescriptors *scene, std::string *error)
+            RigExecSceneDescriptors *scene, std::string *error,
+            const std::set<SdfPath> *whole = nullptr)
 {
     std::vector<PrimCapture> captures(prims.size());
     ForEachIndex(prims.size(), parallel, [&](size_t i) {
-        CapturePrim(source, usd, prims[i], scene->identities, &captures[i]);
+        CapturePrim(source, usd, prims[i], scene->identities,
+                    !whole || whole->count(prims[i]), &captures[i]);
     });
     // Prims are in path order and each one's properties sort right after it,
     // so each row belongs right after the one before it, or, in a scene that
@@ -381,6 +391,7 @@ CaptureRows(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             rows->emplace_hint(*next, path, std::forward<decltype(row)>(row)));
     };
     for (size_t i = 0; i < prims.size(); ++i) {
+        RigExecPollStageReading();
         PrimCapture &capture = captures[i];
         if (!capture.captured)
             return capture.error.empty() ? false : Fail(error, capture.error);
@@ -426,6 +437,7 @@ DeriveRows(const RigExecSceneAccess &source, bool parallel,
         if (node.fact.type == SchemaTypeName::RigExecAnimatedMap)
             intern(path.GetName());
     for (const auto &[path, attribute] : scene.attributes) {
+        RigExecPollStageReading();
         const TfToken &name = path.GetNameToken();
         if (name != _tokens->rigExecPrimvarName &&
             name != _tokens->rigExecShaderPrimvar &&
@@ -469,9 +481,10 @@ DeriveRows(const RigExecSceneAccess &source, bool parallel,
         node.stackOrdinal = ordinal++;
         return true;
     };
-    if (!walk(root))
+    if (!RigExecRunOffStage([&] { return walk(root); }))
         return false;
     for (auto &[path, relation] : scene.relationships) {
+        RigExecPollStageReading();
         std::set<SdfPath> visiting;
         relation.forwardedTargets.clear();
         relation.targetExists.clear();
@@ -502,10 +515,13 @@ DeriveRows(const RigExecSceneAccess &source, bool parallel,
         for (size_t i = 0; i < identities.size(); ++i)
             resolved[k].push_back(Input(scene, *attributes[k].first, i));
     });
-    for (size_t k = 0; k < attributes.size(); ++k)
-        attributes[k].second->inputs = std::move(resolved[k]);
+    RigExecRunOffStage([&] {
+        for (size_t k = 0; k < attributes.size(); ++k)
+            attributes[k].second->inputs = std::move(resolved[k]);
+    });
     scene.jointBindings.clear();
     for (const auto &[path, node] : scene.nodes) {
+        RigExecPollStageReading();
         if (node.stackOrdinal < 0 || !node.fact.active)
             continue;
         const auto joints = scene.relationships.find(
@@ -695,20 +711,24 @@ bool
 RigExecCaptureScenePrims(const RigExecSceneAccess &source, const SdfPath &root,
                          const std::vector<UsdTimeCode> &identities,
                          const std::set<SdfPath> &prims,
+                         const std::set<SdfPath> &nodes,
                          RigExecSceneDescriptors *output, std::string *error)
 {
     if (!output || identities.empty())
         return Fail(error,
                     "scene capture needs an output and exact identities");
     std::set<SdfPath> read{SdfPath::AbsoluteRootPath()};
-    for (const SdfPath &prim : prims)
-        for (SdfPath path = prim; !path.IsEmpty() && read.insert(path).second;)
-            path = path.GetParentPath();
+    for (const auto *some : {&prims, &nodes})
+        for (const SdfPath &prim : *some)
+            for (SdfPath path = prim;
+                 !path.IsEmpty() && read.insert(path).second;)
+                path = path.GetParentPath();
     RigExecSceneDescriptors scene;
     const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
+    const bool parallel = usd && RigExecParallelEvaluationEnabled();
     if (!CaptureHeader(source, root, identities, &scene, error) ||
         !CaptureRows(source, usd, SdfPathVector(read.begin(), read.end()),
-                     false, &scene, error))
+                     parallel, &scene, error, &prims))
         return false;
     for (auto &[path, node] : scene.nodes) {
         auto &children = node.fact.children;
@@ -718,7 +738,7 @@ RigExecCaptureScenePrims(const RigExecSceneAccess &source, const SdfPath &root,
                                       }),
                        children.end());
     }
-    if (!DeriveRows(source, false, nullptr, &scene, error))
+    if (!DeriveRows(source, parallel, nullptr, &scene, error))
         return false;
     *output = std::move(scene);
     return true;

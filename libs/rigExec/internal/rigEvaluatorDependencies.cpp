@@ -75,6 +75,7 @@ _DiscoverPaths(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     const UsdPrim rig = stage ? stage->GetPrimAtPath(rigPath) : UsdPrim();
     if (rig) {
         for (const UsdPrim &prim : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             if (matches(prim)) {
                 paths.push_back(prim.GetPath());
             }
@@ -169,6 +170,7 @@ _DiscoverJointOutputs(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     }
 
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        RigExecPollStageReading();
         if (prim.GetTypeName() == kJointType &&
             seen.insert(prim.GetPath()).second) {
             joints.push_back(prim.GetPath());
@@ -178,6 +180,7 @@ _DiscoverJointOutputs(const UsdStageRefPtr &stage, const SdfPath &rigPath,
     // Union in whatever the operators name, in solver namespace order --
     // leaving out an operator the compile set aside.
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        RigExecPollStageReading();
         if (skipped.count(prim.GetPath())) {
             continue;
         }
@@ -278,6 +281,7 @@ _DiscoverAggregateSolvers(const UsdStageRefPtr &stage, const SdfPath &rigPath)
         return solvers;
     }
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        RigExecPollStageReading();
         if (_IsAggregateSolverType(prim.GetTypeName())) {
             solvers.push_back(prim);
         }
@@ -762,6 +766,7 @@ _PoseInputGraph::Extend(
                 _Ask(_PrimOf(path), skip);
         }
         while (!_askQueue.empty() || !_waiting.empty()) {
+            RigExecPollStageReading();
             // One task per prim: all of its attributes if it is asked for,
             // and the ones reached on it either way.
             std::vector<_Task> tasks;
@@ -783,8 +788,11 @@ _PoseInputGraph::Extend(
             _waiting.clear();
 
             std::vector<_Read> reads(tasks.size());
+            const RigExecStageReadingShare share = RigExecShareStageReading();
             const auto readTasks = [&](size_t begin, size_t end) {
+                const RigExecStageReadingScope reading(share);
                 for (size_t t = begin; t < end; ++t) {
+                    RigExecPollStageReading();
                     const _Task &task = tasks[t];
                     _Read &read = reads[t];
                     const UsdPrim prim =
@@ -831,7 +839,8 @@ _PoseInputGraph::Extend(
             }
             if (parallel && tasks.size() > 1 &&
                 roundReads >= _kPoseInfoParallelMinReads) {
-                WorkParallelForN(tasks.size(), readTasks);
+                RigExecReadStageInLoop(
+                    [&] { WorkParallelForN(tasks.size(), readTasks); });
             } else {
                 readTasks(0, tasks.size());
             }
@@ -841,6 +850,7 @@ _PoseInputGraph::Extend(
                 listed += read.listed.size();
             _Reserve(_attrs.size() + listed);
             for (size_t t = 0; t < tasks.size(); ++t) {
+                RigExecPollStageReading();
                 const uint32_t prim = tasks[t].prim;
                 _Read &read = reads[t];
                 if (!_prims[prim].read) {
@@ -894,6 +904,7 @@ _PoseInputGraph::Extend(
         _Tarjan();
         std::vector<uint32_t> sets;
         for (const uint32_t prim : asked) {
+            RigExecPollStageReading();
             _PoseInputInfo info;
             info.graphPrim = static_cast<int32_t>(prim);
             sets.clear();
@@ -922,6 +933,7 @@ _PoseInputGraph::Extend(
         std::vector<uint32_t> reached;
         uint32_t stamp = 0;
         for (const uint32_t prim : asked) {
+            RigExecPollStageReading();
             const SdfPath &path = _prims[prim].path;
             const _PoseInputInfo &info = infos->at(path);
             reached.clear();

@@ -12,6 +12,7 @@
 #include "pxr/usd/usd/primDefinition.h"
 #include "pxr/usd/usd/primTypeInfo.h"
 #include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usd/relationship.h"
 
 #include <algorithm>
 #include <set>
@@ -145,6 +146,7 @@ _GetPoseStackOrder(const UsdPrim &root)
         // after its descendants. Using UsdPrimRange here also preserves its
         // standard traversal predicate and instance behavior.
         for (const UsdPrim &prim : UsdPrimRange(root)) {
+            RigExecPollStageReading();
             ordered.push_back(prim);
         }
         std::reverse(ordered.begin(), ordered.end());
@@ -270,6 +272,7 @@ _ProviderRestMightVary(const UsdStageRefPtr &stage,
                        const SdfPath &provider,
                        const std::set<SdfPath> &chainTargets)
 {
+    RigExecPollStageReading();
     const UsdPrim prim = stage ? stage->GetPrimAtPath(provider) : UsdPrim();
     if (!prim) {
         return true;
@@ -413,6 +416,45 @@ RigExecRigEvaluator::_ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
         it = reach.Reaches(it->first) ? _upstreamCounts.erase(it)
                                       : std::next(it);
     }
+}
+
+std::vector<RigExecValueOverride>
+RigExecRigEvaluator::GetHoldOverrides(const SdfPath &property,
+                                      const VtValue &value)
+{
+    _AssertOwnerThread();
+    std::vector<RigExecValueOverride> overrides(1);
+    overrides[0].prim = property.GetPrimPath();
+    overrides[0].attribute = property.GetNameToken();
+    overrides[0].value = value;
+    const auto turnOff = [&overrides](const UsdPrim &mover) {
+        if (!mover || !mover.GetAttribute(_enabledAttr))
+            return;
+        RigExecValueOverride off;
+        off.prim = mover.GetPath();
+        off.attribute = _enabledAttr;
+        off.value = VtValue(false);
+        overrides.push_back(std::move(off));
+    };
+    if (_rigState.Compiled() &&
+        (!_rigState.StructureDirty() || TakeUpEdits())) {
+        const auto chain = _propertyChains.find(property);
+        if (chain != _propertyChains.end())
+            for (const _PropertyRevision &revision : chain->second)
+                turnOff(_stage->GetPrimAtPath(revision.moverPath));
+        return overrides;
+    }
+    const UsdPrim rig = _stage->GetPrimAtPath(_rigPath);
+    if (!rig)
+        return overrides;
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        SdfPathVector moved;
+        if (const UsdRelationship rel = prim.GetRelationship(_movesRel))
+            rel.GetTargets(&moved);
+        if (std::find(moved.begin(), moved.end(), property) != moved.end())
+            turnOff(prim);
+    }
+    return overrides;
 }
 
 void
