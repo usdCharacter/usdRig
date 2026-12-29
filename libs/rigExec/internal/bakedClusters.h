@@ -243,6 +243,17 @@ struct RigExecBakedClusterSet {
         }
         return grew;
     }
+    /// Whether both hold the same clusters, however each stores them.
+    bool Holds(const RigExecBakedClusterSet &other) const
+    {
+        if (_sparseWidth && other._sparseWidth)
+            return _sparse == other._sparse;
+        const size_t count = std::max(WordCount(), other.WordCount());
+        for (size_t w = 0; w < count; ++w)
+            if (Word(w) != other.Word(w))
+                return false;
+        return true;
+    }
     bool Any() const
     {
         if (_sparseWidth)
