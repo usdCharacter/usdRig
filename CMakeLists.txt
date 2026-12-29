@@ -2838,6 +2838,11 @@ target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchShapeEdits PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchEditRoom tests/benchEditRoom.cpp)
+target_link_libraries(benchEditRoom PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchEditRoom PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(benchReachPose tests/benchReachPose.cpp)
 target_link_libraries(benchReachPose PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchReachPose PRIVATE
@@ -3904,7 +3909,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchReachPose benchRigSpeed benchShapeEdits
+    benchEditLatency benchEditRoom benchFrameCache benchFrameCacheWarm benchReachPose benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
