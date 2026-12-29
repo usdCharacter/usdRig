@@ -20,9 +20,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <utility>
 
 namespace rigExec {
 
@@ -68,6 +70,9 @@ constexpr float _kFalloff = 0.3f;
 /// How near poses must stand to be one: a degree, or a millimeter.
 constexpr double _kSameAngle = M_PI / 180.0;
 constexpr double _kSameGap = 1e-3;
+
+/// How much more a pose may change its neighbors than at its narrowest.
+constexpr double _kSpill = 0.05;
 
 [[noreturn]] void
 _Refuse(const SdfPath &path, const std::string &why)
@@ -233,65 +238,146 @@ _UniqueName(const UsdStagePtr &stage, const SdfPathVector &parents,
     return unique;
 }
 
-/// The most \p added's last pose changes the weight of another, and which.
-/// \p radii and \p gaps are the widths of all of them. Where \p metric finds
-/// it nearer than \p nearest, the closest of the others, it is meant to take
-/// over, so that does not count.
-double
-_LargestChange(const RigExecRbfSolverDesc &added,
+/// What a pose beside others changes of their weights, by its widths.
+class _Neighbors {
+public:
+    /// \p added's last pose is the new one, and \p radii and \p gaps are the
+    /// widths of the others. Where \p metric finds it nearer than \p nearest,
+    /// the closest of the others, it is meant to take over, so that does not
+    /// count.
+    _Neighbors(const RigExecRbfSolverDesc &added,
                const RigExecRbfSolver &metric, RigExecScratch nearest,
-               const std::vector<RigExecScratch> &radii,
-               const std::vector<RigExecScratch> &gaps, bool negative,
-               size_t *which)
-{
-    const size_t others = added.poses.size() - 1;
-    const auto solve = [&](size_t count) {
-        RigExecRbfSolverDesc desc = added;
-        desc.poses.resize(count);
-        desc.poseTypes.resize(count);
-        desc.translations.resize(desc.enableTranslation ? count : 0);
-        RigExecRbfSolver solver(desc);
-        solver.SetSolvedTable({radii.begin(), radii.begin() + count},
-                              desc.enableTranslation
-                                  ? std::vector<RigExecScratch>(
-                                        gaps.begin(), gaps.begin() + count)
-                                  : std::vector<RigExecScratch>(),
-                              {});
-        solver.Solve();
-        return solver;
-    };
-    const RigExecRbfSolver before = solve(others), after = solve(others + 1);
-    // The ways between any two poses, the rest among them.
-    RigExecRbfSolverDesc ways = added;
-    _Append(&ways, GfQuatf(1.0f), GfVec3f(0.0f), TfToken("whole"));
-    const RigExecRbfSolver walk(ways);
-    constexpr int kSteps = 16;
-    double most = 0.0;
-    std::vector<RigExecScratch> was, is, closeness;
-    for (size_t a = 0; a < ways.poses.size(); ++a) {
-        for (size_t b = a + 1; b < ways.poses.size(); ++b) {
-            for (int step = 0; step <= kSteps; ++step) {
-                RrVec3d euler, translation;
-                walk.Walk(a, b, double(step) / kSteps, &euler, &translation);
-                const RrVec3d *moved =
-                    added.enableTranslation ? &translation : nullptr;
-                metric.Kernels(euler, moved, &closeness);
-                if (closeness.back() > nearest) {
-                    continue;
+               std::vector<RigExecScratch> radii,
+               std::vector<RigExecScratch> gaps, bool negative)
+        : _added(added), _radii(std::move(radii)), _gaps(std::move(gaps)),
+          _negative(negative)
+    {
+        if (_radii.empty()) {
+            return;
+        }
+        const RigExecRbfSolver before = _Solve(_radii, _gaps);
+        // The ways between any two poses, the rest among them.
+        RigExecRbfSolverDesc ways = added;
+        _Append(&ways, GfQuatf(1.0f), GfVec3f(0.0f), TfToken("whole"));
+        const RigExecRbfSolver walk(ways);
+        constexpr int kSteps = 16;
+        std::vector<RigExecScratch> closeness;
+        for (size_t a = 0; a < ways.poses.size(); ++a) {
+            for (size_t b = a + 1; b < ways.poses.size(); ++b) {
+                for (int step = 0; step <= kSteps; ++step) {
+                    _Place place;
+                    walk.Walk(a, b, double(step) / kSteps, &place.euler,
+                              &place.translation);
+                    metric.Kernels(place.euler, _Moved(place), &closeness);
+                    if (closeness.back() > nearest) {
+                        continue;
+                    }
+                    before.EvaluateScratch(place.euler, _Moved(place),
+                                           &place.was, negative);
+                    _places.push_back(std::move(place));
                 }
-                before.EvaluateScratch(euler, moved, &was, negative);
-                after.EvaluateScratch(euler, moved, &is, negative);
-                for (size_t k = 0; k < std::min(was.size(), others); ++k) {
-                    const double change = std::abs(double(is[k] - was[k]));
-                    if (change > most) {
-                        most = change;
+            }
+        }
+    }
+
+    /// The most it changes the weight of another with these widths, and
+    /// which one.
+    double Change(RigExecScratch radius, RigExecScratch gap,
+                  size_t *which = nullptr) const
+    {
+        std::vector<RigExecScratch> radii = _radii, gaps = _gaps, is;
+        radii.push_back(radius);
+        gaps.push_back(gap);
+        const RigExecRbfSolver after = _Solve(radii, gaps);
+        double most = 0.0;
+        for (const _Place &place : _places) {
+            after.EvaluateScratch(place.euler, _Moved(place), &is, _negative);
+            for (size_t k = 0; k < std::min(place.was.size(), _radii.size());
+                 ++k) {
+                double change = std::abs(double(is[k] - place.was[k]));
+                if (!std::isfinite(change)) {
+                    change = std::numeric_limits<double>::infinity();
+                }
+                if (change > most) {
+                    most = change;
+                    if (which) {
                         *which = k;
                     }
                 }
             }
         }
+        return most;
     }
-    return most;
+
+private:
+    struct _Place {
+        RrVec3d euler, translation;
+        /// The weights of the others without the new pose.
+        std::vector<RigExecScratch> was;
+    };
+
+    const RrVec3d *_Moved(const _Place &place) const
+    {
+        return _added.enableTranslation ? &place.translation : nullptr;
+    }
+
+    /// Solves as many of the poses as there are widths.
+    RigExecRbfSolver _Solve(const std::vector<RigExecScratch> &radii,
+                            const std::vector<RigExecScratch> &gaps) const
+    {
+        RigExecRbfSolverDesc desc = _added;
+        desc.poses.resize(radii.size());
+        desc.poseTypes.resize(radii.size());
+        desc.translations.resize(desc.enableTranslation ? radii.size() : 0);
+        RigExecRbfSolver solver(desc);
+        solver.SetSolvedTable(
+            radii,
+            desc.enableTranslation ? gaps : std::vector<RigExecScratch>(), {});
+        solver.Solve();
+        return solver;
+    }
+
+    RigExecRbfSolverDesc _added;
+    std::vector<RigExecScratch> _radii, _gaps;
+    bool _negative;
+    std::vector<_Place> _places;
+};
+
+/// Narrows the widths \p radius and \p gap of a new pose, as far as its
+/// neighbors need it and no further than \p leastRadius and \p leastGap: what
+/// it changes of them at those is its own to take, and _kSpill more is let
+/// be.
+void
+_NarrowBeside(const _Neighbors &neighbors, float leastRadius, float leastGap,
+              float *radius, float *gap)
+{
+    leastRadius = std::min(leastRadius, *radius);
+    leastGap = std::min(leastGap, *gap);
+    const auto at = [](float least, float full, double share) {
+        // In equal ratios: a tenth matters as much to a narrow pose as to a
+        // wide one.
+        return least > 0.0f && share < 1.0
+                   ? float(least * std::pow(double(full) / least, share))
+                   : full;
+    };
+    const auto change = [&](double share) {
+        return neighbors.Change(at(leastRadius, *radius, share),
+                                at(leastGap, *gap, share) / 100.0);
+    };
+    if (!(leastRadius < *radius) && !(leastGap < *gap)) {
+        return;
+    }
+    const double most = change(0.0) + _kSpill;
+    if (change(1.0) <= most) {
+        return;
+    }
+    double kept = 0.0, wide = 1.0;
+    for (int halving = 0; halving < 6; ++halving) {
+        const double share = 0.5 * (kept + wide);
+        (change(share) <= most ? kept : wide) = share;
+    }
+    *radius = at(leastRadius, *radius, kept);
+    *gap = at(leastGap, *gap, kept);
 }
 
 struct _Plan {
@@ -462,17 +548,26 @@ _PlanPose(const UsdStagePtr &stage, const SdfPath &rig,
     }
     probe = desc;
     _Append(&probe, pose.rotation, pose.translation, plan.type);
+    const _Neighbors neighbors(probe, metric, nearest, std::move(radii),
+                               std::move(gaps), negative);
     const auto measureChange = [&] {
         if (poses.empty()) {
             return;
         }
-        radii.push_back(added.rotationRadius);
-        gaps.push_back(added.translationRadius / 100.0);
         size_t which = 0;
-        added.largestChange = float(_LargestChange(
-            probe, metric, nearest, radii, gaps, negative, &which));
+        added.largestChange = float(neighbors.Change(
+            added.rotationRadius, added.translationRadius / 100.0, &which));
         added.mostChanged = poses[which].GetPath();
     };
+    // Half the distance to the nearest pose: a radius, and centimeters.
+    const auto half = [&](const RigExecRbfSolver &solver) {
+        const std::vector<RigExecScratch> turns = solver.Spacing();
+        const std::vector<RigExecScratch> moves = solver.TranslationSpacing();
+        return std::make_pair(turns.empty() ? 0.0f : float(0.5 * turns.back()),
+                              moves.empty() ? 0.0f
+                                            : float(50.0 * moves.back()));
+    };
+    const bool beside = !poses.empty() && !RigExecRbfKernelGrows(desc.kernel);
     if (desc.constantTerm) {
         // rigExec:rotationRadius: a share of half a turn, doubled for a twist
         // pose, and the whole of it for a distance kernel.
@@ -485,6 +580,12 @@ _PlanPose(const UsdStagePtr &stage, const SdfPath &rig,
                                 GfVec3d(pose.translation);
             added.translationRadius =
                 std::max(added.translationRadius, float(gap.GetLength()));
+        }
+        if (beside) {
+            const auto [turn, move] = half(RigExecRbfSolver(probe));
+            _NarrowBeside(neighbors, turn > 0.0f ? turn : added.rotationRadius,
+                          move > 0.0f ? move : added.translationRadius,
+                          &added.rotationRadius, &added.translationRadius);
         }
         measureChange();
         return plan;
@@ -505,19 +606,15 @@ _PlanPose(const UsdStagePtr &stage, const SdfPath &rig,
     if (!(added.rotationRadius > 0.0f) && !(added.translationRadius > 0.0f)) {
         _Refuse(added.interpolator, "has no width that fits its poses");
     }
-    if (!poses.empty() && !RigExecRbfKernelGrows(desc.kernel)) {
+    if (beside) {
         // The others keep the widths they were fitted with, so one as wide
         // beside them would take over their ground.
-        const std::vector<RigExecScratch> turns = fitted.Spacing();
-        const std::vector<RigExecScratch> moves = fitted.TranslationSpacing();
-        if (last < turns.size() && turns[last] > 0.0) {
-            added.rotationRadius =
-                std::min(added.rotationRadius, float(0.5 * turns[last]));
+        const auto [turn, move] = half(fitted);
+        if (turn > 0.0f) {
+            added.rotationRadius = std::min(added.rotationRadius, turn);
         }
-        if (last < moves.size() && moves[last] > 0.0) {
-            // Half of it, in centimeters.
-            added.translationRadius =
-                std::min(added.translationRadius, float(50.0 * moves[last]));
+        if (move > 0.0f) {
+            added.translationRadius = std::min(added.translationRadius, move);
         }
     }
     measureChange();
