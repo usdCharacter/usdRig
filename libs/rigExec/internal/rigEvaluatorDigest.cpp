@@ -715,7 +715,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         digest.resize(begin);
         digest += hash;
     };
-    if (!blendMover.IsEmpty()) {
+    if (!blendMover.IsEmpty() && !(segments & _DigestOneMover)) {
         if (const UsdPrim prim = _stage->GetPrimAtPath(blendMover))
             appendBlendInputs(prim);
         return digest;
@@ -2078,12 +2078,24 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                  ? _stage->GetPrimAtPath(_rigPath)
                                  : UsdPrim();
     if (moverRig) {
-        for (const UsdPrim &prim : _GetMoverExecutionOrder(moverRig)) {
+        std::vector<UsdPrim> moverOrder;
+        if (!(segments & _DigestOneMover))
+            moverOrder = _GetMoverExecutionOrder(moverRig);
+        else if (const UsdPrim one = _stage->GetPrimAtPath(blendMover))
+            moverOrder.push_back(one);
+        for (const UsdPrim &prim : moverOrder) {
             SdfPathVector targets;
             UsdRelationship moves;
             if (!RigExecMoverTargets(prim, &targets, &moves)) {
                 continue;
             }
+            // Where the block is, and apart what a property mover's wrote.
+            _MoverBlock block{prim.GetPath(), digest.size(), nullptr};
+            _DigestFootprint besideMover;
+            const bool apart =
+                footprint && RigExecIsPropertyMover(prim.GetTypeName());
+            if (apart)
+                std::swap(besideMover, *footprint);
             digest += pathText(prim.GetPath());
             digest += '|';
             digest += prim.GetTypeName().GetString();
@@ -2454,6 +2466,13 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 appendBlendInputs(prim);
             }
             digest += ';';
+            if (apart) {
+                block.footprint =
+                    std::make_shared<_DigestFootprint>(std::move(*footprint));
+                *footprint = std::move(besideMover);
+            }
+            if (footprint)
+                footprint->movers.push_back(std::move(block));
         }
     }
     if (segments & _DigestMovers) {

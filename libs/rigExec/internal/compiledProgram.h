@@ -772,6 +772,13 @@ struct RigExecBakedPropertyValue {
 /// A property chain as the head tier runs it, bound at Build from the
 /// evaluator's compiled chain the way _EvaluatePropertyChains binds it
 /// (rigEvaluatorProperties.cpp).
+/// The paths a blend channel's bake or a property chain asked about, by the
+/// index of the program that holds them (RigExecBakedProgramImpl::rebuild
+/// and its neighbours).
+struct RigExecBakedChannelPaths {
+    std::vector<SdfPath> rebuild, named, prims, routed;
+};
+
 struct RigExecBakedPropertyChain {
     /// The runChain arm the target's type name selects.
     enum class Arm : uint8_t { Float, Double, Matrix4d, Vec3f };
@@ -823,13 +830,18 @@ struct RigExecBakedPropertyChain {
     /// Room for a chain an edit makes, of as many revisions: it has no
     /// target, and its steps run nothing (bakedSpliceChains.h).
     bool spare = false;
+    /// What the chain has the program hold of its target and its movers.
+    RigExecBakedChannelPaths paths;
 };
 
 /// How many revisions the chains kept as room have, a chain for each entry
 /// (RigExecRigEvaluator::SetEditRoom): a combination of n shapes is a chain
-/// of n revisions, or of 2n.
-inline constexpr int kRigExecBakedChainRoom[] = {2, 2, 2, 2, 3, 3, 4, 4, 4,
-                                                 4, 4, 4, 6, 6, 6, 8, 8};
+/// of n revisions, or of 2n. A chain takes room of just its size, so the
+/// sizes are the combinations a session makes most: products of two and of
+/// three shapes first.
+inline constexpr int kRigExecBakedChainRoom[] = {
+    2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4,  4,
+    4, 4, 4, 4, 5, 5, 6, 6, 6, 6, 6, 6, 7, 7, 8, 8, 8, 8, 10, 10};
 
 /// A phased record (RigExecPhasedConnection): its consumer reads the chain
 /// after `applied` revisions, converted to `consumerType`, unless an
@@ -2026,12 +2038,6 @@ struct RigExecBakedGeomChunk {
     /// skip above sound. In a range chain, chunk g is vertex group g
     /// (RigExecBakedGeomRevision::groups holds its published points).
     bool ok = false;
-};
-
-/// The paths a blend channel's bake asked about, by the index of the program
-/// that holds them (RigExecBakedProgramImpl::rebuild and its neighbours).
-struct RigExecBakedChannelPaths {
-    std::vector<SdfPath> rebuild, named, prims, routed;
 };
 
 /// One blend channel's stage handles, resolved once at Build.

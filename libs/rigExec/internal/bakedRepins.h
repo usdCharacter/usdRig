@@ -54,6 +54,9 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
 bool RigExecBakedApplyRepins(RigExecBakedProgramImpl *program,
                              const std::vector<RigExecBakedRepin> &repins);
 
+/// Has the next run run step \p step whatever its keys say.
+void RigExecBakedSeedStep(RigExecBakedProgramImpl *program, uint32_t step);
+
 /// Has the next run run op chain \p chain: its head, then every range over
 /// the plan.
 void RigExecBakedSeedChain(RigExecBakedProgramImpl *program, uint32_t chain);

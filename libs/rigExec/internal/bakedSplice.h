@@ -27,9 +27,12 @@ struct RigExecBakedBlendSplice {
 
 /// Whether \p program holds something at or under \p prim beside what the
 /// shapes at or under it are read through: another reader of theirs, which
-/// a splice of the shapes would leave behind.
+/// a splice of the shapes would leave behind. What only the property chains
+/// writing \p gone read there, and the shapes through them, does not count:
+/// those chains go first (bakedSpliceChains.h).
 bool RigExecBakedReadBesideShapes(const RigExecBakedProgramImpl &program,
-                                  const pxr::SdfPath &prim);
+                                  const pxr::SdfPath &prim,
+                                  const std::set<pxr::SdfPath> &gone = {});
 
 /// Gives each revision its shapes and has the next run rerun its chain.
 /// False, with \p why, when an edit asks for more: \p touched then says

@@ -252,7 +252,51 @@ RigExecRigEvaluator::_MakeDigestGate(
             gate.blends.push_back(std::move(block));
         }
     }
+    for (_DigestFootprint &part : parts) {
+        for (_MoverBlock &block : part.movers) {
+            if (block.footprint) {
+                gate.Cover(*block.footprint);
+                gate.chainCertain[block.mover] =
+                    std::move(block.footprint->certain);
+                block.footprint.reset();
+            }
+            gate.movers.push_back(std::move(block));
+        }
+    }
+    gate.certain.emplace_back();
+    gate.JoinChainCertain();
     return gate;
+}
+
+void
+RigExecRigEvaluator::_DigestGate::AddChainCertain(
+    const _CertainFootprint &wrote)
+{
+    _CertainFootprint &all = certain.back();
+    all.prims.insert(wrote.prims.begin(), wrote.prims.end());
+    for (const auto &[key, targets] : wrote.targets) {
+        const auto held = all.targets.emplace(key, targets);
+        held.first->second.sorted = held.first->second.sorted && targets.sorted;
+    }
+    all.jointElements.insert(wrote.jointElements.begin(),
+                             wrote.jointElements.end());
+    all.closurePrims.insert(wrote.closurePrims.begin(),
+                            wrote.closurePrims.end());
+    all.closureConnections.insert(wrote.closureConnections.begin(),
+                                  wrote.closureConnections.end());
+    all.closureAttributes.insert(wrote.closureAttributes.begin(),
+                                 wrote.closureAttributes.end());
+    all.valueReads.insert(wrote.valueReads.begin(), wrote.valueReads.end());
+    all.sampleCountReads.insert(wrote.sampleCountReads.begin(),
+                                wrote.sampleCountReads.end());
+}
+
+void
+RigExecRigEvaluator::_DigestGate::JoinChainCertain()
+{
+    certain.back() = _CertainFootprint();
+    for (const auto &[mover, wrote] : chainCertain)
+        AddChainCertain(wrote);
 }
 
 void

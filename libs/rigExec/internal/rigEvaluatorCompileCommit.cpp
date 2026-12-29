@@ -559,6 +559,7 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     // life of the stage, so the cheeks stopped following the mouth corner
     // the moment an avar was AUTHORED rather than dragged.
     _propertyChainInputs.clear();
+    _propertyChainMoverInputs.clear();
     for (const auto &[target, revisions] : _propertyChains) {
         for (const _PropertyRevision &revision : revisions) {
             const UsdPrim mover = _stage->GetPrimAtPath(revision.moverPath);
@@ -572,6 +573,8 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
                     continue;
                 for (const SdfPath &source : _AuthoredConnections(a)) {
                     _propertyChainInputs.insert(source);
+                    _propertyChainMoverInputs[revision.moverPath].push_back(
+                        source);
                 }
             }
         }

@@ -185,8 +185,22 @@ the undo and redo of each, joins the compiled program in place: the next
 evaluation takes tens of milliseconds on a character whose compile takes
 seconds. This holds for a mesh of more than about two thousand points whose
 mover keeps at least one shape. A shape driven by a pose may be copied, removed
-or turned on and off this way; making the pose itself, or a combination,
-compiles the rig, and so does an edit that reaches beyond the mover's shapes.
+or turned on and off this way; making the pose itself compiles the rig, and so
+does an edit that reaches beyond the mover's shapes.
+
+A combination joins the program in place too, when it is made, given other
+shapes, cleared, removed, turned off or on, undone or redone, in an evaluator
+that keeps room for edits (`RigExecRigEvaluator::SetEditRoom`). The room is a
+fixed number of spare chains of two to ten float math movers, each taken by a
+chain of just its size: twelve products of two shapes, six of three, four of
+four and two of five, or minimums of as many movers as shapes. A compile
+makes the room anew. A combination that reads another, or a shape a pose
+drives, is bound to what makes that weight, and a combination that reads a
+changed one is bound again with it. The rig is compiled instead when the room
+is used up, when a mover of the chain has more authored than `combine_shapes`
+writes, and when anything but another combination is connected to a weight
+the edit changes.
+`RigExecRigEvaluator::GetSpliceRefusal` says why the last edit was compiled.
 To check that the program is the one a compile would make, set
 `RIGEXEC_VERIFY_COMPILE_SPLICE=1`: after every such edit the rig is compiled as
 well, and a difference in the program or the pose is fatal.

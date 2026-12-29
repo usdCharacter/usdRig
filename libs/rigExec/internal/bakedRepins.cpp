@@ -817,6 +817,12 @@ RigExecBakedApplyRepins(Baked *program,
 }
 
 void
+RigExecBakedSeedStep(Baked *B, uint32_t step)
+{
+    SeedOp(B, step);
+}
+
+void
 RigExecBakedSeedChain(Baked *B, uint32_t chain)
 {
     ++B->opState->versions[B->opProgram->layout.PlanSlot(chain)];
@@ -841,6 +847,8 @@ RigExecBakedBindRepins(const Baked &B, RigExecRunState *run)
         ok = run->SetPayload(node, payload.get()) && ok;
     for (const auto &[node, size] : B.replacedValues->elementSizes)
         ok = run->SetPayloadField(node, "elementSize", &size) && ok;
+    for (const auto &[node, op] : B.replacedValues->mathOps)
+        ok = run->SetPayloadField(node, "op", &op) && ok;
     for (const RigExecNodeId node : B.replacedValues->nodes)
         ok = run->RevalidateNode(node) && ok;
     return ok;

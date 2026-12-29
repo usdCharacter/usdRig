@@ -1152,6 +1152,8 @@ struct RigExecBakedReplacedValues {
         blends;
     /// Influence slots per point, by Skin node.
     std::map<RigExecNodeId, int32_t> elementSizes;
+    /// The operation of a property chain's node an edit bound, by node.
+    std::map<RigExecNodeId, uint32_t> mathOps;
     std::set<RigExecNodeId> nodes;
     /// What tells the arrays standing from the ones Build captured, by
     /// content: 0 where they are the same, so an undone edit reads as none.
@@ -2305,6 +2307,10 @@ struct RigExecBakedProgramImpl {
     /// version is not one buffer.
     std::vector<std::vector<GfVec3f>> chainVersionGather;
     std::vector<RigExecBakedHeadLeaf> headLeaves;
+    /// Where each of them is, by path and type, from the first splice that
+    /// binds a walk on (bakedProperties.cpp): absent until then, and made
+    /// anew when it does not hold as many as there are.
+    std::shared_ptr<std::map<std::pair<SdfPath, int>, uint32_t>> headLeafOf;
     /// Every path a head op reads an override at, and its slot.
     std::map<SdfPath, uint32_t> headOverrideSlots;
     /// The same slots keyed as an override names its property, (prim,
