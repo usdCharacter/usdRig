@@ -839,7 +839,8 @@ _PoseInputGraph::Extend(
             }
             if (parallel && tasks.size() > 1 &&
                 roundReads >= _kPoseInfoParallelMinReads) {
-                WorkParallelForN(tasks.size(), readTasks);
+                RigExecReadStageInLoop(
+                    [&] { WorkParallelForN(tasks.size(), readTasks); });
             } else {
                 readTasks(0, tasks.size());
             }

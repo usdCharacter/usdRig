@@ -109,6 +109,21 @@ RigExecReadStageInTask(const RigExecStageReadingShare &share, const Body &body)
     }
 }
 
+/// Runs \p loop, a parallel loop whose ranges read as readers of this thread's
+/// share. An exception out of a range on another thread reaches this one,
+/// which goes off the stage before it destroys what the loop was filling.
+template <class Loop>
+void
+RigExecReadStageInLoop(const Loop &loop)
+{
+    try {
+        loop();
+    } catch (const RigExecStageReadingStopped &) {
+        RigExecPollStageReading();
+        throw;
+    }
+}
+
 /// This thread is off the stage while one stands. Return ends it, and throws
 /// when the reading was stopped meanwhile. RigExecRunOffStage is how to use it.
 class RigExecStageAwayScope {

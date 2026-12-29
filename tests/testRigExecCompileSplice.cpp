@@ -725,6 +725,31 @@ TestStageReading()
         thread.join();
         CHECK(done);
     }
+    // Another thread's range of a loop finds out, this one waiting for it.
+    {
+        const auto reading = std::make_shared<RigExecStageReading>();
+        std::thread thread = run(reading, [&at] {
+            RigExecReadStageInLoop([&at] {
+                std::exception_ptr stopped;
+                std::thread range([&, share = RigExecShareStageReading()] {
+                    try {
+                        const RigExecStageReadingScope scope(share);
+                        for (;;) {
+                            RigExecPollStageReading();
+                            at = 1;
+                        }
+                    } catch (...) {
+                        stopped = std::current_exception();
+                    }
+                });
+                range.join();
+                std::rethrow_exception(stopped);
+            });
+        });
+        stop(*reading);
+        thread.join();
+        CHECK(done);
+    }
     // Off the stage, it finds out when it comes back, or by what it meets.
     for (const bool meets : {false, true}) {
         const auto reading = std::make_shared<RigExecStageReading>();
