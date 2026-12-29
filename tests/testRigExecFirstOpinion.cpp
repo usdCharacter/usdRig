@@ -15,6 +15,7 @@
 #include "pxr/base/ts/knot.h"
 #include "pxr/base/ts/spline.h"
 #include "pxr/usd/sdf/attributeSpec.h"
+#include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/primSpec.h"
 
 using namespace rigExec;
@@ -202,17 +203,18 @@ TestOpinions(Under under)
     Rig rig;
     Living living(&rig.s);
     Snapshot snapshot(&living);
-    // A key on a free control leaves another program that poses the same.
-    living.samePrograms = false;
     for (const auto &[what, avar, read] :
          std::vector<std::tuple<const char *, UsdAttribute, bool>>{
              {"a control's channel", rig.channel, true},
              {"a dial a weight reads", rig.dial, true},
-             {"a dial a chain's mover reads", rig.pin, false},
+             {"a dial a chain's mover reads", rig.pin, true},
              {"a dial nothing reads", rig.idle, false}}) {
         // A channel with time samples is another test's (KeyEdits).
         if (under != Under::Default && avar == rig.channel)
             continue;
+        // A key on a free control leaves another program that poses the
+        // same; a dial's leaves the one a compile makes.
+        living.samePrograms = avar != rig.channel;
         Counts counts;
         Opinions(rig.s, living, snapshot, avar, under, what, read, &counts);
         std::printf("%s, over %s: %zu of %zu steps compiled, %zu left to the "
@@ -298,7 +300,6 @@ TestFile(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     Scene s(file, rig, mesh, bent);
     Living living(&s);
     Snapshot snapshot(&living);
-    living.samePrograms = false;
     for (const Under under : {Under::Default, Under::Samples, Under::Spline}) {
         for (const std::string &name : avars) {
             const bool read = name[0] != '?';
@@ -322,11 +323,118 @@ TestFile(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
                 snapshot.served);
 }
 
+/// A character of a file, as a wire drawn in a graph and undone leaves it:
+/// \p avar connected to \p source in the stronger layer, then that spec
+/// removed.
+void
+TestWire(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
+         const SdfPath &bent, const SdfPath &avar, const SdfPath &source)
+{
+    Scene s(file, rig, mesh, bent);
+    const UsdAttribute to = s.stage->GetAttributeAtPath(avar);
+    const UsdAttribute from = s.stage->GetAttributeAtPath(source);
+    CHECK(to && from);
+    const SdfLayerHandle strong = s.stage->GetSessionLayer();
+    CHECK(!strong->GetAttributeAtPath(avar));
+    s.stage->SetEditTarget(strong);
+    // So that the wire shows.
+    from.Set(Value(from, 1.0f));
+    Living living(&s);
+    Snapshot snapshot(&living);
+    to.AddConnection(source);
+    living.Step("the wire drawn");
+    snapshot.Check("the wire drawn");
+    strong->GetPrimAtPath(avar.GetPrimPath())
+        ->RemoveProperty(strong->GetPropertyAtPath(avar));
+    std::printf("the wire undone: %s\n",
+                RigExecEvaluatorTesting::StructureDirty(living.Evaluator())
+                    ? "left to the digest"
+                    : "taken as a value");
+    living.Step("the wire undone");
+    snapshot.Check("the wire undone");
+}
+
+/// A stored pose applied in one change to the property math example of
+/// \p examples: the stronger layer's first value for a channel the program
+/// patches, for the source a chain's mover is connected to, and for a rest
+/// channel, which the program reads through a query pinned to the spec it
+/// resolved. While the router could not place the source, the three
+/// together were a rebuild: the pinned read is renewed only by an edit the
+/// program takes whole, and a whole run renews none. Now the edit is taken,
+/// and the query pinned again with it. Then the undo: all three gone at once.
+void
+TestPose(const std::string &examples)
+{
+    const SdfPath rig("/PropMathAsset/Rig");
+    const SdfPath control = rig.AppendPath(SdfPath("Controls/RootCtl"));
+    const SdfPath settings = rig.AppendChild(TfToken("Settings"));
+    const SdfPath gain = settings.AppendProperty(TfToken("maxGain"));
+    const SdfPath channel = control.AppendProperty(TfToken("avars:tx"));
+    const SdfPath rest = control.AppendProperty(TfToken("rest:tx"));
+    Scene s(examples + "/09_PropertyMathMovers.usda", rig,
+            SdfPath("/PropMathAsset/Geom/Card"),
+            control.AppendProperty(TfToken("avars:ty")));
+    const SdfLayerHandle strong = s.stage->GetSessionLayer();
+    s.stage->SetEditTarget(s.stage->GetRootLayer());
+    CHECK(s.stage->DefinePrim(settings, TfToken("Scope"))
+              .CreateAttribute(gain.GetNameToken(), SdfValueTypeNames->Float)
+              .Set(1.0f));
+    CHECK(s.stage
+              ->GetAttributeAtPath(
+                  rig.AppendPath(SdfPath("Movers/ClampGain.inputs:max")))
+              .SetConnections({gain}));
+    CHECK(s.stage->GetAttributeAtPath(rest).Set(0.25));
+    s.stage->SetEditTarget(strong);
+    Living living(&s);
+    Snapshot snapshot(&living);
+    const auto step = [&](const std::string &name,
+                          const std::function<void()> &edit) {
+        const size_t builds = living.Evaluator().GetBakedProgramBuildCount();
+        {
+            SdfChangeBlock block;
+            edit();
+        }
+        const RigExecNoticeDisposition said =
+            living.Evaluator().GetLastNoticeDisposition();
+        const bool suspect =
+            RigExecEvaluatorTesting::StructureDirty(living.Evaluator());
+        living.Step(name);
+        snapshot.Check(name);
+        const bool built =
+            living.Evaluator().GetBakedProgramBuildCount() != builds;
+        std::printf(
+            "%s: %s%s%s\n", name.c_str(),
+            said == RigExecNoticeDisposition::Edited ? "placed" : "not placed",
+            suspect ? ", left to the digest" : "", built ? ", compiled" : "");
+        // The digest may be asked, and says the rig is the one it was.
+        if (said != RigExecNoticeDisposition::Edited || built) {
+            ++failures;
+            std::printf("FAIL %s: not taken as values\n", name.c_str());
+        }
+    };
+    step("a pose's first values", [&] {
+        CHECK(s.stage->GetAttributeAtPath(channel).Set(0.5));
+        CHECK(s.stage->GetAttributeAtPath(gain).Set(0.25f));
+        CHECK(s.stage->GetAttributeAtPath(rest).Set(0.75));
+    });
+    step("the pose's values gone", [&] {
+        for (const SdfPath &path : {channel, gain, rest})
+            if (const SdfPrimSpecHandle prim =
+                    strong->GetPrimAtPath(path.GetPrimPath()))
+                prim->RemoveProperty(strong->GetPropertyAtPath(path));
+    });
+    std::printf("the snapshot: kept %zu, patched %zu, frozen %zu; warmed "
+                "frames served %zu\n",
+                snapshot.kept, snapshot.renewed, snapshot.frozen,
+                snapshot.served);
+}
+
 } // namespace
 
 /// With no argument, the character made here; else `file rig mesh bent
 /// avar...`: a character of a file, an avar to pose it by and the ones to
-/// give opinions.
+/// give opinions; or `wire file rig mesh bent avar source`; or `pose
+/// examples`, the directory of the examples.
 int
 main(int argc, char **argv)
 {
@@ -334,11 +442,26 @@ main(int argc, char **argv)
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
+    if (argc == 3 && std::string(argv[1]) == "pose") {
+        try {
+            TestPose(argv[2]);
+        } catch (const std::exception &error) {
+            ++failures;
+            std::printf("FAIL after %s: %s\n", Living::last.c_str(),
+                        error.what());
+        }
+        std::printf(failures ? "%d failure(s)\n" : "OK\n", failures);
+        return failures ? 1 : 0;
+    }
     if (argc > 5) {
         try {
-            TestFile(argv[1], SdfPath(argv[2]), SdfPath(argv[3]),
-                     SdfPath(argv[4]),
-                     std::vector<std::string>(argv + 5, argv + argc));
+            if (std::string(argv[1]) == "wire" && argc == 8)
+                TestWire(argv[2], SdfPath(argv[3]), SdfPath(argv[4]),
+                         SdfPath(argv[5]), SdfPath(argv[6]), SdfPath(argv[7]));
+            else
+                TestFile(argv[1], SdfPath(argv[2]), SdfPath(argv[3]),
+                         SdfPath(argv[4]),
+                         std::vector<std::string>(argv + 5, argv + argc));
         } catch (const std::exception &error) {
             ++failures;
             std::printf("FAIL after %s: %s\n", Living::last.c_str(),

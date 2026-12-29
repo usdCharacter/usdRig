@@ -2853,6 +2853,12 @@ void RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program);
 /// A head leaf is a raw stage value, so overrides and chain results never
 /// move it: the walk resolver reads those beside it. Owning thread,
 /// prologue only.
+/// Whether only head leaves read \p path, each an attribute that stands
+/// there with the type it had when the leaf was bound: a head leaf keeps no
+/// query, and whether it varies is settled again when an edit marks it.
+bool RigExecBakedReadByHeadLeaves(const RigExecBakedProgramImpl &program,
+                                  const SdfPath &path);
+
 void RigExecBakedSampleHeadLeaves(RigExecBakedProgramImpl *program,
                                   UsdTimeCode time, bool all);
 

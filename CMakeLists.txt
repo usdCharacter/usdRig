@@ -3074,6 +3074,10 @@ target_compile_definitions(testRigExecFirstOpinion PRIVATE
 rigexec_add_test(NAME testRigExecFirstOpinion COMMAND testRigExecFirstOpinion)
 set_property(TEST testRigExecFirstOpinion APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
+rigexec_add_test(NAME testRigExecFirstOpinionPose
+    COMMAND testRigExecFirstOpinion pose "${CMAKE_CURRENT_SOURCE_DIR}/examples")
+set_property(TEST testRigExecFirstOpinionPose APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
 
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
