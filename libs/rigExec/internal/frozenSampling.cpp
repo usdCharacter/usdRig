@@ -2403,7 +2403,7 @@ _FrozenPlaceOverrides(const RigExecBakedProgramImpl &B,
             continue;
         }
         if (B.resolvedRoutedPrims.count(o.prim) ||
-            RigExecBakedHasExternalInputRoute(B, path)) {
+            RigExecBakedHasMoverInputRoute(B, path)) {
             continue;
         }
         placeable = false;

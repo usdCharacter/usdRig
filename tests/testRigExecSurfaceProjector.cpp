@@ -1,6 +1,8 @@
 // SurfaceProjector frames remain target-local under static asset placement.
 // Exercise the shared graph without authoring during evaluation.
 #include "rigExecExampleSample.h"
+#include "rigExec/api/cancellation.h"
+#include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecTestTol.h"
 
@@ -392,6 +394,85 @@ TestOutputSemantics()
     }
 }
 
+// A shader dial under a drag, in the live program and a frozen copy: one no
+// pose input reads, one a dial is connected to, and one the pose reads too.
+void
+TestHeldDials()
+{
+    const SdfPath dials("/World/Asset/Rig/Dials");
+    const SdfPath driver("/World/Asset/Rig/Driver");
+    const SdfPath dialsPath("/World/Asset/Surface.primvars:projectionDials");
+    const TfToken amount("amount"), linked("linked"), source("source"),
+        tx("avars:tx");
+    const SdfLayerRefPtr layer = SdfLayer::CreateAnonymous(".usda");
+    CHECK(layer->ImportFromString(kFixture));
+    const UsdStageRefPtr stage = UsdStage::Open(layer);
+    const UsdPrim scope = stage->GetPrimAtPath(dials);
+    scope.CreateAttribute(source, SdfValueTypeNames->Double).Set(0.1);
+    const UsdAttribute link =
+        scope.CreateAttribute(linked, SdfValueTypeNames->Double);
+    link.Set(0.9);
+    link.SetConnections({dials.AppendProperty(source)});
+    stage->GetPrimAtPath(SdfPath("/World/Asset/Rig/Movers/Project"))
+        .GetRelationship(TfToken("rigExec:shaderDialSources"))
+        .SetTargets({dials.AppendProperty(amount), dials.AppendProperty(linked),
+                     driver.AppendProperty(tx)});
+    RigExecRigEvaluator rig(stage, SdfPath("/World/Asset/Rig"));
+    if (!Compile(&rig)) {
+        return;
+    }
+    const auto check = [&](const char *what,
+                           const std::vector<RigExecValueOverride> &held,
+                           const GfVec3d &expected) {
+        std::printf("  held dials: %s\n", what);
+        const UsdTimeCode time(2);
+        const auto same = [&](const RigExecRigPose &pose) {
+            CheckPose(pose);
+            GfMatrix4d packed;
+            if (ReadMatrix(pose, dialsPath, &packed)) {
+                for (int i = 0; i < 3; ++i) {
+                    CHECK(std::abs(packed[0][i] - expected[i]) < 1e-12);
+                }
+            }
+        };
+        rig.SetInteractiveOverrides(held);
+        same(rig.Evaluate(time));
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::string error;
+        CHECK(RigExecFreezeProgram(rig, &frozen, &error));
+        RigExecFrameInputs inputs;
+        CHECK(RigExecSampleFrameInputs(rig, time, held, &inputs, &error));
+        RigExecCancellationSource cancellation;
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = rig.GetCompiledRigSignature();
+        context.generation = cancellation.Serial();
+        context.slotCount = rig.GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = inputs.values.size();
+        context.frozen = frozen.get();
+        same(RigExecEvaluateFrozen(context, inputs,
+                                   RigExecMakeProductionStepRunner(),
+                                   cancellation.Token(context.generation)));
+    };
+    const auto hold = [](const SdfPath &prim, const TfToken &name,
+                         double value) {
+        RigExecValueOverride held;
+        held.prim = prim;
+        held.attribute = name;
+        held.value = VtValue(value);
+        return held;
+    };
+    check("none", {}, GfVec3d(0.3, 0.1, 0.25));
+    check("a dial", {hold(dials, amount, 0.8)}, GfVec3d(0.8, 0.1, 0.25));
+    check("moved on", {hold(dials, amount, 0.7)}, GfVec3d(0.7, 0.1, 0.25));
+    check("what one is connected to", {hold(dials, source, 0.6)},
+          GfVec3d(0.3, 0.6, 0.25));
+    check("one the pose reads", {hold(driver, tx, 0.5)},
+          GfVec3d(0.3, 0.1, 0.5));
+    check("beside another", {hold(driver, tx, 0.5), hold(dials, amount, 0.8)},
+          GfVec3d(0.8, 0.1, 0.5));
+    check("let go", {}, GfVec3d(0.3, 0.1, 0.25));
+}
+
 void
 TestBiped(const std::string &examples)
 {
@@ -474,6 +555,7 @@ main(int argc, char **argv)
     }
     TestOutputSemantics();
     TestAnalyticSurface();
+    TestHeldDials();
     TestBiped(argv[1]);
     std::printf("SurfaceProjector: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

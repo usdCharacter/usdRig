@@ -322,14 +322,26 @@ RigExecBakedSetPathLeaf(RigExecBakedPathLeaves *leaves, size_t k, VtValue value,
 }
 
 bool
-RigExecBakedHasExternalInputRoute(const RigExecBakedProgramImpl &B,
-                                  const SdfPath &path)
+RigExecBakedHasMoverInputRoute(const RigExecBakedProgramImpl &B,
+                               const SdfPath &path)
 {
     const auto hasRoute = [&](const auto &revision) {
-        if (revision.op != RigExecRevisionOp::External)
-            return false;
         const auto &binding = revision.binding;
         const auto &leaves = revision.leaves;
+        if (revision.op == RigExecRevisionOp::ShaderDials) {
+            for (size_t i = 0; i < binding.shaderDials.size(); ++i) {
+                const size_t slot = size_t(leaves.decl.dialBegin) + i;
+                if (binding.shaderDials[i] == path ||
+                    (leaves.decl.dialBegin >= 0 && slot < leaves.hops.size() &&
+                     std::find(leaves.hops[slot].begin(),
+                               leaves.hops[slot].end(),
+                               path) != leaves.hops[slot].end()))
+                    return true;
+            }
+            return false;
+        }
+        if (revision.op != RigExecRevisionOp::External)
+            return false;
         for (size_t i = 0; i < binding.externalInputs.size(); ++i) {
             const auto &key = binding.externalInputs[i];
             using Flavour = RigExecRevisionLeafFlavour;

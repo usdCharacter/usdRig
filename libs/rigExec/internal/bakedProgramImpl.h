@@ -4550,9 +4550,11 @@ bool RigExecBakedStoreRevisionEnabled(RigExecBakedProgramImpl &B, uint32_t id,
 void RigExecBakedLookupGroups(const RigExecBakedProgramImpl &B,
                               const eval::OpLookup &lookup,
                               const uint32_t **groups, size_t *count);
-/// Exact captured current API4 input heads and connection hops. No stage access.
-bool RigExecBakedHasExternalInputRoute(const RigExecBakedProgramImpl &,
-                                       const SdfPath &);
+/// Whether an external mover's input or a projector's shader dial reads the
+/// path, itself or over a connection, through the resolved inputs. No stage
+/// access.
+bool RigExecBakedHasMoverInputRoute(const RigExecBakedProgramImpl &,
+                                    const SdfPath &);
 const std::vector<VtValue> &
 RigExecBakedResolvePathLeaves(const RigExecBakedProgramImpl &,
                               const RigExecBakedPathLeaves &);
