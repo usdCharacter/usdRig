@@ -807,7 +807,8 @@ RigExecRbfSolver::ScaleWidths(RigExecScratch factor)
 
 RigExecRbfSolver
 RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
-                   RigExecRbfFitReport *report, RigExecScratch floor)
+                   RigExecRbfFitReport *report, RigExecScratch floor,
+                   const RigExecRbfForEach &each)
 {
     RigExecRbfSolverDesc common = desc;
     common.radius = 0.0;
@@ -857,30 +858,63 @@ RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
     RigExecRbfSolver best, fallback;
     RigExecRbfFitReport bestReport, fallbackReport;
 
+    // Each width is tried on its own, so the tries may run at once; which
+    // is best is settled after them, in their order.
+    const int firstStep = 4, lastStep = 27;
+    const size_t steps = size_t(lastStep - firstStep);
+    struct Try {
+        RigExecRbfSolver built;
+        RigExecScratch covered = 0.0, over = 0.0;
+        bool usable = false;
+    };
+    std::vector<Try> tries(2 * steps);
+    const auto attemptAt = [&](size_t index) {
+        const bool perPose = index >= steps;
+        const int step = firstStep + int(index % steps);
+        const RigExecScratch scale = step * RigExecScratch(0.1);
+        RigExecRbfSolverDesc attempt = common;
+        if (perPose) {
+            attempt.radius = 0.0;
+            attempt.translationRadius = 0.0;
+            attempt.falloffs.assign(desc.poses.size(),
+                                    RigExecScratch(kDefaultFalloff) * scale);
+        } else {
+            attempt.radius = widest * scale;
+            attempt.translationRadius = widestGap * scale;
+        }
+        Try &tried = tries[index];
+        tried.built = RigExecRbfSolver(attempt);
+        if (tried.built.Degenerate()) {
+            return;
+        }
+        tried.built.Solve();
+        if (tried.built.GetWeights().empty()) {
+            return;
+        }
+        tried.covered = tried.built.Coverage();
+        tried.over = tried.built.Overshoot();
+        tried.usable = true;
+    };
+    if (each) {
+        each(tries.size(), attemptAt);
+    } else {
+        for (size_t index = 0; index < tries.size(); ++index) {
+            attemptAt(index);
+        }
+    }
+
     for (int perPoseStep = 0; perPoseStep < 2; ++perPoseStep) {
         const bool perPose = perPoseStep == 1;
-        for (int step = 4; step < 27; ++step) {
+        for (int step = firstStep; step < lastStep; ++step) {
             const RigExecScratch scale = step * RigExecScratch(0.1);
-            RigExecRbfSolverDesc attempt = common;
-            if (perPose) {
-                attempt.radius = 0.0;
-                attempt.translationRadius = 0.0;
-                attempt.falloffs.assign(
-                    desc.poses.size(), RigExecScratch(kDefaultFalloff) * scale);
-            } else {
-                attempt.radius = widest * scale;
-                attempt.translationRadius = widestGap * scale;
-            }
-            RigExecRbfSolver built(attempt);
-            if (built.Degenerate()) {
+            const Try &tried =
+                tries[size_t(perPoseStep) * steps + size_t(step - firstStep)];
+            if (!tried.usable) {
                 continue;
             }
-            built.Solve();
-            if (built.GetWeights().empty()) {
-                continue;
-            }
-            const RigExecScratch covered = built.Coverage();
-            const RigExecScratch over = built.Overshoot();
+            const RigExecRbfSolver &built = tried.built;
+            const RigExecScratch covered = tried.covered;
+            const RigExecScratch over = tried.over;
 
             if (covered >= floor) {
                 const bool better = !haveBest || over < bestReport.overshoot ||

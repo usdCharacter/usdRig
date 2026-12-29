@@ -11,6 +11,7 @@
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/base/work/loops.h"
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/editTarget.h"
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -590,7 +592,19 @@ _PlanPose(const UsdStagePtr &stage, const SdfPath &rig,
         measureChange();
         return plan;
     }
-    const RigExecRbfSolver fitted = RigExecRbfFitWidth(probe);
+    // The widths it tries, each on its own, at once: the same fit sooner.
+    const RigExecRbfSolver fitted = RigExecRbfFitWidth(
+        probe, nullptr, RigExecRbfCoverageFloor,
+        [](size_t count, const std::function<void(size_t)> &tryAt) {
+            WorkParallelForN(
+                count,
+                [&tryAt](size_t begin, size_t end) {
+                    for (size_t index = begin; index < end; ++index) {
+                        tryAt(index);
+                    }
+                },
+                1);
+        });
     const auto width = [](const std::vector<RigExecScratch> &radii,
                           RigExecScratch common, size_t index) {
         return float(index < radii.size() ? radii[index] : common);
