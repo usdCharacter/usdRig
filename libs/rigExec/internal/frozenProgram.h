@@ -81,6 +81,8 @@ struct RigExecFrozenProgram {
     std::shared_ptr<const RigExecBakedProgramImpl> program;
     std::shared_ptr<const RigExecFrozenBindings> bindings;
     std::shared_ptr<const RigExecFrozenAvarPatch> avarPatch;
+    /// RigExecBakedProgram::GetInstance of the program it was frozen from.
+    uint64_t source = 0;
     /// Whether input-replay capture (RIGEXEC_INPUT_REPLAY) was requested at
     /// freeze, and the thread that froze. Capture is a serial owning-thread
     /// log: only that thread records boundaries for this snapshot, and no

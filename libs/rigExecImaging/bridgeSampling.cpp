@@ -146,11 +146,12 @@ RigExecBridgeSampling::CanSampleCacheInputs()
     // Whether the program freezes is a question about connections and
     // prims, which no value edit moves.
     const uint64_t serial = _evaluator.GetStageStructureSerial();
-    if (!_sampleSupportValid || _sampleSupportProgram != program ||
+    if (!_sampleSupportValid ||
+        _sampleSupportProgram != program->GetInstance() ||
         _sampleSupportCompiledRig != compiledRig ||
         _sampleSupportSerial != serial) {
         _sampleSupport = RigExecCanFreezeProgram(_evaluator);
-        _sampleSupportProgram = program;
+        _sampleSupportProgram = program->GetInstance();
         _sampleSupportCompiledRig = compiledRig;
         _sampleSupportSerial = serial;
         _sampleSupportValid = true;

@@ -65,10 +65,11 @@ RigExecImagingRegistry::LiveDebugJson(const SdfPath &rig,
         const auto compiledRig = evaluator.GetCompiledRigSignature();
         const auto builds = evaluator.GetBakedProgramBuildCount() +
                             evaluator.GetBakedProgramSpliceCount();
-        if (session.debugGraphKey.empty() || session.debugProgram != program ||
+        if (session.debugGraphKey.empty() ||
+            session.debugProgram != program->GetInstance() ||
             session.debugCompiledRig != compiledRig ||
             session.debugBuildCount != builds) {
-            session.debugProgram = program;
+            session.debugProgram = program->GetInstance();
             session.debugCompiledRig = compiledRig;
             session.debugBuildCount = builds;
             session.debugGraphKey =

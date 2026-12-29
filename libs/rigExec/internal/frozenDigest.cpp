@@ -399,6 +399,11 @@ RigExecCaptureFrozenAvarPatch(
     const RigExecBakedProgramImpl &L =
         rigExec::RigExecBakedProgramAccess::StepGraph(live);
     const RigExecBakedProgramImpl &S = *base.program;
+    // What a patch does not carry is as this very program holds it.
+    if (L.instance != base.source) {
+        return fail("another program was built since the snapshot: "
+                    "re-freeze, do not patch");
+    }
     // Live's avar slots, carried below, hold the upstream values its last
     // run placed; the copy keeps the snapshot's table as its history, so
     // the two must name the same table.
@@ -412,8 +417,7 @@ RigExecCaptureFrozenAvarPatch(
         return fail("a captured array was replaced since the snapshot: "
                     "re-freeze, do not patch");
     }
-    // The same program object, or at least the same shape: a rebuild is
-    // re-frozen, never patched.
+    // Edits in place keep the shape.
     if (S.avarConstantBindings.size() != L.avarConstantBindings.size() ||
         S.avarConstants.size() != L.avarConstants.size()) {
         return fail("avar region changed shape: re-freeze, do not patch");
@@ -462,6 +466,7 @@ RigExecApplyFrozenAvarPatch(const RigExecFrozenProgram &base,
     auto snapshot = std::make_shared<RigExecFrozenProgram>();
     snapshot->program = base.program;
     snapshot->bindings = base.bindings;
+    snapshot->source = base.source;
     auto edits = std::make_shared<RigExecFrozenAvarPatch>(patch);
     edits->basis = snapshot.get();
     snapshot->avarPatch = std::move(edits);
