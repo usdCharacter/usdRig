@@ -86,6 +86,8 @@ public:
     {
         _Add(to, from);
         _again.push_back({&to, &from, &_Again<T>});
+        if constexpr (_Compares<T>::value)
+            _run.push_back({&to, &from, &_Same<T>});
     }
 
     /// Adds a member that only a compile or an edit writes.
@@ -129,6 +131,15 @@ public:
     bool Done() const
     {
         return _pieces.empty();
+    }
+
+    /// Whether every member that can be compared is still the source's.
+    bool Stand() const
+    {
+        return FixedStand() &&
+               std::all_of(_run.begin(), _run.end(), [](const Fact &fact) {
+                   return fact.same(fact.to, fact.from);
+               });
     }
 
     /// Assigns every member a run writes again.
@@ -301,7 +312,7 @@ private:
 
     std::vector<Piece> _pieces;
     std::vector<Assigned> _again;
-    std::vector<Fact> _fixed;
+    std::vector<Fact> _fixed, _run;
 };
 
 bool _SizeClone(void *clone, const void *source,
@@ -888,6 +899,8 @@ struct RigExecProgramFreezer::Impl {
     }
 
     Source source{};
+    /// RigExecBakedProgramImpl::runSerial when the copy began.
+    uint64_t runSerial = 0;
     std::shared_ptr<RigExecFrozenProgram> snapshot;
     std::shared_ptr<RigExecBakedProgramImpl> program;
     std::shared_ptr<RigExecFrozenBindings> bindings;
@@ -1036,9 +1049,12 @@ RigExecProgramFreezer::Step(const RigExecRigEvaluator &evaluator,
             return State::Refused;
         _impl = std::make_unique<Impl>();
         _impl->source = Impl::SourceOf(evaluator, *B);
+        _impl->runSerial = B->runSerial;
         _impl->snapshot = std::make_shared<RigExecFrozenProgram>();
         _impl->program = std::make_shared<RigExecBakedProgramImpl>();
         _ListClone(*B, _impl->program.get(), &_impl->copy);
+        if (!whole)
+            return State::Working;
     }
     // Neither the bindings nor the end divides, so each is a step.
     if (!_impl->copy.Done() && (!_impl->copy.Run(stop, true) || !whole))
@@ -1049,11 +1065,12 @@ RigExecProgramFreezer::Step(const RigExecRigEvaluator &evaluator,
         if (!whole)
             return State::Working;
     }
-    if (!whole)
+    // Where nothing ran in between, the slices are of one run as they are.
+    if (B->runSerial != _impl->runSerial)
         _impl->copy.Finish(/* parallel = */ true);
     if (B->verifyFrozenStatic)
-        TF_VERIFY(_impl->copy.FixedStand(),
-                  "a run wrote a member a freeze copies once");
+        TF_VERIFY(_impl->copy.Stand(),
+                  "a freeze copied a member that was written since");
     _ResetClone(*B, _impl->program.get());
     const bool filled =
         _FillSnapshot(evaluator, *B, _impl->program, _impl->bindings,

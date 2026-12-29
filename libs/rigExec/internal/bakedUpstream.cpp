@@ -419,6 +419,7 @@ RigExecBakedProgram::SetUpstreamInputs(
     if (inputs.empty() && B.upstream.empty()) {
         return;
     }
+    ++B.runSerial;
     B.upstream.clear();
     for (const RigExecValueOverride &o : inputs) {
         if (!o.attribute.IsEmpty() && o.computation.IsEmpty()) {

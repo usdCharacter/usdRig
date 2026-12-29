@@ -1889,6 +1889,9 @@ struct RigExecBakedProgramImpl {
     std::vector<uint64_t> editSerial;
     /// RigExecBakedProgram::GetInstance. A clone has its own.
     const uint64_t instance = RigExecBakedNextInstance();
+    /// Moves with every run, a partial evaluation's included, and with what
+    /// is placed for one: where it stands, no run wrote the program.
+    uint64_t runSerial = 0;
     /// How many splices changed what the program reads (bakedSplice.h).
     uint64_t spliceSerial = 0;
     /// Whether each chain's base read at all last run.

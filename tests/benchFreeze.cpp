@@ -1,6 +1,7 @@
 // benchFreeze -- what taking a rig's program for background frames costs, a
 // step at a time.
 //   benchFreeze FILE [--rounds N] [--time T] [--threads N] [--slice MS]
+//               [--edit ATTRIBUTE]
 // With --slice the freeze goes MS at a time and the live rig evaluates another
 // frame after each step, as while it plays.
 // Whoever has the evaluator and the stage waits for `freeze`, `bind`, `burst`
@@ -62,6 +63,7 @@ main(int argc, char **argv)
     std::string file;
     int rounds = 7;
     double time = 1.0, slice = 0.0;
+    std::string edited;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--rounds") && i + 1 < argc) {
             rounds = std::max(1, std::atoi(argv[++i]));
@@ -69,6 +71,8 @@ main(int argc, char **argv)
             time = std::atof(argv[++i]);
         } else if (!std::strcmp(argv[i], "--slice") && i + 1 < argc) {
             slice = std::atof(argv[++i]);
+        } else if (!std::strcmp(argv[i], "--edit") && i + 1 < argc) {
+            edited = argv[++i];
         } else if (!std::strcmp(argv[i], "--threads") && i + 1 < argc) {
             WorkSetConcurrencyLimit(unsigned(std::atoi(argv[++i])));
         } else {
@@ -177,6 +181,29 @@ main(int argc, char **argv)
     }
     for (const Step &step : {freeze, last, bind, burst, sample, lane, frame}) {
         Print(step);
+    }
+    // One edit of a vector array and the frame after it, with a snapshot held
+    // from just before and with none.
+    if (ok && !edited.empty()) {
+        const UsdAttribute attribute =
+            stage->GetAttributeAtPath(SdfPath(edited));
+        Step held{"edit, frozen", {}}, alone{"edit, alone", {}};
+        for (int round = 0; ok && round < 2 * rounds; ++round) {
+            std::shared_ptr<const RigExecFrozenProgram> frozen;
+            std::string error;
+            VtVec3fArray value;
+            ok =
+                attribute.Get(&value) && !value.empty() &&
+                (round % 2 || RigExecFreezeProgram(evaluator, &frozen, &error));
+            if (ok) {
+                value[0] += GfVec3f(0.01f);
+                start = Now();
+                ok = attribute.Set(value) && evaluator.Evaluate(time).valid;
+                timed(round % 2 ? &alone : &held);
+            }
+        }
+        Print(held);
+        Print(alone);
     }
     return ok ? 0 : 1;
 }

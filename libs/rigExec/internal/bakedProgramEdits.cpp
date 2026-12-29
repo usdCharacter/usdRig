@@ -1194,6 +1194,7 @@ RigExecBakedProgram::ApplyAvarValuesBesideOthers(
 void
 RigExecBakedProgram::SetPublishWeightFields(bool publish)
 {
+    ++_impl->runSerial;
     _impl->publishWeightFields = publish;
 }
 
@@ -1202,6 +1203,7 @@ RigExecBakedProgram::SetOverrides(
     const std::vector<RigExecValueOverride> &overrides)
 {
     RigExecBakedProgramImpl &B = *_impl;
+    ++B.runSerial;
     B.routedOverrides.clear();
     if (overrides.empty()) {
         if (B.anyOverridden) {
