@@ -32,6 +32,7 @@
 #include "rigExecMath/rbf.h"
 #include "rigExecTestTol.h"
 
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -810,6 +811,27 @@ TestInterpolators(const Json &fixture, Worst *worst, int *refusedSeen,
         // (see RigExecRbfFitWidth).
         RigExecRbfFitReport report;
         RigExecRbfSolver solver = RigExecRbfFitWidth(desc, &report);
+
+        // The widths tried in another order, as when they are tried at
+        // once: the same fit to the last bit.
+        RigExecRbfFitReport other;
+        const RigExecRbfSolver again = RigExecRbfFitWidth(
+            desc, &other, RigExecRbfCoverageFloor,
+            [](size_t count, const std::function<void(size_t)> &tryAt) {
+                for (size_t index = count; index-- > 0;) {
+                    tryAt(index);
+                }
+            });
+        CHECK(other.width == report.width &&
+              other.translationWidth == report.translationWidth &&
+              other.perPose == report.perPose && other.scale == report.scale &&
+              other.coverage == report.coverage &&
+              other.overshoot == report.overshoot);
+        CHECK(again.GetRadius() == solver.GetRadius() &&
+              again.GetTranslationRadius() == solver.GetTranslationRadius() &&
+              again.GetRadii() == solver.GetRadii() &&
+              again.GetTranslationRadii() == solver.GetTranslationRadii() &&
+              again.GetWeights() == solver.GetWeights());
 
         const JsonPtr &fit = record.At("fit");
         int reported = 0;
