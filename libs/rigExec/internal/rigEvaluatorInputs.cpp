@@ -530,9 +530,9 @@ RigExecRigEvaluator::SetHeldEdits(std::vector<RigExecHeldEdit> edits)
 std::vector<std::string>
 RigExecRigEvaluator::GetHeldEditRefusals() const
 {
+    // One that stands clean was handed the list when it was set.
     const auto &held = _bakedProgram ? _bakedProgram->_impl->held : nullptr;
-    if (!held || _programState.Stale() || _rigState.StructureDirty() ||
-        held->edits != _heldEdits)
+    if (!held || _programState.Stale() || _rigState.StructureDirty())
         return {};
     return held->refused;
 }

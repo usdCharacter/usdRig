@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <random>
 #include <string>
@@ -533,6 +534,9 @@ TestRefusals()
     RigExecHeldEdit uneven = Dab(s.full, 1, 2, 1.0f);
     uneven.points.pop_back();
     refused("uneven", uneven, "another number");
+    RigExecHeldEdit none = Dab(s.full, 1, 2, 1.0f);
+    none.offsets[1][2] = std::numeric_limits<float>::quiet_NaN();
+    refused("no number", none, "an offset is not finite");
     RigExecHeldEdit wrong = Rows(1, 1, 1, 0, 0.5f);
     wrong.target = s.full;
     refused("a row for a shape", wrong, "takes offsets");
