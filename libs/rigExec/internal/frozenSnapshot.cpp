@@ -98,6 +98,19 @@ public:
             _fixed.push_back({&to, &from, &_Same<T>});
     }
 
+    /// Adds a member the clone fills itself: only its size is copied.
+    template <class T>
+    void Sized(std::vector<T> &to, const std::vector<T> &from)
+    {
+        _pieces.push_back(
+            {&to, &from,
+             [](void *sized, const void *source, Clock::time_point) {
+                 static_cast<std::vector<T> *>(sized)->assign(
+                     static_cast<const std::vector<T> *>(source)->size(), T());
+                 return true;
+             }});
+    }
+
     /// Runs \p copy as a member's: once, or again until it answers true.
     void Also(RigExecBakedProgramImpl &to, const RigExecBakedProgramImpl &from,
               bool (*copy)(void *to, const void *from, Clock::time_point stop))
@@ -198,8 +211,13 @@ private:
     struct _Compares<std::pair<K, V>, void>
         : std::conjunction<_Compares<K>, _Compares<V>> {};
 
-    /// The elements copied between two looks at the clock.
+    /// The elements copied between two looks at the clock: fewer of a big
+    /// kind, which holds more besides.
     static constexpr size_t _kStride = 64;
+    template <class T>
+    static constexpr size_t _kStrideOf = sizeof(T) >= 1024  ? 1
+                                         : sizeof(T) >= 256 ? 8
+                                                            : _kStride;
     /// The bytes of elements, less what they point to, that one task assigns.
     static constexpr size_t _kGrain = 16384;
 
@@ -246,7 +264,7 @@ private:
             to.reserve(from.size());
             for (size_t k = to.size(); k < from.size(); ++k) {
                 to.push_back(from[k]);
-                if ((k + 1) % _kStride == 0 && Clock::now() >= stop)
+                if ((k + 1) % _kStrideOf<T> == 0 && Clock::now() >= stop)
                     return k + 1 == from.size();
             }
             return true;
@@ -266,7 +284,8 @@ private:
         }
         for (size_t n = 1; at != from.end(); ++at, ++n) {
             to.emplace_hint(to.end(), *at);
-            if (n % _kStride == 0 && Clock::now() >= stop)
+            if (n % _kStrideOf<typename C::value_type> == 0 &&
+                Clock::now() >= stop)
                 return std::next(at) == from.end();
         }
         return true;
@@ -315,8 +334,8 @@ private:
     std::vector<Fact> _fixed, _run;
 };
 
-bool _SizeClone(void *clone, const void *source,
-                _ProgramCopy::Clock::time_point stop);
+void _ListSized(const RigExecBakedProgramImpl &src,
+                RigExecBakedProgramImpl *dst, _ProgramCopy *list);
 
 // Memberwise program clone. The copy is explicit, field by field, in struct
 // order. Live pointers are nulled -- the worker repoints
@@ -394,7 +413,7 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.poseWeightIndex, src.poseWeightIndex);
     copy(D.avarConstants, src.avarConstants);
     copy(D.avarBindings, src.avarBindings);
-    copy(D.avarConstantBindings, src.avarConstantBindings);
+    copy.Fixed(D.avarConstantBindings, src.avarConstantBindings);
     copy(D.avarBindingBegin, src.avarBindingBegin);
     copy(D.avarConstantBindingBegin, src.avarConstantBindingBegin);
     copy.Fixed(D.patchableAvars, src.patchableAvars);
@@ -440,7 +459,7 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.excludedSteps, src.excludedSteps);
     copy(D.opGraph, src.opGraph);
     copy(D.opProgram, src.opProgram);
-    copy.Also(D, src, &_SizeClone);
+    _ListSized(src, dst, &copy);
     // What a compile laid down; _ResetClone sizes the rest, whose contents the
     // clone's first run makes.
     copy.Fixed(D.opAdapter.leaves, src.opAdapter.leaves);
@@ -486,7 +505,15 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.chainChunkEnd, src.chainChunkEnd);
     copy(D.revisionFuseStep, src.revisionFuseStep);
     copy(D.chunkRevision, src.chunkRevision);
-    copy.Fixed(D.clustering, src.clustering);
+    copy.Fixed(D.clustering.clusters, src.clustering.clusters);
+    copy.Fixed(D.clustering.clusterOf, src.clustering.clusterOf);
+    copy.Fixed(D.clustering.grainUs, src.clustering.grainUs);
+    copy.Fixed(D.clustering.serialCost, src.clustering.serialCost);
+    copy.Fixed(D.clustering.criticalPathCost, src.clustering.criticalPathCost);
+    copy.Fixed(D.clustering.opCosts, src.clustering.opCosts);
+    copy.Fixed(D.clustering.inlineUs, src.clustering.inlineUs);
+    copy.Fixed(D.clustering.topologicalOrder, src.clustering.topologicalOrder);
+    copy.Fixed(D.clustering.lastRunTimed, src.clustering.lastRunTimed);
     // Build's settings: the clone's partition settings and the worker's
     // kernels are the live program's choices, and its bodies count into
     // their own audit counter.
@@ -640,7 +667,7 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.providerLeafValues, src.providerLeafValues);
     copy(D.providerLeafChains, src.providerLeafChains);
     copy(D.providerRoutedReads, src.providerRoutedReads);
-    copy(D.providerFrozenKeys, src.providerFrozenKeys);
+    copy.Fixed(D.providerFrozenKeys, src.providerFrozenKeys);
     copy(D.providerExternalSlots, src.providerExternalSlots);
     copy(D.providerFrameInputs, src.providerFrameInputs);
     copy.Fixed(D.poseProviderInputs, src.poseProviderInputs);
@@ -683,37 +710,44 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.avarHeadReads, src.avarHeadReads);
 }
 
-// Sizes what a clone holds as its source does and fills itself.
-bool
-_SizeClone(void *clone, const void *source, _ProgramCopy::Clock::time_point)
+// What a clone holds as its source does and fills itself: sized, no more.
+void
+_ListSized(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
+           _ProgramCopy *list)
 {
-    const auto &src = *static_cast<const RigExecBakedProgramImpl *>(source);
-    RigExecBakedProgramImpl &D = *static_cast<RigExecBakedProgramImpl *>(clone);
-    D.propertyKeyHold.assign(src.propertyKeyHold.size(), VtArray<GfVec2f>());
-    D.propertyPointHold.assign(src.propertyPointHold.size(), VtVec3fArray());
-    D.revisionLeafHold.assign(src.revisionLeafHold.size(), VtValue());
-    D.chainVersionGather.assign(src.chainVersionGather.size(), {});
+    RigExecBakedProgramImpl &D = *dst;
+    _ProgramCopy &copy = *list;
+    copy.Sized(D.propertyKeyHold, src.propertyKeyHold);
+    copy.Sized(D.propertyPointHold, src.propertyPointHold);
+    copy.Sized(D.revisionLeafHold, src.revisionLeafHold);
+    copy.Sized(D.chainVersionGather, src.chainVersionGather);
     const RigExecOpAdapterState &from = src.opAdapter;
     RigExecOpAdapterState &to = D.opAdapter;
-    to.values.assign(from.values.size(), {});
-    for (size_t k = 0; k < from.values.size(); ++k) {
-        to.values[k].domain = from.values[k].domain;
-        to.values[k].slot = from.values[k].slot;
-    }
-    to.inputRevisions.assign(from.inputRevisions.size(), 0);
-    to.inputKeys.assign(from.inputKeys.size(), {});
-    to.inputScratch.assign(from.inputScratch.size(), {});
-    to.sourceKeys.assign(from.sourceKeys.size(), {});
-    to.sourceScratch.assign(from.sourceScratch.size(), {});
-    to.inputExact.assign(from.inputExact.size(), 1);
-    return true;
+    copy.Also(D, src, [](void *clone, const void *source, auto) {
+        const auto &from =
+            static_cast<const RigExecBakedProgramImpl *>(source)->opAdapter;
+        auto &to = static_cast<RigExecBakedProgramImpl *>(clone)->opAdapter;
+        to.values.assign(from.values.size(), {});
+        for (size_t k = 0; k < from.values.size(); ++k) {
+            to.values[k].domain = from.values[k].domain;
+            to.values[k].slot = from.values[k].slot;
+        }
+        to.inputExact.assign(from.inputExact.size(), 1);
+        return true;
+    });
+    copy.Sized(to.inputRevisions, from.inputRevisions);
+    copy.Sized(to.inputKeys, from.inputKeys);
+    copy.Sized(to.inputScratch, from.inputScratch);
+    copy.Sized(to.sourceKeys, from.sourceKeys);
+    copy.Sized(to.sourceScratch, from.sourceScratch);
 }
 
 // What a clone holds of its own once _ListClone's copies are made: no live
 // pointer, no counts, no scratch, and no output of an op. Its first run
 // therefore runs every op, whatever the source had run.
 void
-_ResetClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst)
+_ResetClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
+            bool parallel)
 {
     RigExecBakedProgramImpl &D = *dst;
     D.evaluator = nullptr;
@@ -752,7 +786,7 @@ _ResetClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst)
     // clone lets go of the spare buffers, so the source's writers still find
     // their scratch unique and the clone allocates on its first write. The
     // same for the revisions' idle scratch, whose contents are not state.
-    for (auto &chain : D.chains) {
+    const auto resetChain = [](RigExecBakedProgramImpl::GeomChain &chain) {
         // A clone solves every window on the CPU, inside its own graph.
         chain.windowDeviceDerivedSteps.clear();
         for (auto &revision : chain.revisions) {
@@ -768,6 +802,14 @@ _ResetClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst)
         for (auto &derived : chain.derived) {
             _DropRevisionScratch(&derived.revision);
         }
+    };
+    if (parallel) {
+        WorkParallelForN(D.chains.size(), [&](size_t begin, size_t end) {
+            for (size_t c = begin; c < end; ++c)
+                resetChain(D.chains[c]);
+        });
+    } else {
+        std::for_each(D.chains.begin(), D.chains.end(), resetChain);
     }
     for (auto &field : D.weightFields) {
         for (auto &input : field.pointReads)
@@ -802,7 +844,7 @@ _CloneForLane(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst)
     _ProgramCopy copy;
     _ListClone(src, dst, &copy);
     copy.Run(_ProgramCopy::Clock::time_point::max(), /* parallel = */ false);
-    _ResetClone(src, dst);
+    _ResetClone(src, dst, /* parallel = */ false);
     std::string error;
     TF_VERIFY(RigExecBakedMakeOpState(dst, &error), "%s", error.c_str());
 }
@@ -1071,7 +1113,7 @@ RigExecProgramFreezer::Step(const RigExecRigEvaluator &evaluator,
     if (B->verifyFrozenStatic)
         TF_VERIFY(_impl->copy.Stand(),
                   "a freeze copied a member that was written since");
-    _ResetClone(*B, _impl->program.get());
+    _ResetClone(*B, _impl->program.get(), /* parallel = */ true);
     const bool filled =
         _FillSnapshot(evaluator, *B, _impl->program, _impl->bindings,
                       _impl->snapshot.get(), error);
