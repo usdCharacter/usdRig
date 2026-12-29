@@ -3057,6 +3057,15 @@ rigexec_add_test(NAME testRigExecCompileSpliceCombos
 set_property(TEST testRigExecCompileSpliceCombos APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
 
+add_executable(testRigExecKeyEdits tests/testRigExecKeyEdits.cpp)
+target_link_libraries(testRigExecKeyEdits PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecKeyEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecKeyEdits COMMAND testRigExecKeyEdits)
+set_property(TEST testRigExecKeyEdits APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE
