@@ -336,6 +336,9 @@ constexpr uint32_t kRigExecFrozenSolverGuidesEnabled = 1u << 1;
 /// placed, and each job carries its own (RigExecFrameInputs::upstream),
 /// which the worker diffs against it, so a value placed, moved or lifted
 /// since the freeze re-reads what it reaches.
+///
+/// The snapshot carries no run of the live program: a workspace's first job
+/// runs every op, and later ones what they move. Keep the workspace.
 bool RigExecFreezeProgram(const RigExecRigEvaluator &evaluator,
                           std::shared_ptr<const RigExecFrozenProgram> *frozen,
                           std::string *error = nullptr);
