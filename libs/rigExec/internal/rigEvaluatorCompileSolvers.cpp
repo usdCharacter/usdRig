@@ -242,6 +242,7 @@ RigExecRigEvaluator::_CompileBindSolverJoints(_CompileAttempt &attempt)
             // carrying rigExec:joints is rejected wherever it sits.
             if (const UsdPrim rig = _stage->GetPrimAtPath(_rigPath)) {
                 for (const UsdPrim &solver : UsdPrimRange(rig)) {
+                    RigExecPollStageReading();
                     if (_IsSkippedOperation(solver.GetPath())) {
                         continue;
                     }
@@ -565,6 +566,7 @@ RigExecRigEvaluator::_CompileSolverDag(_CompileAttempt &attempt)
         if (!skeletonOf.empty()) {
             for (const UsdPrim &prim :
                  UsdPrimRange(_stage->GetPrimAtPath(_rigPath))) {
+                RigExecPollStageReading();
                 if (prim.GetTypeName() !=
                     _skeleton2dCompileTokens->RigExecSpaceSwitch)
                     continue;
@@ -616,6 +618,7 @@ RigExecRigEvaluator::_CompileSolverDag(_CompileAttempt &attempt)
     }
     auto &jointWritingSolvers = attempt.jointWritingSolvers;
     for (const auto &[joint, writers] : newJointBinding) {
+        RigExecPollStageReading();
         for (const auto &[writer, element] : writers) {
             if (aggregateProducers.count(writer))
                 continue;

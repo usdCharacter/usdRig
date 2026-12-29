@@ -345,6 +345,7 @@ RigExecRigEvaluator::_DigestConnectedInputs(const UsdPrim &prim,
     _ForEachConnectedInput(
         prim,
         [&](const UsdAttribute &input) {
+            RigExecPollStageReading();
             std::string &digest = texts[input.GetPath()];
             digest += pathText(input.GetPath());
             digest += ':';
@@ -406,7 +407,8 @@ std::string
 RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                              _DigestFootprint *footprint,
                                              const SdfPath &blendMover,
-                                             bool drives) const
+                                             bool drives,
+                                             const _DigestKept *kept) const
 {
     // Compiled rig identity: canonical mover paths, schema
     // types, targets, mover execution ordinals, and the structural dependency
@@ -473,13 +475,16 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             noteValue(prim.GetPath().AppendProperty(name));
         }
     };
-    // An attribute a connection walk writes the type and sample count of.
+    // An attribute the digest writes the type and the time samples of:
+    // their class (_CertainFootprint::SampleClass), or their number.
     const auto noteSamples = [footprint](const SdfPath &path,
-                                         const TfToken &type) {
+                                         const TfToken &type, int samples) {
         if (footprint && path.IsPropertyPath()) {
-            footprint->certain.sampleCountReads.insert_or_assign(path, type);
+            _CertainFootprint::NoteSamples(&footprint->certain.sampleCountReads,
+                                           path, {type, samples});
         }
     };
+    const int kCounted = _CertainFootprint::SampleRead::kCounted;
     // THE CERTAIN FOOTPRINT: what this call wrote that an edit can be seen
     // to change without recomputing it (_EditIsCertainlyStructural). A
     // relationship is recorded wherever its targets are written, with the
@@ -589,7 +594,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                                 const TfToken &name) {
         const UsdAttribute attr = prim.GetAttribute(name);
         if (!attr && prim) {
-            noteSamples(prim.GetPath().AppendProperty(name), TfToken());
+            noteSamples(prim.GetPath().AppendProperty(name), TfToken(), 0);
         }
         digest += name.GetString();
         digest += "@sources=";
@@ -607,22 +612,24 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                     return;
                 }
                 digest += pathText(a.GetPath());
-                // Its type and sample count are written below.
-                noteSamples(a.GetPath(), a.GetTypeName().GetAsToken());
+                // Its type and the class of its samples are written below:
+                // none, one or more is all a compile reads of their number,
+                // so a key beside others is a value and no structure.
+                const int samples = _CertainFootprint::SampleClass(a);
+                noteSamples(a.GetPath(), a.GetTypeName().GetAsToken(), samples);
                 const auto frameInputs = appendRelTargets(
                     a.GetPrim(), _tokens->rigExecPoseInputs, false);
                 for (const SdfPath &input : frameInputs)
                     noteRead(input);
                 digest += ":" + a.GetTypeName().GetAsToken().GetString() +
-                          ":samples:" + std::to_string(a.GetNumTimeSamples()) +
-                          "->";
+                          ":samples:" + std::to_string(samples) + "->";
                 const SdfPathVector sources = _AuthoredConnections(a);
                 for (const SdfPath &source : sources) {
                     noteRead(source);
                     const UsdAttribute sourceAttr =
                         _stage->GetAttributeAtPath(source);
                     if (!sourceAttr) {
-                        noteSamples(source, TfToken());
+                        noteSamples(source, TfToken(), 0);
                         digest += "missing:";
                         digest += pathText(source);
                         digest += ',';
@@ -676,15 +683,44 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         digest += '|';
     };
 
+    // What \p write writes for \p path, as its hash, or the hash it left
+    // before. Of a footprint it is a part.
+    const auto appendPart = [&](const SdfPath &path, const auto &write) {
+        if (kept) {
+            const auto found = kept->parts->find(path);
+            if (found != kept->parts->end() &&
+                kept->stands(path, *found->second)) {
+                digest += found->second->hash;
+                if (footprint) {
+                    footprint->certain.Add(found->second->certain);
+                    footprint->parts.insert(*found);
+                }
+                return;
+            }
+        }
+        _CertainFootprint beside;
+        if (footprint) {
+            std::swap(beside, footprint->certain);
+        }
+        const size_t begin = digest.size();
+        write();
+        std::string hash = _DigestHash(digest.substr(begin));
+        digest.resize(begin);
+        digest += hash;
+        if (footprint) {
+            const auto part = std::make_shared<_DigestPart>();
+            part->hash = std::move(hash);
+            part->certain = std::move(footprint->certain);
+            footprint->certain = std::move(beside);
+            footprint->certain.Add(part->certain);
+            footprint->parts[path] = part;
+        }
+    };
+
     // A blend shape mover's shapes, as the hash of what they come to.
     const auto appendBlendInputs = [&](const UsdPrim &prim) {
         const size_t begin = digest.size();
-        for (const SdfPath &inputPath :
-             appendRelTargets(prim, _tokens->rigExecBlendInputs, true)) {
-            const UsdPrim input = _stage->GetPrimAtPath(inputPath);
-            if (!input) {
-                continue;
-            }
+        const auto appendInput = [&](const UsdPrim &input) {
             for (const TfToken &field : _kDigestBlendInputFieldTokens) {
                 appendAttributeBinding(input, field);
             }
@@ -711,6 +747,12 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 digest += std::to_string(activation);
                 digest += '|';
             }
+        };
+        for (const SdfPath &inputPath :
+             appendRelTargets(prim, _tokens->rigExecBlendInputs, true)) {
+            if (const UsdPrim input = _stage->GetPrimAtPath(inputPath)) {
+                appendPart(inputPath, [&] { appendInput(input); });
+            }
         }
         const std::string hash = _DigestHash(digest.substr(begin));
         digest.resize(begin);
@@ -718,8 +760,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
     };
     const auto appendInterpolators = [&]() {
         const size_t begin = digest.size();
-        for (const SdfPath &interpolatorPath :
-             _DiscoverPoseInterpolators(_stage, _rigPath)) {
+        const auto appendInterpolator = [&](const SdfPath &interpolatorPath) {
             const UsdPrim interpolator =
                 _stage->GetPrimAtPath(interpolatorPath);
             notePrim(interpolatorPath, interpolator
@@ -758,6 +799,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             }
             appendRelTargets(interpolator, _tokens->rigExecMeshes, false);
             for (const UsdPrim &pose : interpolator.GetChildren()) {
+                RigExecPollStageReading();
                 digest += pose.GetName().GetString();
                 digest += '=';
                 // An ML mover's outputs are its children of that type.
@@ -786,6 +828,13 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 digest += ';';
             }
             digest += '|';
+        };
+        for (const SdfPath &interpolatorPath :
+             kept ? kept->order
+                  : _DiscoverPoseInterpolators(_stage, _rigPath)) {
+            RigExecPollStageReading();
+            appendPart(interpolatorPath,
+                       [&] { appendInterpolator(interpolatorPath); });
         }
         const std::string hash = _DigestHash(digest.substr(begin));
         digest.resize(begin);
@@ -1026,6 +1075,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // between switches. inputs:activeSpace is per-frame; not hashed.
         for (const UsdPrim &prim :
              UsdPrimRange(_stage->GetPrimAtPath(_rigPath))) {
+            RigExecPollStageReading();
             if (prim.GetTypeName() != _tokens->rigExecSpaceSwitch)
                 continue;
             digest += pathText(prim.GetPath());
@@ -1059,6 +1109,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // channels and stay out, as a switch's active index does.
         for (const UsdPrim &prim :
              UsdPrimRange(_stage->GetPrimAtPath(_rigPath))) {
+            RigExecPollStageReading();
             if (prim.GetTypeName() != _tokens->rigExecAutoClavicle)
                 continue;
             digest += pathText(prim.GetPath());
@@ -1663,6 +1714,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // The seeds, in the walk's own traversal: the same predicate, the
         // same relationships, the same composed targets.
         for (const UsdPrim &solver : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             if (!_IsAggregateSolverType(solver.GetTypeName())) {
                 continue;
             }
@@ -1687,6 +1739,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             _PathText laneText;
             std::vector<std::pair<SdfPath, _DigestAttribute>> reads;
             for (size_t i = begin + lane; i < prims.size(); i += lanes) {
+                RigExecPollStageReading();
                 const UsdPrim &provider = prims[i];
                 const SdfPath &key = provider.GetPath();
                 _DigestPrefetched &made = prefetched[i];
@@ -1750,6 +1803,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                               : (segments & _DigestBesideCompile)
                                   ? _kDigestPrefetchLanesBesideCompile
                                   : WorkGetConcurrencyLimit();
+        const RigExecStageReadingShare share = RigExecShareStageReading();
         while (!level.empty()) {
             const size_t begin = prims.size();
             prims.insert(prims.end(), level.begin(), level.end());
@@ -1764,12 +1818,14 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             if (lanes > 1) {
                 WorkDispatcher dispatcher;
                 for (size_t lane = 1; lane < lanes; ++lane) {
-                    dispatcher.Run([&prefetch, begin, lane, lanes]() {
-                        prefetch(begin, lane, lanes);
+                    dispatcher.Run([&prefetch, share, begin, lane, lanes]() {
+                        RigExecReadStageInTask(
+                            share, [&] { prefetch(begin, lane, lanes); });
                     });
                 }
                 prefetch(begin, 0, lanes);
                 dispatcher.Wait();
+                RigExecPollStageReading();
             } else {
                 prefetch(begin, 0, 1);
             }
@@ -1811,6 +1867,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         const TfToken &kVolumeWeights = _tokens->rigExecVolumeWeights;
         const TfToken &kBendWeights = _tokens->inputsBendWeights;
         for (const UsdPrim &solver : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             SdfPathVector joints;
             if (const UsdRelationship rel =
                     solver.GetRelationship(kJointsRel)) {
@@ -1846,6 +1903,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             if (isAggregate) {
                 appendSolverInputConnections(solver);
                 for (const UsdRelationship &rel : solver.GetRelationships()) {
+                    RigExecPollStageReading();
                     const TfToken &name = rel.GetName();
                     const SdfPathVector targets =
                         appendRelTargets(solver, name, false);
@@ -2081,6 +2139,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // relationships. Retargeting those reads changes the pose schedule.
         if (rig)
             for (const UsdPrim &expression : UsdPrimRange(rig)) {
+                RigExecPollStageReading();
                 if (!expression.GetRelationship(_tokens->rigExecPoseInputs))
                     continue;
                 digest += pathText(expression.GetPath());
@@ -2107,6 +2166,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         else if (const UsdPrim one = _stage->GetPrimAtPath(blendMover))
             moverOrder.push_back(one);
         for (const UsdPrim &prim : moverOrder) {
+            RigExecPollStageReading();
             SdfPathVector targets;
             UsdRelationship moves;
             if (!RigExecMoverTargets(prim, &targets, &moves)) {
@@ -2284,7 +2344,8 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                             attribute.GetNumTimeSamples());
                                     noteSamples(
                                         path,
-                                        attribute.GetTypeName().GetAsToken());
+                                        attribute.GetTypeName().GetAsToken(),
+                                        kCounted);
                                     // A uniform structure attribute is compiled
                                     // layout, so its Default value is rig identity.
                                     if (attribute.GetVariability() ==

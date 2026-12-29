@@ -586,7 +586,9 @@ RigExecBakedProgram::Run(UsdTimeCode hostTime, RigExecRigPose *pose)
     bool bailed = false;
     {
         RIGEXEC_PROFILE_SCOPE_CAT(*B.profiler, "BakedRegion", "baked");
-        bailed = !RigExecBakedRunSteps(&B, time, fullRunRequested);
+        // The prologue read what the steps need of the stage.
+        bailed = !RigExecRunOffStage(
+            [&] { return RigExecBakedRunSteps(&B, time, fullRunRequested); });
     }
     if (measuring) {
         const double mark = now();

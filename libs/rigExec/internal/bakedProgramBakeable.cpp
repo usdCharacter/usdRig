@@ -227,6 +227,7 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
     // not, so a chain aimed at one of those refuses the bake.
     std::set<SdfPath> chainTargets;
     for (const auto &[target, revisions] : E._propertyChains) {
+        RigExecPollStageReading();
         chainTargets.insert(target);
     }
     // A space switch replaces a provider's parent with one the ladder does
@@ -248,6 +249,7 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
         }
     }
     for (const SdfPath &path : E._nativeProviderPaths) {
+        RigExecPollStageReading();
         const UsdPrim prim = E._stage->GetPrimAtPath(path);
         if (!prim) {
             say("pose provider has no prim", path);
@@ -267,11 +269,13 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
         (void)probe;
     }
     for (const SdfPath &joint : E._jointPaths) {
+        RigExecPollStageReading();
         if (!E._nativeProviderPaths.count(joint)) {
             say("joint is not a seeded pose provider", joint);
         }
     }
     for (const SdfPath &control : E._controlPaths) {
+        RigExecPollStageReading();
         if (!E._nativeProviderPaths.count(control)) {
             say("control is not a seeded pose provider", control);
         }
@@ -280,6 +284,7 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
     std::set<SdfPath> batched;
     for (const auto &batch : E._solverBatches) {
         for (const SdfPath &solverPath : batch.solvers) {
+            RigExecPollStageReading();
             batched.insert(solverPath);
             const UsdPrim prim = E._stage->GetPrimAtPath(solverPath);
             const TfToken type = prim ? prim.GetTypeName() : TfToken();
@@ -350,6 +355,7 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
     };
 
     for (const auto &constraint : E._frameConstraints) {
+        RigExecPollStageReading();
         // A transform-domain matrix mover rides the constraint walk without
         // being a constraint operator, so it is admitted by name here
         // rather than through the operator registry's subset check.
@@ -395,9 +401,11 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
             }
         };
         for (const SdfPath &path : E._nativeProviderPaths) {
+            RigExecPollStageReading();
             noteVolume(path);
         }
         for (const SdfPath &path : E._xformDerivedProviders) {
+            RigExecPollStageReading();
             noteVolume(path);
         }
         for (const SdfPath &path : _WalkVolumesWithoutASlot(
@@ -439,11 +447,13 @@ RigExecBakedProgram::IsBakeable(const RigExecRigEvaluator &evaluator,
     };
     for (const auto &[target, revisions] : E._graphChains) {
         for (const auto &revision : revisions) {
+            RigExecPollStageReading();
             checkRevision(revision, /* derived = */ false);
         }
     }
     for (const auto &[target, revisions] : E._graphDerivedChains) {
         for (const auto &revision : revisions) {
+            RigExecPollStageReading();
             checkRevision(revision, /* derived = */ true);
         }
     }

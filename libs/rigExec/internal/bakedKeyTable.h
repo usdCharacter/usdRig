@@ -67,6 +67,12 @@ struct RigExecBakedKeyTable {
 std::shared_ptr<const RigExecBakedKeyTable>
 RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &program);
 
+/// \p standing after an edit that changed no more of \p program than which
+/// properties it moves: a pose's weight or a property chain.
+std::shared_ptr<const RigExecBakedKeyTable>
+RigExecBakedMoveKeys(const RigExecBakedProgramImpl &program,
+                     const RigExecBakedKeyTable &standing);
+
 struct RigExecServedAccess {
     static bool Serve(const RigExecBakedProgramImpl &program,
                       RigExecServedFrames *served, std::string *error);

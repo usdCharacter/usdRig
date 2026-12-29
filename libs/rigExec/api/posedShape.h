@@ -52,6 +52,8 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
+class RigExecRoomRefill;
+
 /// Offsets on some points of a mesh, parallel arrays without repeats.
 struct RigExecPointOffsets {
     std::vector<int> indices;
@@ -62,7 +64,9 @@ struct RigExecPointOffsets {
 struct RigExecSculptPose {
     UsdTimeCode time = UsdTimeCode::Default();
     /// Unauthored attribute values standing on the rig: a control being
-    /// dragged, a shape weight held on while sculpting.
+    /// dragged, a shape weight held on while sculpting. The weight of a shape
+    /// that is sculpted is held at its value whatever revises it, as that of a
+    /// combination is (RigExecRigEvaluator::GetHoldOverrides).
     std::vector<std::pair<SdfPath, VtValue>> overrides;
 };
 
@@ -163,6 +167,11 @@ public:
     /// Why the last edit of the rig's shapes was compiled and not taken up as
     /// the program stands (RigExecRigEvaluator::GetSpliceRefusal).
     const std::string &GetSpliceRefusal() const;
+
+    /// Makes the edit room of the session's program anew while no one edits
+    /// (roomRefill.h). It reads the stage's layers, so it is stopped before
+    /// anything writes to them; what the session itself writes stops it.
+    RigExecRoomRefill &GetRoomRefill() const;
 
 private:
     friend class RigExecPosedShape;

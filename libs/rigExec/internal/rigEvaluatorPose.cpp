@@ -333,6 +333,7 @@ RigExecRigEvaluator::_DeriveStartFrames(
         return true;
     };
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        RigExecPollStageReading();
         if ((prim.GetTypeName() != SchemaTypeName::RigExecFkChain &&
              prim.GetTypeName() != SchemaTypeName::RigExecSkeleton2d) ||
             _IsSkippedOperation(prim.GetPath())) {

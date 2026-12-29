@@ -313,6 +313,7 @@ RigExecRigEvaluator::_CompilePointGraph(_CompileAttempt &attempt)
     // chain. Compilation resolves bindings without authoring scene data.
     auto &newGraphChains = attempt.newGraphChains;
     for (const RigExecMoverRecord &mover : newMovers) {
+        RigExecPollStageReading();
         const UsdPrim moverPrim = _stage->GetPrimAtPath(mover.moverPath);
         if (!moverPrim) {
             continue;
@@ -462,6 +463,7 @@ RigExecRigEvaluator::_CompileDerivedMaintenance(_CompileAttempt &attempt)
     // rejects authored normals on a non-mesh points target.
     auto &newGraphDerivedChains = attempt.newGraphDerivedChains;
     for (const auto &[pointsTarget, revisions] : newGraphChains) {
+        RigExecPollStageReading();
         const SdfPath ownerPath = pointsTarget.GetPrimPath();
         const UsdPrim owner = _stage->GetPrimAtPath(ownerPath);
         if (!owner) {

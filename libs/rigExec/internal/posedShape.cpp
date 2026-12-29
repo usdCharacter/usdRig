@@ -3,6 +3,7 @@
 #include "rigExec/api/posedShape.h"
 
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/roomRefill.h"
 #include "rigExec/internal/blendShares.h"
 #include "rigExec/internal/valueAddress.h"
 #include "rigExecSchema/schemaNames.h"
@@ -279,6 +280,8 @@ struct RigExecSculptSession::_Impl {
     SdfLayerRefPtr layer;
     UsdStageRefPtr stage;
     std::unique_ptr<RigExecRigEvaluator> evaluator;
+    /// Reads the private stage, so whatever writes to that stops it.
+    std::unique_ptr<RigExecRoomRefill> refill;
     /// The properties with a spec on \a layer. One without a value says
     /// nothing, and keeping it spares the next trial a change of structure.
     std::set<SdfPath> specs;
@@ -296,11 +299,18 @@ struct RigExecSculptSession::_Impl {
     /// Gives the private stage what the source stage does not say in layers,
     /// and forgets the specs of prims that are gone.
     void Follow();
+    void StopRefill()
+    {
+        if (refill) {
+            refill->Stop();
+        }
+    }
 };
 
 bool
 RigExecSculptSession::_Impl::Hold(const SdfPath &property, const VtValue &value)
 {
+    StopRefill();
     if (!layer->GetAttributeAtPath(property)) {
         const UsdAttribute attribute = stage->GetAttributeAtPath(property);
         if (!attribute || !SdfJustCreatePrimAttributeInLayer(
@@ -322,6 +332,7 @@ RigExecSculptSession::_Impl::Release()
     if (held.empty()) {
         return;
     }
+    StopRefill();
     SdfChangeBlock block;
     for (const SdfPath &property : held) {
         if (const SdfAttributeSpecHandle spec =
@@ -335,6 +346,7 @@ RigExecSculptSession::_Impl::Release()
 void
 RigExecSculptSession::_Impl::Follow()
 {
+    StopRefill();
     Release();
     const std::vector<std::string> &muted = source->GetMutedLayers();
     const std::vector<std::string> mine = stage->GetMutedLayers();
@@ -446,6 +458,7 @@ RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
     // The first evaluation fills what later ones keep. A rig that does not
     // evaluate yet may do so in the pose it is sculpted in.
     impl->evaluator->Evaluate(UsdTimeCode::Default());
+    impl->refill = std::make_unique<RigExecRoomRefill>(*impl->evaluator);
     return std::make_shared<RigExecSculptSession>(_Key(0), std::move(impl));
 }
 
@@ -486,6 +499,12 @@ const std::string &
 RigExecSculptSession::GetSpliceRefusal() const
 {
     return _impl->evaluator->GetSpliceRefusal();
+}
+
+RigExecRoomRefill &
+RigExecSculptSession::GetRoomRefill() const
+{
+    return *_impl->refill;
 }
 
 struct RigExecPosedShape::_Impl : public TfWeakBase {
@@ -778,7 +797,20 @@ void
 RigExecPosedShape::_Impl::SetOverrides(const Held *full)
 {
     std::vector<RigExecValueOverride> overrides;
+    const auto hold = [&](const SdfPath &shape, const VtValue &weight) {
+        for (RigExecValueOverride &value : session.evaluator->GetHoldOverrides(
+                 shape.AppendProperty(_tWeight), weight)) {
+            overrides.push_back(std::move(value));
+        }
+    };
     for (const auto &entry : pose.overrides) {
+        if (entry.first.GetNameToken() == _tWeight &&
+            std::any_of(held.begin(), held.end(), [&](const Held &sample) {
+                return sample.shape == entry.first.GetPrimPath();
+            })) {
+            hold(entry.first.GetPrimPath(), entry.second);
+            continue;
+        }
         RigExecValueOverride value;
         value.prim = entry.first.GetPrimPath();
         value.attribute = entry.first.GetNameToken();
@@ -790,12 +822,8 @@ RigExecPosedShape::_Impl::SetOverrides(const Held *full)
         if (!shapes.insert(held[k].shape).second) {
             continue;
         }
-        RigExecValueOverride value;
-        value.prim = held[k].shape;
-        value.attribute = _tWeight;
-        value.value =
-            VtValue(held[k].shape == full->shape ? full->activation : 0.0f);
-        overrides.push_back(std::move(value));
+        hold(held[k].shape,
+             VtValue(held[k].shape == full->shape ? full->activation : 0.0f));
     }
     session.evaluator->SetInteractiveOverrides(std::move(overrides));
     session.standing = this;

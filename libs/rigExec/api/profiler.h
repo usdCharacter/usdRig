@@ -15,6 +15,8 @@
 #ifndef RIGEXEC_PROFILER_H
 #define RIGEXEC_PROFILER_H
 
+#include "rigExec/api/stageReading.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -545,9 +547,11 @@ public:
     RigExecProfilePhases(const RigExecProfilePhases &) = delete;
     RigExecProfilePhases &operator=(const RigExecProfilePhases &) = delete;
 
-    /// Closes the open part, if any, and opens one called \p name.
+    /// Closes the open part, if any, and opens one called \p name. Between
+    /// two parts a reading of the stage may be stopped (stageReading.h).
     void Next(std::string name)
     {
+        RigExecPollStageReading();
         if (!_profiler) {
             return;
         }
