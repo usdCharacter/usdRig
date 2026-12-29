@@ -1126,6 +1126,18 @@ public:
             _valid = true;
         }
     }
+    /// \p count elements at \p data, where \p owner keeps them.
+    OpConstantValue(const RigExecTypeDesc &type, const void *data, size_t count,
+                    std::shared_ptr<const void> owner)
+        : _type(type), _owner(std::move(owner)),
+          _storage(type.size / sizeof(std::max_align_t) + 1)
+    {
+        if (_type.construct)
+            _type.construct(_storage.data());
+        _valid = _type.element && _type.borrow;
+        if (_valid)
+            _type.borrow(_storage.data(), data, count);
+    }
     ~OpConstantValue()
     {
         if (_type.destroy)
@@ -1145,6 +1157,7 @@ public:
 private:
     const RigExecTypeDesc &_type;
     std::vector<uint8_t> _bytes;
+    std::shared_ptr<const void> _owner;
     std::vector<std::max_align_t> _storage;
     bool _valid = false;
 };

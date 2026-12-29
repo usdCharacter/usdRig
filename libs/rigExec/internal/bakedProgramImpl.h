@@ -1156,6 +1156,7 @@ struct RigExecBakedJudgedSkin {
 };
 
 struct RigExecBakedHeldEdits;
+struct RigExecBakedPatchedSkins;
 
 /// What value edits put in place of the op values Build captured: by
 /// constant (eval::OpStepLayout::constants), and the payloads of blend shape
@@ -1174,9 +1175,6 @@ struct RigExecBakedReplacedValues {
     /// content: 0 where they are the same, so an undone edit reads as none.
     /// Frame cache keys fold it (GetConstantDigest).
     uint64_t digest = 0;
-    /// The content hash of every array replaced so far, by owner and part
-    /// (0 weights or offsets, 1 indices).
-    std::map<std::array<int, 6>, uint64_t> content;
     /// After a replacement that failed: what the run may still read until
     /// the rebuild.
     std::shared_ptr<const RigExecBakedReplacedValues> before;
@@ -2084,6 +2082,9 @@ struct RigExecBakedProgramImpl {
     /// A replacement since they were placed may have put the stage's arrays
     /// back.
     bool heldOwed = false;
+    /// What edits of a skin's rows write again (bakedRepins.h); null before
+    /// the first, and in a clone.
+    std::shared_ptr<RigExecBakedPatchedSkins> patchedSkins;
     /// Notice-only memo, written on the owning thread.
     mutable RigExecBakedJudgedSkin judgedSkin;
     /// RIGEXEC_VERIFY_CHAIN_VERSIONS, read at compile. After a run, the

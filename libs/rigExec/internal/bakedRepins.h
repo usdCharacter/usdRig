@@ -9,6 +9,7 @@
 /// need other steps is not taken and rebuilds.
 
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/patchedArray.h"
 #include "rigExecOps/deform/blendShapeOp.h"
 
 #include "pxr/usd/usd/notice.h"
@@ -27,9 +28,34 @@ struct RigExecBakedRepin {
     /// The influences a skin's vertex groups read from now on, as (group,
     /// influence).
     std::vector<std::pair<int, int>> influences;
+    /// With \a byRows, the points whose rows are not a skin's standing ones,
+    /// ascending; without, nobody has looked.
+    std::vector<int> rows;
+    bool byRows = false;
     /// A sparse blend sample's, or a dense one's \a points.
     std::shared_ptr<const RigExecBlendSampleLayout> layout;
     pxr::VtVec3fArray points;
+};
+
+/// The arrays of the skins edited a few rows at a time, so that the next edit
+/// writes its rows alone. A program's own: no clone has them.
+struct RigExecBakedPatchedSkins {
+    /// A mover's arrays as they are held (bakedHeldEdits.h).
+    struct Skin {
+        /// The stage's arrays at edit serial \a stageSerial.
+        pxr::VtFloatArray stageWeights;
+        pxr::VtIntArray stageIndices;
+        uint64_t stageSerial = 0;
+        int elementSize = 1;
+        /// The points edits stand at, ascending: every other row of the
+        /// arrays is the stage's.
+        std::vector<int> rows;
+        RigExecPatchedArray<float> weights;
+        RigExecPatchedArray<int> indices;
+    };
+    std::map<pxr::SdfPath, Skin> skins;
+    /// The indices the op reads (RigExecBakedSkinGroupIndices), by node.
+    std::map<RigExecNodeId, RigExecPatchedArray<int>> local;
 };
 
 /// Files, once the steps are in canonical order, every property whose
@@ -54,6 +80,14 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
 bool RigExecBakedJudgeSkin(const RigExecBakedProgramImpl &program,
                            RigExecBakedRepin *repin);
 
+/// Whether the skin \p repin names can follow \p indices, a row of its
+/// element size for each of \p points, ascending; the influences that join
+/// vertex groups are filled in.
+bool RigExecBakedJudgeSkinRows(const RigExecBakedProgramImpl &program,
+                               const std::vector<int> &points,
+                               const std::vector<int> &indices,
+                               RigExecBakedRepin *repin);
+
 /// Writes decided replacements into \p program and has the next run rerun
 /// the steps reading them. False when a value cannot be placed: some of the
 /// edit may stand by then, so the caller must rebuild \p program.
@@ -75,13 +109,22 @@ void RigExecBakedMarkPath(RigExecBakedProgramImpl *program,
 /// the plan.
 void RigExecBakedSeedChain(RigExecBakedProgramImpl *program, uint32_t chain);
 
+/// Has the next run run op chain \p chain's head and, of the ranges that hold
+/// node \p node, those of the vertex groups \p groups flags: what an edit at
+/// their points alone can change first.
+void RigExecBakedSeedGroups(RigExecBakedProgramImpl *program,
+                            RigExecNodeId node,
+                            const std::vector<char> &groups);
+
 /// Has the next run run step \p step, and build its source key again.
 void RigExecBakedSeedStep(RigExecBakedProgramImpl *program, uint32_t step);
 
 /// Points \p run at every value replaced since Build: a run bound anew or
-/// copied reads the ones Build captured.
+/// copied reads the ones Build captured. With \p bound, the ones \p run is
+/// pointed at already, only at those that differ.
 bool RigExecBakedBindRepins(const RigExecBakedProgramImpl &program,
-                            RigExecRunState *run);
+                            RigExecRunState *run,
+                            const RigExecBakedReplacedValues *bound = nullptr);
 
 /// A Range skin's indices as its op reads them: each into its vertex
 /// group's key, -1 for one the key does not hold.

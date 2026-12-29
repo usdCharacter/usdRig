@@ -692,16 +692,6 @@ Apply(Baked *program, const RigExecBakedWriters &writers, Plan *plan,
     revision.kernelRecord.binding = splice.binding;
     revision.kernelRecord.leaves = leaves.decl;
 
-    // The arrays an edit replaced are known by channel number, which moved:
-    // the next edit measures from what stands now.
-    for (auto at = replaced->content.begin(); at != replaced->content.end();) {
-        const auto &key = at->first;
-        if (key[0] == int(RigExecBakedPinnedValue::Kind::BlendSample) &&
-            key[1] == splice.chain && key[2] == splice.revision)
-            at = replaced->content.erase(at);
-        else
-            ++at;
-    }
     replaced->blends[plan->node] =
         std::make_shared<const rigExecOps::BlendShapePayload>(
             std::move(payload));

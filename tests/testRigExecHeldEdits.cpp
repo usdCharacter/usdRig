@@ -9,6 +9,7 @@
 #include "rigExec/api/frameCache.h"
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/internal/patchedArray.h"
 #include "rigExecAuthoring/rigBuilder.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/weightAuthoring.h"
@@ -26,7 +27,10 @@
 #include <limits>
 #include <memory>
 #include <random>
+#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace rigExec;
 using namespace rigExecTest;
@@ -519,6 +523,136 @@ TestSkin(bool dualQuaternion)
     s.Hold("let go", {});
 }
 
+// A stroke of many dabs, one call each, with everything touched since it
+// began. Snapshots taken on the way keep the arrays of their moment, and a dab
+// reruns the vertex groups it touched and what follows from them.
+void
+TestStroke(bool dualQuaternion)
+{
+    Session s(dualQuaternion);
+    const std::vector<uint64_t> untouched = s.Keys();
+    const size_t builds = s.evaluator->GetBakedProgramBuildCount();
+    struct Kept {
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        RigExecFrameInputs inputs;
+        VtVec3fArray points;
+    };
+    std::vector<Kept> kept;
+    RigExecCancellationSource cancellation;
+    const auto run = [&](const Kept &one) {
+        RigExecFrozenEvalContext context;
+        context.compiledRigSignature = s.evaluator->GetCompiledRigSignature();
+        context.generation = cancellation.Serial();
+        context.slotCount = s.evaluator->GetBakedProgram()->GetProviderCount();
+        context.varyingInputCount = one.inputs.values.size();
+        context.frozen = one.frozen.get();
+        return PointsOf(RigExecEvaluateFrozen(
+            context, one.inputs, RigExecMakeProductionStepRunner(),
+            cancellation.Token(context.generation)));
+    };
+    const auto shows = [&](const std::vector<RigExecHeldEdit> &edits) {
+        s.held = edits;
+        s.evaluator->SetHeldEdits(edits);
+        const RigExecRigPose pose =
+            s.evaluator->Evaluate(UsdTimeCode::Default());
+        RigExecRigEvaluator fresh(s.Authored(edits), kShapeRig);
+        CHECK(fresh.Compile());
+        const RigExecRigPose expected = fresh.Evaluate(UsdTimeCode::Default());
+        CHECK(pose.valid && !pose.comparisonMismatches);
+        CHECK(SameBits(PointsOf(pose), PointsOf(expected)));
+        return std::make_pair(pose.executedOpCount, expected.executedOpCount);
+    };
+    std::vector<RigExecHeldEdit> stroke;
+    for (int dab = 0; dab < 14; ++dab) {
+        // Back over itself, and at the fifth dab into groups whose points
+        // follow no such joint.
+        const int first =
+            dab == 4 ? 300 : 20000 + 30 * (dab < 9 ? dab : 14 - dab);
+        stroke.push_back(Rows(first, 40, 1 + dab % 2, dab % 3 ? 0 : 1,
+                              0.3f + 0.04f * float(dab)));
+        const auto [ran, all] = shows(stroke);
+        CHECK(ran * 4 < all);
+        if (dab % 3)
+            continue;
+        kept.emplace_back();
+        std::string error;
+        CHECK(RigExecFreezeProgram(*s.evaluator, &kept.back().frozen, &error));
+        CHECK(RigExecSampleFrameInputs(*s.evaluator, UsdTimeCode(1.0), {},
+                                       &kept.back().inputs, &error));
+        kept.back().points = run(kept.back());
+    }
+    for (const Kept &one : kept)
+        CHECK(SameBits(run(one), one.points));
+    // Undone dab by dab, and one that is refused beside the rest.
+    while (stroke.size() > 9) {
+        stroke.pop_back();
+        shows(stroke);
+    }
+    s.evaluator->SetHeldEdits({stroke[0], Rows(1, 1, 7, 0, 0.5f), stroke[2]});
+    s.held = {stroke[0], stroke[2]};
+    s.Check("a stroke and a row refused");
+    shows({});
+    CHECK(s.Keys() == untouched);
+    // The same rows in one call or in many: the same frames.
+    shows({stroke[1]});
+    shows(stroke);
+    const std::vector<uint64_t> keys = s.Keys();
+    shows({});
+    shows(stroke);
+    CHECK(s.Keys() == keys);
+    for (const Kept &one : kept)
+        CHECK(SameBits(run(one), one.points));
+    CHECK(s.evaluator->GetBakedProgramBuildCount() == builds);
+    std::printf("  a stroke of dabs\n");
+}
+
+void
+TestPatchedArray()
+{
+    const size_t rows = 100, size = 3;
+    std::mt19937 random(3);
+    VtIntArray start(rows * size);
+    for (int &value : start)
+        value = int(random());
+    std::vector<int> expected(start.cbegin(), start.cend());
+    std::vector<std::pair<VtIntArray, std::vector<int>>> held;
+    std::set<const int *> places;
+    {
+        RigExecPatchedArray<int> array;
+        array.Reset(start);
+        CHECK(array.Get().IsIdentical(start));
+        for (int step = 0; step < 300; ++step) {
+            std::vector<int> at, values;
+            for (int row = 0; row < int(rows); ++row)
+                if (random() % 20 == 0)
+                    at.push_back(row);
+            for (size_t k = 0; k < at.size() * size; ++k) {
+                values.push_back(int(random()));
+                expected[size_t(at[k / size]) * size + k % size] =
+                    values.back();
+            }
+            array.Patch(at, size, values.data());
+            CHECK(std::equal(expected.begin(), expected.end(),
+                             array.Get().cbegin(), array.Get().cend()));
+            // For a while nobody holds what it was; then many do.
+            if (step < 100)
+                places.insert(array.Get().cdata());
+            else if (random() % 2)
+                held.emplace_back(array.Get(), expected);
+            if (held.size() > 6)
+                held.erase(held.begin() + long(random() % held.size()));
+            for (const auto &[was, then] : held)
+                CHECK(std::equal(then.begin(), then.end(), was.cbegin(),
+                                 was.cend()));
+        }
+    }
+    CHECK(places.size() <= 3);
+    // What it handed out outlives it.
+    for (const auto &[was, values] : held)
+        CHECK(
+            std::equal(values.begin(), values.end(), was.cbegin(), was.cend()));
+}
+
 void
 TestWeights()
 {
@@ -710,6 +844,9 @@ main()
     TestTheStageTakesOver();
     TestSkin(false);
     TestSkin(true);
+    TestStroke(false);
+    TestStroke(true);
+    TestPatchedArray();
     TestWeights();
     TestSparseWeight();
     TestSerials();

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <numeric>
 #include <set>
 
@@ -219,6 +220,12 @@ struct Placing {
     std::vector<RigExecBakedRepin> repins;
     /// Whether every array the program held can go back in place.
     bool ok = true;
+
+    /// Whether an array held before and now differs from what it was, where
+    /// that is known already.
+    std::map<SdfPath, bool> moved;
+    /// The stage edit the edits are placed over.
+    uint64_t stageSerial = 0;
 
     /// The prims named now, and the ones held until now.
     std::set<SdfPath> prims;
@@ -445,12 +452,12 @@ struct SkinTable {
     int size = 1;
 };
 
-/// Puts \p edit's rows in \p skin, whose mover has \p influences, or says why
-/// not.
+/// Why \p edit's rows cannot stand in \p skin, whose mover has \p influences;
+/// empty where they can.
 std::string
-Put(const RigExecHeldEdit &edit, size_t influences, SkinTable *skin)
+Refusal(const RigExecHeldEdit &edit, size_t influences, const SkinTable &skin)
 {
-    const size_t size = size_t(skin->size);
+    const size_t size = size_t(skin.size);
     if (!edit.offsets.empty())
         return "a skin takes rows of influences and weights";
     if (edit.weights.size() != edit.points.size() * size ||
@@ -458,7 +465,7 @@ Put(const RigExecHeldEdit &edit, size_t influences, SkinTable *skin)
         return "its rows are not of " + std::to_string(size) +
                " influences a point";
     for (const int point : edit.points)
-        if (point < 0 || size_t(point) >= skin->indices.size() / size)
+        if (point < 0 || size_t(point) >= skin.indices.size() / size)
             return "point " + std::to_string(point) + " is not on the mesh";
     for (const int influence : edit.influences)
         if (influence < 0 || size_t(influence) >= influences)
@@ -466,8 +473,16 @@ Put(const RigExecHeldEdit &edit, size_t influences, SkinTable *skin)
     for (const float weight : edit.weights)
         if (!std::isfinite(weight) || weight < 0.0f)
             return "a weight is negative or not finite";
+    return std::string();
+}
+
+/// Puts \p edit's rows in \p skin.
+void
+Put(const RigExecHeldEdit &edit, SkinTable *skin)
+{
     if (edit.points.empty())
-        return std::string();
+        return;
+    const size_t size = size_t(skin->size);
     float *weights = skin->weights.data();
     int *indices = skin->indices.data();
     for (size_t k = 0; k < edit.points.size(); ++k) {
@@ -475,12 +490,161 @@ Put(const RigExecHeldEdit &edit, size_t influences, SkinTable *skin)
         std::copy_n(edit.weights.data() + k * size, size, weights + to);
         std::copy_n(edit.influences.data() + k * size, size, indices + to);
     }
-    return std::string();
+}
+
+/// The skin of \p mover as the last edit of its rows left it, or null. The
+/// stage's arrays go in \p skin where nothing was edited there since.
+RigExecBakedPatchedSkins::Skin *
+PatchedSkin(const Baked &B, const SdfPath &mover, uint64_t stageSerial,
+            SkinTable *skin)
+{
+    if (!B.patchedSkins)
+        return nullptr;
+    const auto found = B.patchedSkins->skins.find(mover);
+    if (found == B.patchedSkins->skins.end())
+        return nullptr;
+    if (found->second.stageSerial == stageSerial) {
+        skin->weights = found->second.stageWeights;
+        skin->indices = found->second.stageIndices;
+        skin->size = found->second.elementSize;
+    }
+    return &found->second;
+}
+
+/// Places the edits of \p mover over \p skin, the stage's arrays, by the rows
+/// they name and named before. False, with nothing done, where that does not
+/// say all that changed: the program reads other arrays than \p patched left,
+/// or an edit needs the whole of them judged.
+bool
+PlaceRows(Baked *program, const SdfPath &mover, const SkinTable &skin,
+          RigExecBakedPatchedSkins::Skin *patched, Placing *placing)
+{
+    Baked &B = *program;
+    if (skin.size != patched->elementSize)
+        return false;
+    if (patched->stageSerial != placing->stageSerial) {
+        if (!SameBytes(skin.weights, patched->stageWeights) ||
+            !SameBytes(skin.indices, patched->stageIndices))
+            return false;
+        patched->stageSerial = placing->stageSerial;
+    }
+    const VtFloatArray weights = patched->weights.Get();
+    const VtIntArray indices = patched->indices.Get();
+    for (const Pinned &owner : skin.owners) {
+        const auto &revision = RevisionOf(B, owner);
+        if (revision.partitionElementSize != skin.size ||
+            !revision.opSkinWeights.IsIdentical(weights) ||
+            !revision.partitionIndices.IsIdentical(indices))
+            return false;
+    }
+    const size_t size = size_t(skin.size);
+    const size_t influences =
+        RevisionOf(B, skin.owners[0]).influenceSlots.size();
+    std::vector<const RigExecHeldEdit *> edits;
+    std::vector<std::pair<std::string *, std::string>> verdicts;
+    std::vector<int> named;
+    placing->Each(
+        mover, [&](const RigExecHeldEdit &edit, std::string *refused) {
+            verdicts.emplace_back(refused, Refusal(edit, influences, skin));
+            if (!verdicts.back().second.empty())
+                return;
+            edits.push_back(&edit);
+            named.insert(named.end(), edit.points.begin(), edit.points.end());
+        });
+    std::sort(named.begin(), named.end());
+    named.erase(std::unique(named.begin(), named.end()), named.end());
+    std::vector<int> rows;
+    std::set_union(named.begin(), named.end(), patched->rows.begin(),
+                   patched->rows.end(), std::back_inserter(rows));
+    // The rows as they are to be: the stage's, and the edits over them.
+    std::vector<float> rowWeights;
+    std::vector<int> rowIndices;
+    rowWeights.reserve(rows.size() * size);
+    rowIndices.reserve(rows.size() * size);
+    for (const int row : rows) {
+        const size_t at = size_t(row) * size;
+        rowWeights.insert(rowWeights.end(), skin.weights.cdata() + at,
+                          skin.weights.cdata() + at + size);
+        rowIndices.insert(rowIndices.end(), skin.indices.cdata() + at,
+                          skin.indices.cdata() + at + size);
+    }
+    for (const RigExecHeldEdit *edit : edits)
+        for (size_t k = 0; k < edit->points.size(); ++k) {
+            const size_t to = size_t(std::lower_bound(rows.begin(), rows.end(),
+                                                      edit->points[k]) -
+                                     rows.begin()) *
+                              size;
+            std::copy_n(edit->weights.data() + k * size, size,
+                        rowWeights.data() + to);
+            std::copy_n(edit->influences.data() + k * size, size,
+                        rowIndices.data() + to);
+        }
+    // Of those, the ones that are not so yet.
+    std::vector<int> changed, joined;
+    std::vector<float> newWeights;
+    std::vector<int> newIndices, joinedIndices;
+    bool offStage = false;
+    for (size_t k = 0; k < rows.size(); ++k) {
+        const size_t at = size_t(rows[k]) * size;
+        const float *w = rowWeights.data() + k * size;
+        const int *i = rowIndices.data() + k * size;
+        offStage = offStage || std::memcmp(i, skin.indices.cdata() + at,
+                                           size * sizeof(int)) != 0;
+        const bool follows =
+            std::memcmp(i, indices.cdata() + at, size * sizeof(int)) != 0;
+        if (!follows &&
+            !std::memcmp(w, weights.cdata() + at, size * sizeof(float)))
+            continue;
+        changed.push_back(rows[k]);
+        newWeights.insert(newWeights.end(), w, w + size);
+        newIndices.insert(newIndices.end(), i, i + size);
+        if (follows) {
+            joined.push_back(rows[k]);
+            joinedIndices.insert(joinedIndices.end(), i, i + size);
+        }
+    }
+    std::vector<RigExecBakedRepin> repins;
+    for (const Pinned &owner : skin.owners) {
+        repins.emplace_back();
+        repins.back().owner = owner;
+        repins.back().elementSize = skin.size;
+        repins.back().byRows = true;
+        repins.back().rows = changed;
+        if (!RigExecBakedJudgeSkinRows(B, joined, joinedIndices,
+                                       &repins.back()))
+            return false;
+    }
+    for (auto &[refused, why] : verdicts)
+        *refused = std::move(why);
+    patched->rows = std::move(named);
+    patched->weights.Patch(changed, size, newWeights.data());
+    patched->indices.Patch(joined, size, joinedIndices.data());
+    // It would keep an array from being written again.
+    B.judgedSkin = RigExecBakedJudgedSkin();
+    RigExecBakedHeldEdits &held = *placing->held;
+    held.stage[skin.weightsPath] = VtValue(patched->stageWeights);
+    held.stage[skin.indicesPath] = VtValue(patched->stageIndices);
+    if (!edits.empty()) {
+        held.arrays[skin.weightsPath] = VtValue(patched->weights.Get());
+        placing->moved[skin.weightsPath] = !changed.empty();
+        if (offStage)
+            held.arrays[skin.indicesPath] = VtValue(patched->indices.Get());
+        placing->moved[skin.indicesPath] = !joined.empty();
+    }
+    if (changed.empty())
+        return true;
+    for (RigExecBakedRepin &repin : repins) {
+        repin.weights = patched->weights.Get();
+        repin.indices = patched->indices.Get();
+        placing->repins.push_back(std::move(repin));
+    }
+    return true;
 }
 
 void
-PlaceSkins(const Baked &B, Placing *placing)
+PlaceSkins(Baked *program, Placing *placing)
 {
+    Baked &B = *program;
     std::map<SdfPath, SkinTable> skins;
     for (size_t c = 0; c < B.chains.size(); ++c)
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
@@ -504,32 +668,45 @@ PlaceSkins(const Baked &B, Placing *placing)
         }
     for (auto &[mover, skin] : skins) {
         std::string why;
+        RigExecBakedPatchedSkins::Skin *patched =
+            PatchedSkin(B, mover, placing->stageSerial, &skin);
+        const bool read = !patched || skin.weights.empty();
         if (B.upstream.count(skin.weightsPath) ||
             B.upstream.count(skin.indicesPath) ||
             B.upstream.count(skin.sizePath))
             why = "an upstream value stands on its weights";
-        else if (!ReadStatic(B, skin.weightsPath, &skin.weights) ||
-                 !ReadStatic(B, skin.indicesPath, &skin.indices))
+        else if (read && (!ReadStatic(B, skin.weightsPath, &skin.weights) ||
+                          !ReadStatic(B, skin.indicesPath, &skin.indices)))
             why = "its weights are animated or connected";
-        ReadStatic(B, skin.sizePath, &skin.size);
+        if (read)
+            ReadStatic(B, skin.sizePath, &skin.size);
         for (const Pinned &owner : skin.owners)
             if (why.empty() &&
                 (skin.size < 1 || skin.indices.size() != skin.weights.size() ||
                  !IsPinned(B, skin.weightsPath, owner) ||
                  !IsPinned(B, skin.indicesPath, owner)))
                 why = "the program cannot replace its weights";
+        if (why.empty() && patched &&
+            PlaceRows(&B, mover, skin, patched, placing))
+            continue;
         const VtFloatArray weights = skin.weights;
         const VtIntArray indices = skin.indices;
         bool edited = false;
+        std::vector<int> rows;
         placing->Each(mover, [&](const RigExecHeldEdit &edit,
                                  std::string *refused) {
             *refused =
                 why.empty()
-                    ? Put(edit,
+                    ? Refusal(
+                          edit,
                           RevisionOf(B, skin.owners[0]).influenceSlots.size(),
-                          &skin)
+                          skin)
                     : why;
-            edited = edited || refused->empty();
+            if (!refused->empty())
+                return;
+            Put(edit, &skin);
+            edited = true;
+            rows.insert(rows.end(), edit.points.begin(), edit.points.end());
         });
         std::vector<RigExecBakedRepin> repins;
         const auto judge = [&] {
@@ -554,6 +731,7 @@ PlaceSkins(const Baked &B, Placing *placing)
                           });
             skin.weights = weights;
             skin.indices = indices;
+            rows.clear();
             edited = false;
         }
         if (!why.empty() || (!edited && !judge())) {
@@ -567,13 +745,30 @@ PlaceSkins(const Baked &B, Placing *placing)
             if (!SameBytes(skin.indices, indices))
                 placing->held->arrays[skin.indicesPath] = VtValue(skin.indices);
         }
+        // The next edit writes its rows alone.
+        std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        if (!B.patchedSkins)
+            B.patchedSkins = std::make_shared<RigExecBakedPatchedSkins>();
+        RigExecBakedPatchedSkins::Skin &next = B.patchedSkins->skins[mover];
+        next.stageWeights = weights;
+        next.stageIndices = indices;
+        next.stageSerial = placing->stageSerial;
+        next.elementSize = skin.size;
+        next.rows = std::move(rows);
+        const size_t before = placing->repins.size();
         for (RigExecBakedRepin &repin : repins) {
             const auto &revision = RevisionOf(B, repin.owner);
+            repin.indices = skin.indices;
             if (repin.elementSize != revision.partitionElementSize ||
-                !repin.indices.IsIdentical(revision.partitionIndices) ||
+                !SameBytes(repin.indices, revision.partitionIndices) ||
                 !SameBytes(repin.weights, revision.opSkinWeights))
                 placing->repins.push_back(std::move(repin));
         }
+        const auto &standing = RevisionOf(B, skin.owners[0]);
+        const bool stands = placing->repins.size() == before;
+        next.weights.Reset(stands ? standing.opSkinWeights : skin.weights);
+        next.indices.Reset(stands ? standing.partitionIndices : skin.indices);
     }
 }
 
@@ -606,6 +801,7 @@ RigExecBakedPlaceHeldEdits(Baked *program,
     placing.refused.assign(
         edits.size(), "the rig has no sample, painted weight or skin there");
     placing.held = held;
+    placing.stageSerial = stageSerial;
     for (const RigExecHeldEdit &edit : edits)
         placing.prims.insert(edit.target);
     if (B.held)
@@ -613,7 +809,7 @@ RigExecBakedPlaceHeldEdits(Baked *program,
             placing.prims.insert(path.GetPrimPath());
     PlaceShapes(B, &placing);
     PlaceWeights(B, &placing);
-    PlaceSkins(B, &placing);
+    PlaceSkins(&B, &placing);
     held->refused = std::move(placing.refused);
     // What a sample of each property reads from now on.
     std::set<SdfPath> moved;
@@ -624,8 +820,11 @@ RigExecBakedPlaceHeldEdits(Baked *program,
             moved.insert(path);
     for (const auto &[path, value] : held->arrays) {
         const auto stood = before.find(path);
+        const auto known = placing.moved.find(path);
         if (stood == before.end() ||
-            !RigExecBakedHeadValueSame(stood->second, value))
+            (known != placing.moved.end()
+                 ? known->second
+                 : !RigExecBakedHeadValueSame(stood->second, value)))
             moved.insert(path);
     }
     if (edits.empty())

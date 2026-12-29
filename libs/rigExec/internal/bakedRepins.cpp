@@ -9,7 +9,9 @@
 #include "rigExecOps/deform/skinOp.h"
 #include "rigExecScene/geometryProgram.h"
 #include "rigExecSchema/schemaTokens.h"
+#include "rigExecStdTypes/array.h"
 
+#include "pxr/base/tf/diagnostic.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/stage.h"
@@ -17,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
 
 using namespace pxr;
 
@@ -263,71 +266,105 @@ DecideWeight(const Baked &B, const Pinned &owner, RigExecBakedRepin *repin)
                        [](float w) { return std::isfinite(w); });
 }
 
+/// The place among the layout's constants of the one \p node reads at
+/// \p port, or kRigExecInvalidIndex.
+uint32_t
+ConstantOf(const eval::OpStepLayout &layout, RigExecNodeId node,
+           const RigExecPortHandle &port)
+{
+    for (size_t i = 0; i < layout.constants.size(); ++i)
+        if (layout.constants[i].node == node &&
+            layout.constants[i].port == port.Index())
+            return uint32_t(i);
+    return kRigExecInvalidIndex;
+}
+
+/// Has \p node read \p values at \p port, where they stand.
 template <class T>
 bool
 ReplaceConstant(const eval::OpStepLayout &layout, RigExecNodeId node,
-                const RigExecPortHandle &port, const T *data, size_t count,
+                const RigExecPortHandle &port, const VtArray<T> &values,
                 RigExecBakedReplacedValues *replaced)
 {
-    for (size_t i = 0; i < layout.constants.size(); ++i) {
-        if (layout.constants[i].node != node ||
-            layout.constants[i].port != port.Index())
-            continue;
-        eval::OpConstant bytes;
-        bytes.node = node;
-        bytes.port = port.Index();
-        bytes.bytes.resize(count * sizeof(T));
-        if (count)
-            std::memcpy(bytes.bytes.data(), data, bytes.bytes.size());
-        auto value = std::make_shared<const eval::OpConstantValue>(
-            *RigExecRegistry::Get()
-                 .TypeAt(
-                     layout.nodes[node].op->ports[port.Index()].type->Index())
-                 .desc,
-            bytes);
-        if (!value->Valid())
-            return false;
-        replaced->constants[uint32_t(i)] = std::move(value);
-        return true;
-    }
-    return false;
+    const uint32_t at = ConstantOf(layout, node, port);
+    if (at == kRigExecInvalidIndex)
+        return false;
+    auto value = std::make_shared<const eval::OpConstantValue>(
+        *RigExecRegistry::Get()
+             .TypeAt(layout.nodes[node].op->ports[port.Index()].type->Index())
+             .desc,
+        values.cdata(), values.size(),
+        std::make_shared<const VtArray<T>>(values));
+    if (!value->Valid())
+        return false;
+    replaced->constants[at] = std::move(value);
+    return true;
 }
 
-/// The content hash of part \p part of \p owner: 0 its weights or offsets,
-/// 1 its indices, whose \p size of the row or shape counts too.
-template <class Array>
-uint64_t
-HashPart(const std::array<int, 6> &key, const Array &array, uint64_t size)
-{
-    const uint64_t shape[2] = {uint64_t(array.size()), size};
-    uint64_t hash = frozenDetail::_HashBytes(1469598103934665603ULL, key.data(),
-                                             sizeof(key));
-    hash = frozenDetail::_HashBytes(hash, shape, sizeof(shape));
-    return array.empty() ? hash
-                         : frozenDetail::_HashBytes(hash, &*array.begin(),
-                                                    array.size() *
-                                                        sizeof(*array.begin()));
-}
+/// The elements of an array hashed as one.
+constexpr size_t kHashedBlock = 16;
 
-/// Files that \p after stands where \p before did. The hashes combine by
-/// exclusive or, so an edit costs the arrays it changed and nothing else,
-/// and one that puts Build's array back leaves no trace.
+/// Files that \p after stands where \p before did, as part \p part of
+/// \p owner: 0 its weights or offsets, 1 its indices, whose size of the row or
+/// shape counts too. Every block of an array has a hash, of its place and its
+/// bytes, and all combine by exclusive or: an edit costs the blocks it changed,
+/// whatever led to an array it leaves the same digest, and one that puts
+/// Build's array back leaves no trace. With \p rows, only the rows of
+/// \p rowSize elements they name can differ.
 template <class Before, class After>
 void
 FilePart(const Pinned &owner, int part, const Before &before,
          uint64_t beforeSize, const After &after, uint64_t afterSize,
-         RigExecBakedReplacedValues *replaced)
+         RigExecBakedReplacedValues *replaced,
+         const std::vector<int> *rows = nullptr, size_t rowSize = 1)
 {
     const std::array<int, 6> key = {int(owner.kind), owner.chain,
                                     owner.revision,  owner.channel,
                                     owner.sample,    part};
-    auto held = replaced->content.find(key);
-    if (held == replaced->content.end())
-        held = replaced->content.emplace(key, HashPart(key, before, beforeSize))
-                   .first;
-    const uint64_t now = HashPart(key, after, afterSize);
-    replaced->digest ^= held->second ^ now;
-    held->second = now;
+    const uint64_t seed = frozenDetail::_HashBytes(1469598103934665603ULL,
+                                                   key.data(), sizeof(key));
+    // Mixed to the last bit: equal changes of two blocks must not cancel out.
+    const auto hash = [seed](uint64_t place, const void *bytes, size_t size) {
+        uint64_t h = frozenDetail::_HashBytes(
+            frozenDetail::_MixWord(seed, place), bytes, size);
+        h = (h ^ (h >> 33)) * 0xff51afd7ed558ccdULL;
+        h = (h ^ (h >> 33)) * 0xc4ceb9fe1a85ec53ULL;
+        return h ^ (h >> 33);
+    };
+    const uint64_t shapes[2][2] = {{uint64_t(before.size()), beforeSize},
+                                   {uint64_t(after.size()), afterSize}};
+    replaced->digest ^= hash(~uint64_t(0), shapes[0], sizeof(shapes[0])) ^
+                        hash(~uint64_t(0), shapes[1], sizeof(shapes[1]));
+    const auto file = [&](size_t block) {
+        const size_t begin = block * kHashedBlock;
+        const auto bytes = [&](const auto &array) {
+            using T = std::decay_t<decltype(*array.begin())>;
+            const size_t end = std::min(begin + kHashedBlock, array.size());
+            return begin < end
+                       ? std::pair<const void *, size_t>(
+                             &*array.begin() + begin, (end - begin) * sizeof(T))
+                       : std::pair<const void *, size_t>(nullptr, 0);
+        };
+        const auto [was, wasSize] = bytes(before);
+        const auto [is, isSize] = bytes(after);
+        if (wasSize == isSize && (!isSize || !std::memcmp(was, is, isSize)))
+            return;
+        replaced->digest ^= (wasSize ? hash(block, was, wasSize) : 0) ^
+                            (isSize ? hash(block, is, isSize) : 0);
+    };
+    if (!rows) {
+        const size_t size = std::max(before.size(), after.size());
+        for (size_t block = 0; block * kHashedBlock < size; ++block)
+            file(block);
+        return;
+    }
+    size_t next = 0;
+    for (const int row : *rows) {
+        const size_t begin = size_t(row) * rowSize;
+        for (next = std::max(next, begin / kHashedBlock);
+             next * kHashedBlock < begin + rowSize; ++next)
+            file(next);
+    }
 }
 
 /// Has the next run run op step \p op whatever its keys say.
@@ -338,6 +375,117 @@ SeedOp(Baked *B, uint32_t op)
         std::lower_bound(B->repinSeeds.begin(), B->repinSeeds.end(), op);
     if (at == B->repinSeeds.end() || *at != op)
         B->repinSeeds.insert(at, op);
+}
+
+/// The vertex group of \p revision that point \p point is of.
+size_t
+GroupOf(const Revision &revision, int point)
+{
+    const auto &chunks = revision.chunks;
+    const auto after = std::upper_bound(
+        chunks.begin(), chunks.end(), point,
+        [](int p, const auto &chunk) { return p < chunk.begin; });
+    return size_t(after - chunks.begin()) - 1;
+}
+
+/// The points whose rows \p repin changes, of the size they have.
+std::vector<int>
+DifferingRows(const Revision &revision, const RigExecBakedRepin &repin)
+{
+    const size_t size = size_t(repin.elementSize);
+    const auto differs = [size](const auto &a, const auto &b, size_t at) {
+        return a.cdata() != b.cdata() &&
+               std::memcmp(a.cdata() + at, b.cdata() + at,
+                           size * sizeof(*a.cdata())) != 0;
+    };
+    std::vector<int> rows;
+    for (size_t at = 0; at < repin.weights.size(); at += size)
+        if (differs(repin.weights, revision.opSkinWeights, at) ||
+            differs(repin.indices, revision.partitionIndices, at))
+            rows.push_back(int(at / size));
+    return rows;
+}
+
+/// Has \p node read \p revision's indices, each into its vertex group's key,
+/// where the points \p rows and the groups \p grown flags changed, or \p all
+/// of them.
+bool
+ReplaceLocalIndices(Baked *B, const Revision &revision, RigExecNodeId node,
+                    const std::vector<int> &rows,
+                    const std::vector<char> &grown, bool all,
+                    RigExecBakedReplacedValues *replaced)
+{
+    const eval::OpStepLayout &layout = B->opProgram->layout;
+    if (!B->patchedSkins)
+        B->patchedSkins = std::make_shared<RigExecBakedPatchedSkins>();
+    RigExecPatchedArray<int> &local = B->patchedSkins->local[node];
+    // The buffer stands for what the op reads, or it is of no use.
+    const uint32_t at = ConstantOf(layout, node, rigExecOps::SkinIndices());
+    const auto standing = replaced->constants.find(at);
+    const bool ours = standing != replaced->constants.end() &&
+                      !local.Get().empty() &&
+                      static_cast<const rigExecStd::RigExecArray<int32_t> *>(
+                          standing->second->Value())
+                              ->Data() == local.Get().cdata();
+    if (all || !ours) {
+        const std::vector<int32_t> made =
+            RigExecBakedSkinGroupIndices(revision);
+        local.Reset(VtIntArray(made.begin(), made.end()));
+        return ReplaceConstant(layout, node, rigExecOps::SkinIndices(),
+                               local.Get(), replaced);
+    }
+    std::vector<int> points;
+    for (size_t g = 0; g < grown.size(); ++g)
+        for (int p = revision.chunks[g].begin;
+             grown[g] && p < revision.chunks[g].end; ++p)
+            points.push_back(p);
+    for (const int row : rows)
+        if (!grown[GroupOf(revision, row)])
+            points.push_back(row);
+    const size_t size = size_t(revision.partitionElementSize);
+    std::vector<int> values;
+    values.reserve(points.size() * size);
+    for (const int point : points) {
+        const std::vector<int> &key =
+            revision.chunks[GroupOf(revision, point)].key;
+        for (size_t k = 0; k < size; ++k) {
+            const int joint =
+                revision.partitionIndices.cdata()[size_t(point) * size + k];
+            const auto found = std::lower_bound(key.begin(), key.end(), joint);
+            values.push_back(found != key.end() && *found == joint
+                                 ? int(found - key.begin())
+                                 : -1);
+        }
+    }
+    return ReplaceConstant(layout, node, rigExecOps::SkinIndices(),
+                           local.Patch(points, size, values.data()), replaced);
+}
+
+/// Checks, for the cone verifier, that what an edit wrote row by row is what
+/// the whole arrays make: the verifier reruns the ops over it.
+void
+VerifySkin(const Baked &B, const Revision &revision, RigExecNodeId node,
+           const RigExecBakedReplacedValues &replaced)
+{
+    const auto reads = [&](const RigExecPortHandle &port, const auto &array) {
+        using T = std::decay_t<decltype(*array.begin())>;
+        const auto found = replaced.constants.find(
+            ConstantOf(B.opProgram->layout, node, port));
+        if (found == replaced.constants.end())
+            return true;
+        const auto &held = *static_cast<const rigExecStd::RigExecArray<T> *>(
+            found->second->Value());
+        return held.Size() == array.size() &&
+               (array.empty() || std::memcmp(held.Data(), &*array.begin(),
+                                             array.size() * sizeof(T)) == 0);
+    };
+    TF_VERIFY(reads(rigExecOps::SkinWeights(), revision.opSkinWeights),
+              "%s reads other weights than it holds",
+              revision.moverPath.GetText());
+    TF_VERIFY(reads(rigExecOps::SkinIndices(),
+                    RigExecBakedSkinGroupIndices(revision)),
+              "%s reads other indices than it holds",
+              revision.moverPath.GetText());
 }
 
 bool
@@ -352,42 +500,52 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
     const RigExecNodeId node = NodeOf(*B, id, rigExecOps::Skin());
     if (node == kRigExecInvalidIndex ||
         layout.chainOf[node] == kRigExecInvalidIndex ||
-        !ReplaceConstant(layout, node, rigExecOps::SkinWeights(),
-                         repin.weights.cdata(), repin.weights.size(), replaced))
+        !ReplaceConstant(layout, node, rigExecOps::SkinWeights(), repin.weights,
+                         replaced))
         return false;
-    const bool moved = !repin.indices.IsIdentical(revision.partitionIndices);
-    const VtFloatArray &weights = revision.opSkinWeights;
-    if (!repin.weights.IsIdentical(weights))
-        FilePart(repin.owner, 0, weights, 0, repin.weights, 0, replaced);
-    if (moved || repin.elementSize != revision.partitionElementSize)
-        FilePart(repin.owner, 1, revision.partitionIndices,
-                 uint64_t(revision.partitionElementSize), repin.indices,
-                 uint64_t(repin.elementSize), replaced);
-    if (repin.elementSize != revision.partitionElementSize) {
+    const size_t size = size_t(repin.elementSize);
+    const bool resized = repin.elementSize != revision.partitionElementSize;
+    std::vector<int> differing;
+    if (!repin.byRows && !resized)
+        differing = DifferingRows(revision, repin);
+    const std::vector<int> &rows = repin.byRows ? repin.rows : differing;
+    const std::vector<int> *named = resized ? nullptr : &rows;
+    FilePart(repin.owner, 0, revision.opSkinWeights, 0, repin.weights, 0,
+             replaced, named, size);
+    FilePart(repin.owner, 1, revision.partitionIndices,
+             uint64_t(revision.partitionElementSize), repin.indices,
+             uint64_t(repin.elementSize), replaced, named, size);
+    const bool moved =
+        resized || std::any_of(rows.begin(), rows.end(), [&](int row) {
+            const size_t at = size_t(row) * size;
+            return std::memcmp(repin.indices.cdata() + at,
+                               revision.partitionIndices.cdata() + at,
+                               size * sizeof(int)) != 0;
+        });
+    if (resized) {
         revision.partitionElementSize = repin.elementSize;
         replaced->elementSizes[node] = repin.elementSize;
     }
     revision.partitionIndices = repin.indices;
     revision.opSkinWeights = repin.weights;
+    std::vector<char> grown(revision.chunks.size(), resized ? 1 : 0);
     if (!repin.influences.empty()) {
         std::vector<NewRead> reads;
         if (!PlanReads(*B, node, repin.influences, &reads) ||
             (!reads.empty() && !RigExecBakedAddReads(B, reads)))
             return false;
-        for (const auto &[group, joint] : repin.influences)
+        for (const auto &[group, joint] : repin.influences) {
             InsertSorted(&revision.chunks[size_t(group)].key, joint);
+            grown[size_t(group)] = 1;
+        }
         const std::vector<int32_t> table = RigExecBakedSkinGroupTable(revision);
         if (!ReplaceConstant(layout, node, rigExecOps::SkinGroups(),
-                             table.data(), table.size(), replaced))
+                             VtIntArray(table.begin(), table.end()), replaced))
             return false;
     }
-    if (moved) {
-        const std::vector<int32_t> local =
-            RigExecBakedSkinGroupIndices(revision);
-        if (!ReplaceConstant(layout, node, rigExecOps::SkinIndices(),
-                             local.data(), local.size(), replaced))
-            return false;
-    }
+    if (moved &&
+        !ReplaceLocalIndices(B, revision, node, rows, grown, resized, replaced))
+        return false;
     // Build's record of the layout, which nothing but the shadow check
     // compares; it describes the replaced arrays no more.
     revision.partitionTopology.reset();
@@ -396,7 +554,12 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
     RigExecBakedMarkPath(B, LeafPath(revision, decl.Role(Role::JointIndices)));
     RigExecBakedMarkPath(B, LeafPath(revision, decl.Role(Role::ElementSize)));
     replaced->nodes.insert(node);
-    RigExecBakedSeedChain(B, layout.chainOf[node]);
+    // A vertex group that no row moved in stands as it is.
+    for (const int row : rows)
+        grown[GroupOf(revision, row)] = 1;
+    RigExecBakedSeedGroups(B, node, grown);
+    if (RigExecBakedVerifyConesRequested())
+        VerifySkin(*B, revision, node, *replaced);
     return true;
 }
 
@@ -445,13 +608,25 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
              replaced);
     FilePart(repin.owner, 1, standing.indices, 0, repin.layout->indices, 0,
              replaced);
+    // The vertex groups the sample moved a point of, or does now.
+    const std::vector<int> &bounds = chain.groupBounds;
+    std::vector<char> moved(bounds.size() - 1, 0);
+    const auto touch = [&bounds](const RigExecBlendSampleLayout &layout,
+                                 std::vector<char> *groups) {
+        if (layout.indices.empty() && !layout.offsets.empty())
+            std::fill(groups->begin(), groups->end(), 1);
+        for (const int i : layout.indices)
+            (*groups)[size_t(std::upper_bound(bounds.begin(), bounds.end(), i) -
+                             bounds.begin() - 1)] = 1;
+    };
+    touch(standing, &moved);
+    touch(*repin.layout, &moved);
     revision.opBlendSamples[c][size_t(s)].layout = repin.layout;
     sample.layout = repin.layout;
     RigExecBakedMarkPath(B, LeafPath(revision, sample.offsetsLeaf));
     RigExecBakedMarkPath(B, LeafPath(revision, sample.indicesLeaf));
     // The vertex groups the channel's weight reruns, and each group's key.
     if (!revision.opWhole) {
-        const std::vector<int> &bounds = chain.groupBounds;
         std::vector<char> touches(bounds.size() - 1, 0);
         for (const auto &other : revision.opBlendSamples[c]) {
             if (!other.layout || other.layout->indices.empty()) {
@@ -477,7 +652,7 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
                 key.erase(at);
         }
     }
-    RigExecBakedSeedChain(B, B->opProgram->layout.chainOf[node]);
+    RigExecBakedSeedGroups(B, node, moved);
     return true;
 }
 
@@ -512,6 +687,37 @@ ApplyWeight(Baked *B, const RigExecBakedRepin &repin,
 }
 
 } // namespace
+
+bool
+RigExecBakedJudgeSkinRows(const Baked &B, const std::vector<int> &points,
+                          const std::vector<int> &indices,
+                          RigExecBakedRepin *repin)
+{
+    const Pinned &owner = repin->owner;
+    const Revision &revision = RevisionOf(B, owner);
+    const size_t size = size_t(repin->elementSize);
+    std::set<std::pair<int, int>> added;
+    for (size_t k = 0; k < points.size(); ++k) {
+        const size_t group = GroupOf(revision, points[k]);
+        const std::vector<int> &key = revision.chunks[group].key;
+        for (size_t i = k * size; i < (k + 1) * size; ++i) {
+            if (indices[i] < 0 ||
+                size_t(indices[i]) >= revision.influenceSlots.size())
+                return false;
+            if (!std::binary_search(key.begin(), key.end(), indices[i]))
+                added.insert({int(group), indices[i]});
+        }
+    }
+    repin->influences.assign(added.begin(), added.end());
+    std::vector<NewRead> reads;
+    return added.empty() ||
+           PlanReads(B,
+                     NodeOf(B,
+                            B.chainRevisionBegin[size_t(owner.chain)] +
+                                owner.revision,
+                            rigExecOps::Skin()),
+                     repin->influences, &reads);
+}
 
 bool
 RigExecBakedJudgeSkin(const Baked &B, RigExecBakedRepin *repin)
@@ -830,7 +1036,7 @@ RigExecBakedApplyRepins(Baked *program,
     // A frozen snapshot taken before now owes the edit.
     ++B.valueEditSerial;
     B.anyEdited = true;
-    ok = ok && RigExecBakedBindRepins(B, B.opState->run.get());
+    ok = ok && RigExecBakedBindRepins(B, B.opState->run.get(), before.get());
     if (!ok)
         replaced->before = before;
     return ok;
@@ -847,6 +1053,32 @@ RigExecBakedSeedChain(Baked *B, uint32_t chain)
 }
 
 void
+RigExecBakedSeedGroups(Baked *B, RigExecNodeId node,
+                       const std::vector<char> &groups)
+{
+    const eval::OpStepLayout &layout = B->opProgram->layout;
+    const uint32_t chain = layout.chainOf[node];
+    const RigExecChainDesc &desc = layout.chainDescs[chain];
+    const size_t count = layout.chains[chain].Groups();
+    const size_t member =
+        size_t(std::find(desc.members.begin(), desc.members.end(), node) -
+               desc.members.begin());
+    const size_t segment = desc.segments[member];
+    for (size_t i = 0; i < B->steps.size(); ++i) {
+        const RigExecBakedStep &step = B->steps[i];
+        if (step.object != int(chain))
+            continue;
+        if (step.kind == RigExecBakedStepKind::OpChainHead ||
+            (step.kind == RigExecBakedStepKind::OpChainRange &&
+             size_t(step.part) / count == segment &&
+             (desc.whole[segment] ||
+              size_t(step.part) % count >= groups.size() ||
+              groups[size_t(step.part) % count])))
+            SeedOp(B, uint32_t(i));
+    }
+}
+
+void
 RigExecBakedSeedStep(Baked *B, uint32_t step)
 {
     if (step < B->sourceWatch.exact.size())
@@ -856,23 +1088,46 @@ RigExecBakedSeedStep(Baked *B, uint32_t step)
 }
 
 bool
-RigExecBakedBindRepins(const Baked &B, RigExecRunState *run)
+RigExecBakedBindRepins(const Baked &B, RigExecRunState *run,
+                       const RigExecBakedReplacedValues *bound)
 {
     if (!B.replacedValues || !B.opProgram)
         return true;
     const eval::OpStepLayout &layout = B.opProgram->layout;
+    static const RigExecBakedReplacedValues none;
+    const RigExecBakedReplacedValues &old = bound ? *bound : none;
+    const auto stands = [](const auto &held, const auto &key,
+                           const auto &value) {
+        const auto found = held.find(key);
+        return found != held.end() && found->second == value;
+    };
     bool ok = true;
-    for (const auto &[at, value] : B.replacedValues->constants)
+    // The nodes that owe a check: all of them on a run bound anew.
+    std::set<RigExecNodeId> nodes;
+    if (!bound)
+        nodes = B.replacedValues->nodes;
+    for (const auto &[at, value] : B.replacedValues->constants) {
+        if (stands(old.constants, at, value))
+            continue;
         ok = run->PointInput(RigExecInputId{layout.constantIds[at]},
                              value->Value()) &&
              ok;
+        nodes.insert(layout.constants[at].node);
+    }
+    // These check their node themselves.
     for (const auto &[node, payload] : B.replacedValues->blends)
-        ok = run->SetPayload(node, payload.get()) && ok;
+        ok = (stands(old.blends, node, payload) ||
+              run->SetPayload(node, payload.get())) &&
+             ok;
     for (const auto &[node, size] : B.replacedValues->elementSizes)
-        ok = run->SetPayloadField(node, "elementSize", &size) && ok;
+        ok = (stands(old.elementSizes, node, size) ||
+              run->SetPayloadField(node, "elementSize", &size)) &&
+             ok;
     for (const auto &[node, op] : B.replacedValues->mathOps)
-        ok = run->SetPayloadField(node, "op", &op) && ok;
-    for (const RigExecNodeId node : B.replacedValues->nodes)
+        ok = (stands(old.mathOps, node, op) ||
+              run->SetPayloadField(node, "op", &op)) &&
+             ok;
+    for (const RigExecNodeId node : nodes)
         ok = run->RevalidateNode(node) && ok;
     return ok;
 }

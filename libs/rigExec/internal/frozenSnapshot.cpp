@@ -224,6 +224,8 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.replacedValues = src.replacedValues;
     D.repinSeeds = src.repinSeeds;
     D.held = src.held;
+    // The buffers an edit writes again are the source's alone.
+    D.patchedSkins.reset();
     D.walkSteps = src.walkSteps;
     D.steps = src.steps;
     // The steps' output travels with them, so the set of the steps holding
