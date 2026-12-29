@@ -180,6 +180,10 @@ shapes.one_edit(stage, both)
 An edit target inside a reference or payload is written directly, one change
 for each prim and value.
 
+Such an operation works on a private stage of its own, and opening that is much
+of what it takes. An application that edits keeps one from each operation to
+the next with `RigExecKeptEdit`, made with its stage and dropped before it.
+
 A shape made, copied, removed, turned on or off, or given an in-between, and
 the undo and redo of each, joins the compiled program in place: the next
 evaluation takes tens of milliseconds on a character whose compile takes
