@@ -184,9 +184,80 @@ TestChainRoom()
     CHECK(room() == held);
 }
 
-// Random edits about combinations, one to three at a time.
+/// A pose, its shape and a combination that reads it, seen together.
 void
-TestRandom(Scene &s, unsigned seed, int steps)
+TestPoseAndCombination()
+{
+    Scene s(Large());
+    Living living(&s);
+    const SdfLayerRefPtr before = s.Copy();
+    const SdfPath posed = s.AddPose(0.8f);
+    RigExecCombineShapes(s.stage, s.Add(), {s.Shapes()[0].path, posed},
+                         RigExecShapeCombine::Product);
+    living.Step("a pose and a combination of it");
+    s.Restore(before);
+    living.Step("a pose and a combination of it, undone");
+}
+
+/// What an artist does about a combination, one edit at a time, and which
+/// of them compiled.
+void
+TestSession(Scene &s)
+{
+    Living living(&s);
+    const SdfLayerRefPtr start = s.Copy();
+    const SdfPath own = s.Shapes()[0].path;
+    SdfPath a, b, posed, made, ofPose;
+    SdfLayerRefPtr before, after;
+    const std::vector<std::pair<const char *, std::function<void()>>> edits = {
+        {"a shape", [&] { a = s.Add(); }},
+        {"another", [&] { b = s.Add(); }},
+        {"a pose with its drive", [&] { posed = s.AddPose(0.8f); }},
+        {"a shape to combine", [&] { made = s.Add(); }},
+        {"a combination",
+         [&] {
+             before = s.Copy();
+             RigExecCombineShapes(s.stage, made, {a, b},
+                                  RigExecShapeCombine::Product);
+             after = s.Copy();
+         }},
+        {"undone", [&] { s.Restore(before); }},
+        {"done again", [&] { s.Restore(after); }},
+        {"changed",
+         [&] {
+             RigExecCombineShapes(s.stage, made, {b, a, own},
+                                  RigExecShapeCombine::Minimum);
+         }},
+        {"off", [&] { RigExecSetShapesOn(s.stage, {made}, false); }},
+        {"on", [&] { RigExecSetShapesOn(s.stage, {made}, true); }},
+        {"a shape for the pose", [&] { ofPose = s.Add(); }},
+        {"a combination of the new pose",
+         [&] {
+             RigExecCombineShapes(s.stage, ofPose, {a, posed},
+                                  RigExecShapeCombine::Product);
+         }},
+        {"cleared", [&] { RigExecDriveShape(s.stage, made, SdfPath()); }},
+        {"removed", [&] { RigExecRemoveShape(s.stage, ofPose); }},
+        {"all undone", [&] { s.Restore(start); }}};
+    size_t compiled = 0;
+    for (const auto &[name, edit] : edits) {
+        const size_t builds = living.Evaluator().GetBakedProgramBuildCount();
+        edit();
+        living.Step(name);
+        const bool built =
+            living.Evaluator().GetBakedProgramBuildCount() != builds;
+        compiled += built;
+        std::printf("  %-32s %s%s\n", name, built ? "compiled: " : "taken up",
+                    built ? living.Evaluator().GetSpliceRefusal().c_str() : "");
+    }
+    std::printf("session: %zu of %zu taken up without a compile\n",
+                edits.size() - compiled, edits.size());
+}
+
+// Random edits about combinations, one to three at a time; with \p apart
+// one at a time and none of them a value, as an application sends them.
+void
+TestRandom(Scene &s, unsigned seed, int steps, bool apart = false)
 {
     Living living(&s);
     std::mt19937 random(seed);
@@ -198,7 +269,8 @@ TestRandom(Scene &s, unsigned seed, int steps)
             "seed " + std::to_string(seed) + " step " + std::to_string(step);
         const SdfLayerRefPtr before = s.Copy();
         bool history = false;
-        for (size_t left = 1 + pick(3); left > 0 && !history; --left) {
+        for (size_t left = apart ? 1 : 1 + pick(3); left > 0 && !history;
+             --left) {
             const auto shapes = s.Shapes();
             const size_t made = shapes.size() - std::min(own, shapes.size());
             // Of a character's own shapes, the last few stand for all.
@@ -207,7 +279,9 @@ TestRandom(Scene &s, unsigned seed, int steps)
                               pick(std::min<size_t>(shapes.size(), 10))];
             };
             const RigExecShapeInfo &a = one(), &b = one(), &c = one();
-            const size_t kind = pick(14);
+            size_t kind = pick(14);
+            if (apart && (kind == 9 || kind == 10))
+                kind -= 9;
             name += " " + std::to_string(kind);
             const RigExecShapeCombine mode = pick(2)
                                                  ? RigExecShapeCombine::Product
@@ -307,6 +381,7 @@ main(int argc, char **argv)
     tests.push_back([] { TestCombination(RigExecShapeCombine::Product); });
     tests.push_back([] { TestCombination(RigExecShapeCombine::Minimum); });
     tests.push_back(TestOperands);
+    tests.push_back(TestPoseAndCombination);
     tests.push_back(TestHistory);
     tests.push_back(TestChainRoom);
     for (const unsigned seed : {1u, 2u, 3u})
@@ -320,7 +395,11 @@ main(int argc, char **argv)
                 return TestRandom(seed, std::atoi(argv[2]));
             Scene s(argv[3], SdfPath(argv[4]), SdfPath(argv[5]),
                     SdfPath(argv[6]));
-            TestRandom(s, seed, std::atoi(argv[2]));
+            // No steps: the session. Less than none: so many, one edit each.
+            const int steps = std::atoi(argv[2]);
+            if (steps == 0)
+                return TestSession(s);
+            TestRandom(s, seed, std::abs(steps), steps < 0);
         }};
     for (const auto &test : tests) {
         try {
