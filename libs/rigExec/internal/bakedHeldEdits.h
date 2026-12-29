@@ -8,6 +8,7 @@
 
 #include "rigExec/internal/bakedProgramImpl.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -22,8 +23,13 @@ struct RigExecBakedHeldEdits {
     std::map<pxr::SdfPath, pxr::VtValue> arrays;
     /// By the same property, the stage's own.
     std::map<pxr::SdfPath, pxr::VtValue> stage;
-    /// A line for each edit that is not held, and why.
+    /// Per edit, why it is not held; empty where it is.
     std::vector<std::string> refused;
+    bool Refuses() const
+    {
+        return std::any_of(refused.begin(), refused.end(),
+                           [](const std::string &why) { return !why.empty(); });
+    }
     /// The stage edits and splices the arrays were made after.
     uint64_t stageSerial = 0, spliceSerial = 0;
 };

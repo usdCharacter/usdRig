@@ -500,12 +500,13 @@ public:
 
     /// Holds \p edits of painted arrays on the rig without authoring them: a
     /// stroke in progress, seen at any pose and any time. Each generation is
-    /// the one it would be had RigExecAddShapeDeltas authored them on the
-    /// stage as it stands, bit for bit, and so is every snapshot, cached
-    /// frame and history tick. The list replaces the last one, and an empty
-    /// one gives the stage's arrays back. An edit of the stage made meanwhile
-    /// is read, and the held ones are added to it: a caller that authors what
-    /// it held lifts it before the next Evaluate.
+    /// the one it would be had they been authored on the stage as it stands,
+    /// offsets by RigExecAddShapeDeltas and a skin's rows in place of its own,
+    /// bit for bit, and so is every snapshot, cached frame and history tick.
+    /// The list replaces the last one, and an empty one gives the stage's
+    /// arrays back. An edit of the stage made meanwhile is read, and the held
+    /// ones stand over it: a caller that authors what it held lifts it before
+    /// the next Evaluate. Of two rows for one point the later stands.
     ///
     /// Never compiles, evaluates or sends a notice. Costs the arrays edited;
     /// the next generation runs what an authored edit of them would run.
@@ -514,9 +515,16 @@ public:
     ///
     /// An edit that cannot be held is ignored, and each generation reports
     /// "held edit <target>: <reason>; ignored": a sample of target points,
-    /// one that no blend shape of the rig has, offsets that are animated or
-    /// connected, points that are not on the mesh.
+    /// anything the rig has no shape or skin for, arrays that are animated or
+    /// connected, points that are not on the mesh, a weight that cannot be,
+    /// rows of another size than the skin's.
     void SetHeldEdits(std::vector<RigExecHeldEdit> edits);
+
+    /// Per edit of GetHeldEdits, why it cannot be held, empty where it is.
+    /// Known once the list is set, before anything evaluates; a list of none
+    /// where the program has yet to take the edits, for want of a compile or
+    /// of the next Evaluate after a structural edit of the stage.
+    std::vector<std::string> GetHeldEditRefusals() const;
 
     /// The list SetHeldEdits last received.
     const std::vector<RigExecHeldEdit> &GetHeldEdits() const

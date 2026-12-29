@@ -1222,6 +1222,10 @@ Edits(Writer &out, const std::vector<RigExecHeldEdit> &edits)
         Value(out, VtValue(VtIntArray(edit.points.begin(), edit.points.end())));
         Value(out,
               VtValue(VtVec3fArray(edit.offsets.begin(), edit.offsets.end())));
+        Value(out,
+              VtValue(VtFloatArray(edit.weights.begin(), edit.weights.end())));
+        Value(out, VtValue(VtIntArray(edit.influences.begin(),
+                                      edit.influences.end())));
     }
 }
 std::vector<RigExecHeldEdit>
@@ -1233,14 +1237,21 @@ ReadEdits(Reader &r)
     std::vector<RigExecHeldEdit> edits(count);
     for (RigExecHeldEdit &edit : edits) {
         edit.target = SdfPath(r.Text());
-        const VtValue points = ReadValue(r), offsets = ReadValue(r);
+        const VtValue points = ReadValue(r), offsets = ReadValue(r),
+                      weights = ReadValue(r), influences = ReadValue(r);
         if (!points.IsHolding<VtIntArray>() ||
-            !offsets.IsHolding<VtVec3fArray>())
+            !offsets.IsHolding<VtVec3fArray>() ||
+            !weights.IsHolding<VtFloatArray>() ||
+            !influences.IsHolding<VtIntArray>())
             throw std::runtime_error("invalid held edit");
         const auto &p = points.UncheckedGet<VtIntArray>();
         const auto &o = offsets.UncheckedGet<VtVec3fArray>();
         edit.points.assign(p.cbegin(), p.cend());
         edit.offsets.assign(o.cbegin(), o.cend());
+        const auto &w = weights.UncheckedGet<VtFloatArray>();
+        edit.weights.assign(w.cbegin(), w.cend());
+        const auto &i = influences.UncheckedGet<VtIntArray>();
+        edit.influences.assign(i.cbegin(), i.cend());
     }
     return edits;
 }

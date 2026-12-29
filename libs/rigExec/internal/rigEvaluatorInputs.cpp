@@ -527,6 +527,16 @@ RigExecRigEvaluator::SetHeldEdits(std::vector<RigExecHeldEdit> edits)
         _PlaceHeldEdits();
 }
 
+std::vector<std::string>
+RigExecRigEvaluator::GetHeldEditRefusals() const
+{
+    const auto &held = _bakedProgram ? _bakedProgram->_impl->held : nullptr;
+    if (!held || _programState.Stale() || _rigState.StructureDirty() ||
+        held->edits != _heldEdits)
+        return {};
+    return held->refused;
+}
+
 void
 RigExecRigEvaluator::_PlaceHeldEdits(bool built)
 {

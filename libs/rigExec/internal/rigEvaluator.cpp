@@ -261,8 +261,11 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
         return pose;
     }
     if (const auto &held = _bakedProgram->_impl->held)
-        pose.diagnostics.insert(pose.diagnostics.end(), held->refused.begin(),
-                                held->refused.end());
+        for (size_t e = 0; e < held->refused.size(); ++e)
+            if (!held->refused[e].empty())
+                pose.diagnostics.push_back(
+                    "held edit " + held->edits[e].target.GetString() + ": " +
+                    held->refused[e] + "; ignored");
     // Places this generation's inputs on the standing program and runs it.
     // False with *placed false when it refuses the interactive inputs.
     const size_t diagnosticsBeforeRun = pose.diagnostics.size();

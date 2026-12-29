@@ -26,6 +26,7 @@
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/stageEdit.h"
+#include "rigExecAuthoring/weightAuthoring.h"
 #ifndef RIGEXEC_BENCH_NO_POSED
 #include "rigExec/api/posedShape.h"
 #endif
@@ -42,6 +43,7 @@
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -144,6 +146,50 @@ HeldRows(const UsdStageRefPtr &stage, RigExecRigEvaluator &evaluator,
         deltas.offsets = edit.offsets;
         RigExecAddShapeDeltas(stage, sample, deltas);
     });
+}
+
+/// The same for the first \p count rows of \p mover's joint weights, each
+/// moved between the two joints that hold the point most.
+void
+HeldRowsOfSkin(const UsdStageRefPtr &stage, RigExecRigEvaluator &evaluator,
+               const SdfPath &mover, int count, int rounds)
+{
+    const RigExecSkinWeights skin = RigExecReadSkinWeights(stage, mover);
+    const size_t size = size_t(skin.elementSize);
+    const auto rows = [&](int round) {
+        RigExecHeldEdit edit;
+        edit.target = mover;
+        for (size_t p = 0; p < size_t(count) && p * size < skin.weights.size();
+             ++p) {
+            const float *from = skin.weights.cdata() + p * size;
+            edit.points.push_back(int(p));
+            edit.weights.insert(edit.weights.end(), from, from + size);
+            edit.influences.insert(edit.influences.end(),
+                                   skin.indices.cdata() + p * size,
+                                   skin.indices.cdata() + (p + 1) * size);
+            float *row = edit.weights.data() + p * size;
+            float *most = std::max_element(row, row + size);
+            const float moved = *most * 0.05f * float(round + 1);
+            *most -= moved;
+            row[most == row ? size - 1 : 0] += moved;
+        }
+        return edit;
+    };
+    const std::string points = std::to_string(count) + " points of a skin";
+    Row((points + ", held").c_str(), evaluator, rounds,
+        [&](int round) { evaluator.SetHeldEdits({rows(round)}); });
+    for (const std::string &why : evaluator.GetHeldEditRefusals())
+        if (!why.empty())
+            std::printf("  refused: %s\n", why.c_str());
+    evaluator.SetHeldEdits({});
+    Row((points + ", authored").c_str(), evaluator, rounds, [&](int round) {
+        const RigExecHeldEdit edit = rows(round);
+        RigExecSkinWeights next = skin;
+        std::copy(edit.weights.begin(), edit.weights.end(),
+                  next.weights.begin());
+        RigExecWriteSkinWeights(stage, mover, next);
+    });
+    RigExecWriteSkinWeights(stage, mover, skin);
 }
 
 #ifndef RIGEXEC_BENCH_NO_POSED
@@ -316,6 +362,21 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
             }
             for (const int count : {1, 100, 1000, 5000}) {
                 HeldRows(stage, evaluator, last.path, count, rounds);
+            }
+            break;
+        }
+        const SdfPath points = mesh.AppendProperty(TfToken("points"));
+        for (const UsdPrim &prim : UsdPrimRange(stage->GetPrimAtPath(rig),
+                                                UsdTraverseInstanceProxies())) {
+            SdfPathVector moved;
+            if (prim.GetTypeName() != "RigExecSkinMover" ||
+                !prim.GetRelationship(TfToken("rigExec:moves"))
+                     .GetTargets(&moved) ||
+                std::find(moved.begin(), moved.end(), points) == moved.end()) {
+                continue;
+            }
+            for (const int count : {500, 5000}) {
+                HeldRowsOfSkin(stage, evaluator, prim.GetPath(), count, rounds);
             }
             break;
         }

@@ -1,8 +1,8 @@
 // Edits held on an evaluator and not authored (SetHeldEdits). Whatever is
 // held, at any pose and time, in the live program, the reference walk and a
 // frozen copy, every published point has to be the one a rig compiled fresh
-// publishes on a stage where RigExecAddShapeDeltas authored the same edits, to
-// the bit. Holding authors nothing, sends no notice and compiles nothing;
+// publishes on a stage with the same edits authored (RigExecAddShapeDeltas, a
+// skin's rows written over), to the bit. Holding authors nothing, sends no notice and compiles nothing;
 // lifting gives the stage's shape back; and a stage that then says the same
 // moves nothing.
 #include "rigExec/api/cancellation.h"
@@ -10,6 +10,7 @@
 #include "rigExec/api/frozenContext.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
+#include "rigExecAuthoring/weightAuthoring.h"
 #include "rigExecShapeStage.h"
 
 #include "pxr/base/plug/registry.h"
@@ -46,6 +47,7 @@ constexpr int kColumns = 8193;
 const std::vector<UsdTimeCode> kTimes = {UsdTimeCode::Default(),
                                          UsdTimeCode(1.0), UsdTimeCode(3.0)};
 const SdfPath kTarget("/Char/Targets/T");
+const SdfPath kSkin("/Char/Rig/Movers/Body/Skin");
 
 RigExecHeldEdit
 Dab(const SdfPath &sample, int first, int count, float height)
@@ -59,9 +61,38 @@ Dab(const SdfPath &sample, int first, int count, float height)
     return edit;
 }
 
+// \p count points of the skin from \p first: \p joint has \p weight of each,
+// and \p other the rest.
+RigExecHeldEdit
+Rows(int first, int count, int joint, int other, float weight)
+{
+    RigExecHeldEdit edit;
+    edit.target = kSkin;
+    for (int i = 0; i < count; ++i) {
+        const float w = weight - 0.0001f * float(i % 100);
+        edit.points.push_back(first + i);
+        for (const int influence : {joint, other, 0})
+            edit.influences.push_back(influence);
+        for (const float share : {w, 1.0f - w, 0.0f})
+            edit.weights.push_back(share);
+    }
+    return edit;
+}
+
 void
 Author(const UsdStageRefPtr &stage, const RigExecHeldEdit &edit)
 {
+    if (edit.target == kSkin) {
+        RigExecSkinWeights skin = RigExecReadSkinWeights(stage, kSkin);
+        const size_t size = size_t(skin.elementSize);
+        for (size_t k = 0; k < edit.weights.size(); ++k) {
+            const size_t at = size_t(edit.points[k / size]) * size + k % size;
+            skin.weights[at] = edit.weights[k];
+            skin.indices[at] = edit.influences[k];
+        }
+        RigExecWriteSkinWeights(stage, kSkin, skin);
+        return;
+    }
     RigExecShapeDeltas deltas;
     deltas.indices = edit.points;
     deltas.offsets = edit.offsets;
@@ -108,9 +139,10 @@ struct Session {
     std::vector<RigExecHeldEdit> held;
     std::vector<RigExecValueOverride> drag;
 
-    Session()
+    explicit Session(bool dualQuaternion = false)
     {
         ShapeStageOptions options;
+        options.dualQuaternion = dualQuaternion;
         options.columns = kColumns;
         options.rows = 4;
         stage = ShapeStage(options);
@@ -145,6 +177,14 @@ struct Session {
         sample.GetRelationship(TfToken("rigExec:blendShape")).SetTargets({});
         sample.GetRelationship(TfToken("rigExec:targetPoints"))
             .SetTargets({target.GetPath()});
+        // The first half of the mesh has the root joint alone.
+        RigExecSkinWeights skin = RigExecReadSkinWeights(stage, kSkin);
+        for (size_t p = 0; p < points.size() / 2; ++p)
+            for (size_t k = 0; k < 3; ++k) {
+                skin.indices[p * 3 + k] = 0;
+                skin.weights[p * 3 + k] = k ? 0.0f : 1.0f;
+            }
+        RigExecWriteSkinWeights(stage, kSkin, skin);
         evaluator = std::make_unique<RigExecRigEvaluator>(stage, kShapeRig);
         evaluator->SetEditRoom(true);
         CHECK(evaluator->Compile());
@@ -385,6 +425,59 @@ TestTheStageTakesOver()
     CHECK(s.evaluator->GetBakedProgramBuildCount() == builds);
 }
 
+void
+TestSkin(bool dualQuaternion)
+{
+    Session s(dualQuaternion);
+    const std::vector<uint64_t> untouched = s.Keys();
+    const size_t builds = s.evaluator->GetBakedProgramBuildCount();
+    s.Hold("weights of the joints a point has", {Rows(20000, 500, 1, 2, 0.6f)});
+    s.Hold("a joint new to its group", {Rows(100, 200, 1, 0, 0.5f)});
+    s.Hold("another, beside it",
+           {Rows(100, 200, 1, 0, 0.5f), Rows(5000, 300, 2, 0, 0.3f)});
+    s.Hold("a joint that leaves", {Rows(24000, 900, 0, 0, 1.0f)});
+    s.Hold("rows over rows, and a shape",
+           {Rows(12000, 400, 1, 0, 0.5f), Dab(s.full, 12100, 300, 0.2f),
+            Rows(12200, 400, 2, 1, 0.5f)});
+    s.Change("another pose", [&] { PoseShapeStage(s.stage, 20.0, 10.0); });
+    s.Change("the stage's own weights",
+             [&] { Author(s.stage, Rows(12100, 900, 1, 2, 0.7f)); });
+    const std::vector<uint64_t> keys = s.Keys();
+    for (const RigExecHeldEdit &edit : s.held)
+        Author(s.stage, edit);
+    s.held.clear();
+    s.evaluator->SetHeldEdits({});
+    CHECK(s.Keys() == keys && keys != untouched);
+    s.Check("authored");
+    s.Hold("held again", {Rows(7000, 10, 2, 0, 0.9f)});
+    s.Hold("let go", {});
+    CHECK(s.Keys() == keys);
+    CHECK(s.evaluator->GetBakedProgramBuildCount() == builds);
+    // Another number of slots a point: what is held no longer fits, and a
+    // row that does is taken.
+    s.evaluator->SetHeldEdits({Rows(7000, 10, 2, 0, 0.9f)});
+    RigExecSkinWeights skin = RigExecReadSkinWeights(s.stage, kSkin), wide;
+    wide.elementSize = 4;
+    for (size_t k = 0; k < skin.indices.size(); ++k) {
+        wide.indices.push_back(skin.indices[k]);
+        wide.weights.push_back(skin.weights[k]);
+        if (k % 3 == 2) {
+            wide.indices.push_back(0);
+            wide.weights.push_back(0.0f);
+        }
+    }
+    RigExecWriteSkinWeights(s.stage, kSkin, wide);
+    s.held.clear();
+    s.Check("a slot more");
+    RigExecHeldEdit row;
+    row.target = kSkin;
+    row.points = {7000};
+    row.influences = {2, 1, 0, 0};
+    row.weights = {0.5f, 0.25f, 0.25f, 0.0f};
+    s.Hold("a row of four", {row});
+    s.Hold("let go", {});
+}
+
 // Before anything is compiled, and for a consumer that goes by the serials.
 void
 TestSerials()
@@ -393,7 +486,9 @@ TestSerials()
     RigExecRigEvaluator late(s.stage, kShapeRig);
     const std::vector<RigExecHeldEdit> edits = {Dab(s.full, 12400, 90, 0.2f)};
     late.SetHeldEdits(edits);
+    CHECK(late.GetHeldEditRefusals().empty());
     CHECK(late.Compile());
+    CHECK(late.GetHeldEditRefusals() == std::vector<std::string>(1));
     s.Hold("held", edits);
     CHECK(SameBits(PointsOf(late.Evaluate(UsdTimeCode(1.0))),
                    PointsOf(s.evaluator->Evaluate(UsdTimeCode(1.0)))));
@@ -417,6 +512,9 @@ TestRefusals()
         const RigExecHeldEdit good = Dab(s.empty, 10, 10, 0.5f);
         s.evaluator->SetHeldEdits({edit, good});
         s.held = {good};
+        const std::vector<std::string> why = s.evaluator->GetHeldEditRefusals();
+        CHECK(why.size() == 2 && why[0].find(reason) != std::string::npos &&
+              why[1].empty());
         const RigExecRigPose pose =
             s.evaluator->Evaluate(UsdTimeCode::Default());
         size_t lines = 0;
@@ -429,12 +527,23 @@ TestRefusals()
     };
     refused("target points", Dab(s.dense, 1, 1, 1.0f), "target points");
     refused("no sample", Dab(SdfPath("/Char/Rig/None"), 1, 1, 1.0f),
-            "no blend shape");
+            "has no sample or skin there");
     refused("a point off the mesh", Dab(s.full, kColumns * 4 - 1, 2, 1.0f),
             "is not on the mesh");
     RigExecHeldEdit uneven = Dab(s.full, 1, 2, 1.0f);
     uneven.points.pop_back();
     refused("uneven", uneven, "another number");
+    RigExecHeldEdit wrong = Rows(1, 1, 1, 0, 0.5f);
+    wrong.target = s.full;
+    refused("a row for a shape", wrong, "takes offsets");
+    refused("offsets for a skin", Dab(kSkin, 1, 1, 1.0f), "takes rows");
+    RigExecHeldEdit row = Rows(1, 2, 1, 0, 0.5f);
+    row.weights.pop_back();
+    refused("a short row", row, "not of 3 influences");
+    refused("no such joint", Rows(1, 1, 7, 0, 0.5f), "has no influence 7");
+    refused("less than nothing", Rows(1, 1, 1, 0, -0.5f), "negative");
+    refused("a row off the mesh", Rows(kColumns * 4 - 1, 2, 1, 0, 0.5f),
+            "is not on the mesh");
     // Held, then animated: what was held must not stay behind.
     s.Hold("held", {Dab(s.full, 12000, 100, 0.5f), Dab(s.empty, 10, 9, 0.5f)});
     const UsdAttribute offsets =
@@ -461,6 +570,10 @@ TestAnyOrder()
     const auto below = [&](int n) { return int(random() % unsigned(n)); };
     for (int step = 0; step < 12; ++step) {
         std::vector<RigExecHeldEdit> edits;
+        if (below(2))
+            edits.push_back(Rows(below(kColumns * 4 - 700), 1 + below(700),
+                                 below(3), below(3),
+                                 0.1f * float(1 + below(9))));
         for (int n = below(4); n > 0; --n)
             edits.push_back(Dab(below(3) ? below(2) ? s.full : s.half : s.empty,
                                 below(kColumns * 4 - 700), 1 + below(700),
@@ -493,6 +606,8 @@ main()
     TestHolds();
     TestPosesAndEdits();
     TestTheStageTakesOver();
+    TestSkin(false);
+    TestSkin(true);
     TestSerials();
     TestRefusals();
     TestAnyOrder();

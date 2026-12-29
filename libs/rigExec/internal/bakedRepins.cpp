@@ -211,54 +211,14 @@ DecideSkin(const Baked &B, const Pinned &owner, RigExecBakedRepin *repin)
 {
     const Revision &revision = RevisionOf(B, owner);
     const auto &decl = revision.leaves.decl;
-    int &size = repin->elementSize;
     if (!ReadFixed(B, LeafPath(revision, decl.Role(Role::JointWeights)),
                    &repin->weights) ||
         !ReadFixed(B, LeafPath(revision, decl.Role(Role::JointIndices)),
                    &repin->indices))
         return false;
-    ReadFixed(B, LeafPath(revision, decl.Role(Role::ElementSize)), &size);
-    const VtIntArray &held = revision.partitionIndices;
-    // One notice is classified more than once before it is applied: the
-    // arrays judged last are not scanned again.
-    RigExecBakedJudgedSkin &judged = B.judgedSkin;
-    if (judged.owner == owner && judged.size == size &&
-        judged.held.IsIdentical(held) &&
-        judged.weights.IsIdentical(repin->weights) &&
-        judged.indices.IsIdentical(repin->indices)) {
-        if (judged.sameIndices)
-            repin->indices = held;
-        repin->influences = judged.influences;
-        return judged.ok;
-    }
-    judged = {owner,          size, held,  repin->weights,
-              repin->indices, {},   false, false};
-    const size_t points =
-        held.size() /
-        std::max(size_t(revision.partitionElementSize), size_t(1));
-    if (size < 1 || repin->indices.size() != points * size_t(size) ||
-        repin->weights.size() != repin->indices.size() ||
-        !WeightsUsable(repin->weights.cdata(), repin->weights.size()))
-        return false;
-    judged.sameIndices = size == revision.partitionElementSize &&
-                         (repin->indices.IsIdentical(held) ||
-                          std::memcmp(held.cdata(), repin->indices.cdata(),
-                                      held.size() * sizeof(int)) == 0);
-    if (judged.sameIndices)
-        repin->indices = held;
-    std::vector<NewRead> reads;
-    judged.ok = judged.sameIndices ||
-                (NewInfluences(revision, repin->indices, size_t(size),
-                               &judged.influences) &&
-                 (judged.influences.empty() ||
-                  PlanReads(B,
-                            NodeOf(B,
-                                   B.chainRevisionBegin[size_t(owner.chain)] +
-                                       owner.revision,
-                                   rigExecOps::Skin()),
-                            judged.influences, &reads)));
-    repin->influences = judged.influences;
-    return judged.ok;
+    ReadFixed(B, LeafPath(revision, decl.Role(Role::ElementSize)),
+              &repin->elementSize);
+    return RigExecBakedJudgeSkin(B, repin);
 }
 
 bool
@@ -552,6 +512,55 @@ ApplyWeight(Baked *B, const RigExecBakedRepin &repin,
 }
 
 } // namespace
+
+bool
+RigExecBakedJudgeSkin(const Baked &B, RigExecBakedRepin *repin)
+{
+    const Pinned &owner = repin->owner;
+    const Revision &revision = RevisionOf(B, owner);
+    const int size = repin->elementSize;
+    const VtIntArray &held = revision.partitionIndices;
+    // One notice is classified more than once before it is applied: the
+    // arrays judged last are not scanned again.
+    RigExecBakedJudgedSkin &judged = B.judgedSkin;
+    if (judged.owner == owner && judged.size == size &&
+        judged.held.IsIdentical(held) &&
+        judged.weights.IsIdentical(repin->weights) &&
+        judged.indices.IsIdentical(repin->indices)) {
+        if (judged.sameIndices)
+            repin->indices = held;
+        repin->influences = judged.influences;
+        return judged.ok;
+    }
+    judged = {owner,          size, held,  repin->weights,
+              repin->indices, {},   false, false};
+    const size_t points =
+        held.size() /
+        std::max(size_t(revision.partitionElementSize), size_t(1));
+    if (size < 1 || repin->indices.size() != points * size_t(size) ||
+        repin->weights.size() != repin->indices.size() ||
+        !WeightsUsable(repin->weights.cdata(), repin->weights.size()))
+        return false;
+    judged.sameIndices = size == revision.partitionElementSize &&
+                         (repin->indices.IsIdentical(held) ||
+                          std::memcmp(held.cdata(), repin->indices.cdata(),
+                                      held.size() * sizeof(int)) == 0);
+    if (judged.sameIndices)
+        repin->indices = held;
+    std::vector<NewRead> reads;
+    judged.ok = judged.sameIndices ||
+                (NewInfluences(revision, repin->indices, size_t(size),
+                               &judged.influences) &&
+                 (judged.influences.empty() ||
+                  PlanReads(B,
+                            NodeOf(B,
+                                   B.chainRevisionBegin[size_t(owner.chain)] +
+                                       owner.revision,
+                                   rigExecOps::Skin()),
+                            judged.influences, &reads)));
+    repin->influences = judged.influences;
+    return judged.ok;
+}
 
 int
 RigExecBakedOpSampleOf(const Revision &revision, int channel, int sample)

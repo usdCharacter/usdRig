@@ -48,6 +48,12 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
                               std::set<pxr::SdfPath> *taken,
                               std::vector<RigExecBakedRepin> *repins);
 
+/// Whether the skin \p repin names can have the weights, indices and element
+/// size it holds, put as they are; its influences are filled in, and indices
+/// that are the ones standing become those. False where a rebuild is needed.
+bool RigExecBakedJudgeSkin(const RigExecBakedProgramImpl &program,
+                           RigExecBakedRepin *repin);
+
 /// Writes decided replacements into \p program and has the next run rerun
 /// the steps reading them. False when a value cannot be placed: some of the
 /// edit may stand by then, so the caller must rebuild \p program.
