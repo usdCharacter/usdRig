@@ -150,8 +150,9 @@ public:
     {
         std::atomic<size_t> next{0};
         const auto work = [&](size_t, size_t) {
-            for (size_t k;
-                 Clock::now() < stop && (k = next++) < _pieces.size();)
+            // The first piece whatever the time, so that every call goes on.
+            for (size_t k; (next == 0 || Clock::now() < stop) &&
+                           (k = next++) < _pieces.size();)
                 if (_pieces[k].copy(_pieces[k].to, _pieces[k].from, stop))
                     _pieces[k].copy = nullptr;
         };
@@ -311,7 +312,11 @@ private:
                       Clock::time_point stop)
     {
         to.reserve(from.size());
-        for (size_t c = to.empty() ? 0 : to.size() - 1; c < from.size(); ++c) {
+        size_t c = to.size();
+        if (c && (to[c - 1].revisions.size() < from[c - 1].revisions.size() ||
+                  to[c - 1].derived.size() < from[c - 1].derived.size()))
+            --c;
+        for (; c < from.size(); ++c) {
             if (c == to.size()) {
                 to.emplace_back();
                 static_cast<RigExecBakedGeomChainFacts &>(to[c]) = from[c];

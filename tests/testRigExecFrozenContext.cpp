@@ -5830,6 +5830,16 @@ CheckPreparedSampling(const UsdStageRefPtr &stage, const SdfPath &rig,
         CHECK(round != 0 || steps >= 3);
         CHECK(plain.Evaluate(time).valid);
         std::string error;
+        // The freezer goes on in every step as well.
+        RigExecProgramFreezer freezer;
+        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        for (steps = 0;
+             steps < 100000 && freezer.Step(ahead, 1e-6, &frozen, &error) ==
+                                   RigExecProgramFreezer::State::Working;)
+            ++steps;
+        CHECK(frozen);
+        if (!frozen)
+            std::printf("after %d steps: %s\n", steps, error.c_str());
         RigExecFrameInputs inputs[2][2];
         for (int which = 0; which < 2; ++which) {
             const RigExecRigEvaluator &evaluator = which ? ahead : plain;
