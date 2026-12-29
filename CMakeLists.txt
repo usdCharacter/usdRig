@@ -947,6 +947,13 @@ rigexec_add_test(NAME testRigExecSceneMetadata COMMAND testRigExecSceneMetadata
 set_tests_properties(testRigExecSceneMetadata PROPERTIES ENVIRONMENT
     "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 
+add_executable(testRigExecAuthoredRests tests/testRigExecAuthoredRests.cpp)
+target_link_libraries(testRigExecAuthoredRests PRIVATE rigExecScene usd sdf)
+rigexec_add_test(NAME testRigExecAuthoredRests COMMAND testRigExecAuthoredRests
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/biped/Biped_stack.usda")
+set_tests_properties(testRigExecAuthoredRests PROPERTIES ENVIRONMENT
+    "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+
 endif()  # RIGEXEC_WITH_USD
 # The mover schema generator must work without USD Python (CI's OpenUSD
 # has none): the text reader is golden-tested on its own, and checked

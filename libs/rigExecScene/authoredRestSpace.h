@@ -8,6 +8,8 @@
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/timeCode.h"
 
+#include <vector>
+
 PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
@@ -18,9 +20,17 @@ namespace rigExec {
 /// the local rest precedes the parent's). Avars and solvers are not read.
 /// \p rigid is false when \p prim's own rest does not orthonormalize; the
 /// unparented rest is returned then. A non-rigid ancestor is skipped.
-GfMatrix4d RigExecAuthoredGuideRestSpace(
-    const UsdPrim &prim, UsdTimeCode time, bool *rigid);
+GfMatrix4d RigExecAuthoredGuideRestSpace(const UsdPrim &prim, UsdTimeCode time,
+                                         bool *rigid);
 
-}  // namespace rigExec
+/// The same of each of \p prims, to the bit. An ancestor several of them
+/// share is read once, so the joints of a character cost about what its
+/// hierarchy does rather than each its whole way up. \p rigid gets one a
+/// prim. An invalid prim is not rigid, with the identity for a rest.
+std::vector<GfMatrix4d>
+RigExecAuthoredGuideRestSpaces(const std::vector<UsdPrim> &prims,
+                               UsdTimeCode time, std::vector<bool> *rigid);
 
-#endif  // RIGEXEC_SCENE_AUTHORED_REST_SPACE_H
+} // namespace rigExec
+
+#endif // RIGEXEC_SCENE_AUTHORED_REST_SPACE_H
