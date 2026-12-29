@@ -90,6 +90,7 @@ RigExecImagingRegistry::_RefreshFrozenSnapshot(RigSession *session)
     }
     const RigExecRigEvaluator &evaluator = session->bridge->GetEvaluator();
     const RigExecBakedProgram *program = evaluator.GetBakedProgram();
+    const uint64_t instance = program ? program->GetInstance() : 0;
     const uint64_t compiledRig = evaluator.GetCompiledRigSignature();
     const uint64_t serial = evaluator.GetStageEditSerial();
     // The pins: the bridge's, which its notice tracking keeps current (a
@@ -97,7 +98,7 @@ RigExecImagingRegistry::_RefreshFrozenSnapshot(RigSession *session)
     // Re-verifying a private copy after every edit would re-probe every chain
     // mover on every commit.
     const auto refreshPins = [&]() { _AdoptBridgeChainBindings(session); };
-    if (session->frozenValid && session->frozenProgram == program &&
+    if (session->frozenValid && session->frozenProgram == instance &&
         session->frozenCompiledRig == compiledRig) {
         // Still serial, same program and compiled rig, valid pins: no notice
         // moved the bindings or the avar region since the standing
@@ -150,7 +151,7 @@ RigExecImagingRegistry::_RefreshFrozenSnapshot(RigSession *session)
     // jobs decline and the frame evaluates live when asked.
     session->frozen.reset();
     session->frozenPatch.reset();
-    session->frozenProgram = program;
+    session->frozenProgram = instance;
     session->frozenCompiledRig = compiledRig;
     session->frozenAvarDigest = 0;
     session->frozenValid = true;
@@ -184,7 +185,7 @@ RigExecImagingRegistry::_PrepareWarmBurst(RigSession *session)
     const RigExecBakedProgram *program = evaluator.GetBakedProgram();
     if (!program) {
         session->standingBurst.Clear();
-        session->burstProgram = nullptr;
+        session->burstProgram = 0;
         session->burstCompiledRigSignature = 0;
         session->burstSerial = ~uint64_t(0);
         session->burstOverrides.clear();
@@ -203,7 +204,7 @@ RigExecImagingRegistry::_PrepareWarmBurst(RigSession *session)
         session->upstream && session->upstream->AnyVaries();
     if (session->burstUpstreamVaries) {
         session->standingBurst.Clear();
-        session->burstProgram = nullptr;
+        session->burstProgram = 0;
         session->burstSerial = ~uint64_t(0);
         session->burstUpstreamSerial = ~uint64_t(0);
         session->burstOverrun = false;
@@ -226,7 +227,7 @@ RigExecImagingRegistry::_PrepareWarmBurst(RigSession *session)
     // routed value edits can leave the compiled rig unchanged while invalidating
     // the burst's memoized static input values and attribute queries.
     const bool pinsCurrent =
-        session->burstProgram == program &&
+        session->burstProgram == program->GetInstance() &&
         session->burstCompiledRigSignature == compiledRigSignature &&
         session->burstSerial == serial &&
         session->burstOverrides == overrides &&
@@ -266,7 +267,7 @@ RigExecImagingRegistry::_PrepareWarmBurst(RigSession *session)
         compiledRigSignature, &rebuilt, &buildError);
     const double buildMs =
         double(RigExecProfiler::NowUs() - buildStartUs) / 1000.0;
-    session->burstProgram = program;
+    session->burstProgram = program->GetInstance();
     session->burstCompiledRigSignature = compiledRigSignature;
     session->burstSerial = serial;
     session->burstOverrides = overrides;

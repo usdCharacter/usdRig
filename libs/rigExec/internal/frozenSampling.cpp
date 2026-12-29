@@ -3304,6 +3304,7 @@ void
 RigExecBurstSampleCache::Clear()
 {
     program = nullptr;
+    programInstance = 0;
     compiledRigSignature = 0;
     bindings = RigExecChainSampleBindings();
     overrides.clear();
@@ -3368,6 +3369,7 @@ RigExecBuildBurstSampleCache(const RigExecBakedProgram &program,
                     "these overrides, which no frozen job can reproduce");
     }
     cache->program = &program;
+    cache->programInstance = program.GetInstance();
     cache->compiledRigSignature = compiledRigSignature;
     cache->bindings = bindings;
     cache->overrides = overrides;
@@ -3427,7 +3429,9 @@ RigExecSampleFrameInputsWithBurstCache(
     if (!cache || !cache->usable) {
         return fail("burst cache is not usable; re-prepare");
     }
-    if (evaluator.GetBakedProgram() != cache->program) {
+    const RigExecBakedProgram *const live = evaluator.GetBakedProgram();
+    if (!live || live != cache->program ||
+        live->GetInstance() != cache->programInstance) {
         return fail("burst cache names another program; re-prepare");
     }
     if (overrides != cache->overrides) {

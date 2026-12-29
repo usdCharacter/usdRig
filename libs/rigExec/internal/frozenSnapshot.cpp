@@ -651,6 +651,7 @@ RigExecFreezeProgram(const RigExecRigEvaluator &evaluator,
     auto bindings = std::make_shared<RigExecFrozenBindings>();
     snapshot->program = program;
     snapshot->bindings = bindings;
+    snapshot->source = B.instance;
     snapshot->inputReplayCapture = RigExecInputReplayCaptureRequested();
     snapshot->inputReplayOwner = std::this_thread::get_id();
     // Settled below, after the snapshot's own edits; its lanes inherit it.
@@ -751,7 +752,9 @@ RigExecFrozenSnapshotOwesLiveEdits(const RigExecFrozenProgram &base,
         patch ? patch->valueEditSerial : base.program->valueEditSerial;
     const uint64_t stamp =
         patch ? patch->programStamp : base.program->programStamp;
-    return L.valueEditSerial != serial || L.programStamp != stamp;
+    // Another program counts its edits from nothing.
+    return L.instance != base.source || L.valueEditSerial != serial ||
+           L.programStamp != stamp;
 }
 
 uint64_t

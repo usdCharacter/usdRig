@@ -84,6 +84,12 @@ RigExecBakedProgram::RigExecBakedProgram(
 
 RigExecBakedProgram::~RigExecBakedProgram() = default;
 
+uint64_t
+RigExecBakedProgram::GetInstance() const
+{
+    return _impl->instance;
+}
+
 size_t
 RigExecBakedProgram::GetProviderCount() const
 {

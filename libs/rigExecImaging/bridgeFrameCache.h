@@ -305,7 +305,7 @@ private:
     /// compiled rig. UI thread only: no worker consults it, so no lock
     /// guards it.
     std::unique_ptr<RigExecOutputAffectedIndex> _affectedIndex;
-    const RigExecBakedProgram *_affectedProgram = nullptr;
+    uint64_t _affectedProgram = 0; ///< RigExecBakedProgram::GetInstance
     uint64_t _affectedCompiledRig = 0;
     bool _affectedValid = false;
 };

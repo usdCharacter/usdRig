@@ -111,20 +111,21 @@ RigExecBridgeFrameCache::_SyncAffectedIndex(const RigExecCacheCall &call)
     const RigExecProgramView view(program);
     const uint64_t compiledRig =
         RigExecFrameCacheCompiledRigSignature(call.evaluator);
-    // The program object test matters as much as the compiled rig: a rebuild can
+    // The program test matters as much as the compiled rig: a rebuild can
     // answer a colliding compiled rig for wholly new clustering, and an index
     // built for the old shape would retire against the wrong cones.
     // (The compiled rig signature folds the build count, so a rebuild moves it in
-    // practice; the pointer pins the shape regardless.)
+    // practice; the instance pins the shape regardless.)
     if (_affectedValid && _affectedIndex &&
-        _affectedCompiledRig == compiledRig && _affectedProgram == program &&
+        _affectedCompiledRig == compiledRig &&
+        _affectedProgram == program->GetInstance() &&
         _affectedIndex->Describes(view)) {
         return _affectedIndex.get();
     }
     _affectedIndex = std::make_unique<RigExecOutputAffectedIndex>();
     _affectedIndex->Build(view, compiledRig);
     _affectedCompiledRig = compiledRig;
-    _affectedProgram = program;
+    _affectedProgram = program->GetInstance();
     _affectedValid = true;
     // A rebuild drops every admission with the old index: the standing
     // overrides re-admit against the new shape, so a drag straddling a

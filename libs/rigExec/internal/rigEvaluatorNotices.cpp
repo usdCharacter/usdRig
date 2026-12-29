@@ -378,28 +378,8 @@ RigExecRigEvaluator::_CertainFootprint::Add(const _CertainFootprint &wrote)
     all.closureAttributes.insert(wrote.closureAttributes.begin(),
                                  wrote.closureAttributes.end());
     all.valueReads.insert(wrote.valueReads.begin(), wrote.valueReads.end());
-    for (const auto &[path, read] : wrote.sampleCountReads) {
-        NoteSamples(&all.sampleCountReads, path, read);
-    }
-}
-
-int
-RigExecRigEvaluator::_CertainFootprint::SampleClass(
-    const UsdAttribute &attribute)
-{
-    const size_t samples = attribute ? attribute.GetNumTimeSamples() : 0;
-    return samples < 2 ? int(samples) : 2;
-}
-
-void
-RigExecRigEvaluator::_CertainFootprint::NoteSamples(SampleReads *reads,
-                                                    const SdfPath &path,
-                                                    const SampleRead &read)
-{
-    const auto held = reads->try_emplace(path, read);
-    if (!held.second && held.first->second.samples != SampleRead::kCounted) {
-        held.first->second = read;
-    }
+    all.sampleCountReads.insert(wrote.sampleCountReads.begin(),
+                                wrote.sampleCountReads.end());
 }
 
 void
@@ -524,14 +504,10 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         }
         return false;
     };
-    // Whether a walk wrote this attribute's samples and type, and whether
-    // either could have moved: a sample authored or removed where the walk
-    // wrote their number, or one that moves their class where it wrote the
-    // class, or the attribute not having the type the walk wrote (including
-    // appearing where the walk wrote "missing"). A sample that keeps the
-    // class is a value, and only where the program reads the attribute
-    // itself: anything else may hold a query pinned to the layer it
-    // resolved in, which a sample in a stronger layer leaves behind.
+    // Whether a walk wrote this attribute's sample count and type, and
+    // whether either could have moved: a sample authored or removed, or the
+    // attribute not having the type the walk wrote (including appearing
+    // where the walk wrote "missing").
     const auto samplesMoved = [this](const SdfPath &path,
                                      const std::vector<TfToken> &fields,
                                      const UsdAttribute &attribute) {
@@ -542,19 +518,12 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
                 continue;
             }
             if (std::find(fields.begin(), fields.end(), kSamples) !=
-                    fields.end() &&
-                (found->second.samples ==
-                     _CertainFootprint::SampleRead::kCounted ||
-                 !_bakedProgram ||
-                 !(_bakedProgram->ReadsLive(path) ||
-                   _bakedProgram->IsPatchableAvarPath(path)) ||
-                 _CertainFootprint::SampleClass(attribute) !=
-                     found->second.samples)) {
+                fields.end()) {
                 return true;
             }
             const TfToken now =
                 attribute ? attribute.GetTypeName().GetAsToken() : TfToken();
-            if (now != found->second.type) {
+            if (now != found->second) {
                 return true;
             }
         }

@@ -1264,6 +1264,13 @@ struct RigExecBakedOpInjection {
     std::vector<std::pair<std::string, RigExecOutputId>> outputs;
 };
 
+inline uint64_t
+RigExecBakedNextInstance()
+{
+    static std::atomic<uint64_t> last{0};
+    return ++last;
+}
+
 struct RigExecBakedProgramImpl {
     using ConstraintArrays = RigExecBakedConstraintArray;
     using NativeXformSource = RigExecBakedNativeXformSource;
@@ -1880,6 +1887,8 @@ struct RigExecBakedProgramImpl {
     /// and cleared, which the snapshot's own state has never seen.
     uint64_t valueEditSerial = 0;
     std::vector<uint64_t> editSerial;
+    /// RigExecBakedProgram::GetInstance. A clone has its own.
+    const uint64_t instance = RigExecBakedNextInstance();
     /// How many splices changed what the program reads (bakedSplice.h).
     uint64_t spliceSerial = 0;
     /// Whether each chain's base read at all last run.

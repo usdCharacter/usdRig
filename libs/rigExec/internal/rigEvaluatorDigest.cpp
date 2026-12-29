@@ -475,16 +475,13 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             noteValue(prim.GetPath().AppendProperty(name));
         }
     };
-    // An attribute the digest writes the type and the time samples of:
-    // their class (_CertainFootprint::SampleClass), or their number.
+    // An attribute a connection walk writes the type and sample count of.
     const auto noteSamples = [footprint](const SdfPath &path,
-                                         const TfToken &type, int samples) {
+                                         const TfToken &type) {
         if (footprint && path.IsPropertyPath()) {
-            _CertainFootprint::NoteSamples(&footprint->certain.sampleCountReads,
-                                           path, {type, samples});
+            footprint->certain.sampleCountReads.insert_or_assign(path, type);
         }
     };
-    const int kCounted = _CertainFootprint::SampleRead::kCounted;
     // THE CERTAIN FOOTPRINT: what this call wrote that an edit can be seen
     // to change without recomputing it (_EditIsCertainlyStructural). A
     // relationship is recorded wherever its targets are written, with the
@@ -594,7 +591,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                                 const TfToken &name) {
         const UsdAttribute attr = prim.GetAttribute(name);
         if (!attr && prim) {
-            noteSamples(prim.GetPath().AppendProperty(name), TfToken(), 0);
+            noteSamples(prim.GetPath().AppendProperty(name), TfToken());
         }
         digest += name.GetString();
         digest += "@sources=";
@@ -612,24 +609,22 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                     return;
                 }
                 digest += pathText(a.GetPath());
-                // Its type and the class of its samples are written below:
-                // none, one or more is all a compile reads of their number,
-                // so a key beside others is a value and no structure.
-                const int samples = _CertainFootprint::SampleClass(a);
-                noteSamples(a.GetPath(), a.GetTypeName().GetAsToken(), samples);
+                // Its type and sample count are written below.
+                noteSamples(a.GetPath(), a.GetTypeName().GetAsToken());
                 const auto frameInputs = appendRelTargets(
                     a.GetPrim(), _tokens->rigExecPoseInputs, false);
                 for (const SdfPath &input : frameInputs)
                     noteRead(input);
                 digest += ":" + a.GetTypeName().GetAsToken().GetString() +
-                          ":samples:" + std::to_string(samples) + "->";
+                          ":samples:" + std::to_string(a.GetNumTimeSamples()) +
+                          "->";
                 const SdfPathVector sources = _AuthoredConnections(a);
                 for (const SdfPath &source : sources) {
                     noteRead(source);
                     const UsdAttribute sourceAttr =
                         _stage->GetAttributeAtPath(source);
                     if (!sourceAttr) {
-                        noteSamples(source, TfToken(), 0);
+                        noteSamples(source, TfToken());
                         digest += "missing:";
                         digest += pathText(source);
                         digest += ',';
@@ -2344,8 +2339,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                             attribute.GetNumTimeSamples());
                                     noteSamples(
                                         path,
-                                        attribute.GetTypeName().GetAsToken(),
-                                        kCounted);
+                                        attribute.GetTypeName().GetAsToken());
                                     // A uniform structure attribute is compiled
                                     // layout, so its Default value is rig identity.
                                     if (attribute.GetVariability() ==
