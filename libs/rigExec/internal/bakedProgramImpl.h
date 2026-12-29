@@ -857,10 +857,10 @@ struct RigExecBakedGeomRevision {
     uint64_t deltasVersion = 0;
 };
 
-struct RigExecBakedGeomChain {
+/// What a geometry chain holds besides its revisions and derived targets.
+struct RigExecBakedGeomChainFacts {
     SdfPath target;
     UsdAttributeQuery baseQuery;
-    std::vector<RigExecBakedGeomRevision> revisions;
     VtVec3fArray sampledBase;
     bool sampledHaveBase = false;
     VtVec3fArray lastBase;
@@ -895,34 +895,6 @@ struct RigExecBakedGeomChain {
     std::vector<RigExecGroupState<GfVec3f>> baseGroups;
     /// ChainStatus: the group ids `result` and `spare` were gathered from.
     std::vector<RigExecGroupSource> resultIds, spareIds;
-    // Derived maintenance reads this chain's FINAL points.
-    struct Derived {
-        SdfPath target;
-        /// `target` spelled at Build, for the body's diagnostic.
-        std::string targetText;
-        UsdAttributeQuery baseQuery;
-        RigExecBakedGeomRevision revision;
-        VtVec3fArray sampledBase;
-        bool sampledHaveBase = false;
-        VtVec3fArray lastBase;
-        VtVec3fArray result;
-        /// The other half of the published double buffer; see the
-        /// chain's.
-        VtVec3fArray spare;
-        /// DerivedOut's content version of `result`, as the chain's.
-        uint64_t resultVersion = 0;
-        bool haveResult = false;
-        /// As the chain's, read by the prologue.
-        bool haveBase = false;
-        bool baseDirty = false;
-        /// A surface projector target (RigExecIsDerivedMatrixOp): no
-        /// authored base, and a MATRIX published in place of a vec3f
-        /// array -- when this run measured one or its ray missed.
-        bool matrixTarget = false;
-        RrMat4d matrix{1};
-        bool haveMatrix = false;
-    };
-    std::vector<Derived> derived;
     /// The first revision has no Revision-form weight field (Build state):
     /// the head of the op chain holding that revision samples the base;
     /// otherwise that field does.
@@ -1005,6 +977,39 @@ struct RigExecBakedGeomChain {
     std::vector<int32_t> gpuExtentSample;
     uint64_t gpuExtentSerial = 0;
     uint64_t gpuExtentBaseVersion = ~uint64_t(0);
+};
+
+/// A geometry chain: its facts, and what a freeze copies one by one.
+struct RigExecBakedGeomChain : RigExecBakedGeomChainFacts {
+    std::vector<RigExecBakedGeomRevision> revisions;
+    // Derived maintenance reads this chain's FINAL points.
+    struct Derived {
+        SdfPath target;
+        /// `target` spelled at Build, for the body's diagnostic.
+        std::string targetText;
+        UsdAttributeQuery baseQuery;
+        RigExecBakedGeomRevision revision;
+        VtVec3fArray sampledBase;
+        bool sampledHaveBase = false;
+        VtVec3fArray lastBase;
+        VtVec3fArray result;
+        /// The other half of the published double buffer; see the
+        /// chain's.
+        VtVec3fArray spare;
+        /// DerivedOut's content version of `result`, as the chain's.
+        uint64_t resultVersion = 0;
+        bool haveResult = false;
+        /// As the chain's, read by the prologue.
+        bool haveBase = false;
+        bool baseDirty = false;
+        /// A surface projector target (RigExecIsDerivedMatrixOp): no
+        /// authored base, and a MATRIX published in place of a vec3f
+        /// array -- when this run measured one or its ray missed.
+        bool matrixTarget = false;
+        RrMat4d matrix{1};
+        bool haveMatrix = false;
+    };
+    std::vector<Derived> derived;
 };
 
 struct RigExecBakedWeightObject {

@@ -17,7 +17,9 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace rigExec {
@@ -98,17 +100,41 @@ public:
             _fixed.push_back({&to, &from, &_Same<T>});
     }
 
+    /// Adds the members two ties name, one by one.
+    template <class... T, class... U>
+    void Each(std::tuple<T &...> to, std::tuple<U &...> from)
+    {
+        _Each(to, from, std::index_sequence_for<T...>());
+    }
+
     /// Adds a member the clone fills itself: only its size is copied.
     template <class T>
     void Sized(std::vector<T> &to, const std::vector<T> &from)
     {
         _pieces.push_back(
             {&to, &from,
-             [](void *sized, const void *source, Clock::time_point) {
-                 static_cast<std::vector<T> *>(sized)->assign(
-                     static_cast<const std::vector<T> *>(source)->size(), T());
-                 return true;
+             [](void *sized, const void *source, Clock::time_point stop) {
+                 return Grow(
+                     static_cast<std::vector<T> *>(sized),
+                     static_cast<const std::vector<T> *>(source)->size(), stop,
+                     [](T *, size_t) {});
              }});
+    }
+
+    /// Grows \p to to \p size elements, each made and handed to \p fill, until
+    /// \p stop: whether it has them all.
+    template <class T, class Fill>
+    static bool Grow(std::vector<T> *to, size_t size, Clock::time_point stop,
+                     const Fill &fill)
+    {
+        to->reserve(size);
+        for (size_t k = to->size(); k < size; ++k) {
+            to->emplace_back();
+            fill(&to->back(), k);
+            if ((k + 1) % _kStrideOf<T> == 0 && Clock::now() >= stop)
+                return k + 1 == size;
+        }
+        return true;
     }
 
     /// Runs \p copy as a member's: once, or again until it answers true.
@@ -221,6 +247,12 @@ private:
     /// The bytes of elements, less what they point to, that one task assigns.
     static constexpr size_t _kGrain = 16384;
 
+    template <class To, class From, size_t... I>
+    void _Each(To &to, From &from, std::index_sequence<I...>)
+    {
+        ((*this)(std::get<I>(to), std::get<I>(from)), ...);
+    }
+
     template <class T> void _Add(T &to, const T &from)
     {
         _pieces.push_back({&to, &from, &_Some<T>});
@@ -269,6 +301,28 @@ private:
             }
             return true;
         }
+    }
+
+    using _Chain = RigExecBakedProgramImpl::GeomChain;
+
+    /// A chain at a time, then its revisions and derived targets one by one: a
+    /// body's chain holds most of the rig.
+    static bool _Copy(std::vector<_Chain> &to, const std::vector<_Chain> &from,
+                      Clock::time_point stop)
+    {
+        to.reserve(from.size());
+        for (size_t c = to.empty() ? 0 : to.size() - 1; c < from.size(); ++c) {
+            if (c == to.size()) {
+                to.emplace_back();
+                static_cast<RigExecBakedGeomChainFacts &>(to[c]) = from[c];
+            }
+            if (!_Copy(to[c].revisions, from[c].revisions, stop) ||
+                !_Copy(to[c].derived, from[c].derived, stop))
+                return false;
+            if (Clock::now() >= stop)
+                return c + 1 == from.size();
+        }
+        return true;
     }
 
     template <class C>
@@ -329,10 +383,61 @@ private:
             grain);
     }
 
+    static void _Assign(std::vector<_Chain> &to,
+                        const std::vector<_Chain> &from, bool parallel)
+    {
+        if (!parallel || to.size() != from.size()) {
+            to = from;
+            return;
+        }
+        WorkParallelForN(
+            from.size(),
+            [&to, &from](size_t begin, size_t end) {
+                for (size_t c = begin; c < end; ++c) {
+                    static_cast<RigExecBakedGeomChainFacts &>(to[c]) = from[c];
+                    _Assign(to[c].revisions, from[c].revisions, true);
+                    _Assign(to[c].derived, from[c].derived, true);
+                }
+            },
+            1);
+    }
+
     std::vector<Piece> _pieces;
     std::vector<Assigned> _again;
     std::vector<Fact> _fixed, _run;
 };
+
+// The members of a RigExecBakedPathLeaves, to copy one by one. The binding names
+// all of them, so a member added there does not compile until it is added here;
+// the same for the source watch.
+template <class Leaves>
+auto
+_LeafParts(Leaves &all)
+{
+    auto &[decl, attributes, hops, varying, compiledRig, overrideReached, walks,
+           exactVersions, exactRecordIndices, exactValueTypes, values,
+           consumedValues, changed, versions, observed, observedVersions,
+           observedRuns, mustSample, refs, spare, sampled, time, stamp,
+           overrides, chainSerial] = all;
+    return std::tie(decl, attributes, hops, varying, compiledRig,
+                    overrideReached, walks, exactVersions, exactRecordIndices,
+                    exactValueTypes, values, consumedValues, changed, versions,
+                    observed, observedVersions, observedRuns, mustSample, refs,
+                    spare, sampled, time, stamp, overrides, chainSerial);
+}
+
+template <class Leaves>
+auto
+_WatchParts(Leaves &all)
+{
+    auto &[index, serial, typed, values, words, publishWeightFields, exact,
+           dirty, flagCompiledRig, avarSerial, overrideSlotsHeld, dirtyList,
+           standing, standingStale, sparseVisit] = all;
+    return std::tie(index, serial, typed, values, words, publishWeightFields,
+                    exact, dirty, flagCompiledRig, avarSerial,
+                    overrideSlotsHeld, dirtyList, standing, standingStale,
+                    sparseVisit);
+}
 
 void _ListSized(const RigExecBakedProgramImpl &src,
                 RigExecBakedProgramImpl *dst, _ProgramCopy *list);
@@ -479,7 +584,7 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.packetContentKeys, src.packetContentKeys);
     // The values the copied source keys were built from, with their shared
     // index: the clone's runs compare its own leaves with them.
-    copy(D.sourceWatch, src.sourceWatch);
+    copy.Each(_WatchParts(D.sourceWatch), _WatchParts(src.sourceWatch));
     copy(D.verifySourceKeys, src.verifySourceKeys);
     copy(D.composeGroups, src.composeGroups);
     // The space switches, and the per-slot index the compose step
@@ -653,10 +758,10 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.propertyRecordById, src.propertyRecordById);
     copy.Fixed(D.poseDependencyPaths, src.poseDependencyPaths);
     copy(D.compiledProviderProgram, src.compiledProviderProgram);
-    copy(D.providerValues, src.providerValues);
+    copy(D.providerValues.values, src.providerValues.values);
     copy(D.providerOpPending, src.providerOpPending);
     copy(D.providerAnswerPending, src.providerAnswerPending);
-    copy(D.providerLeaves, src.providerLeaves);
+    copy.Each(_LeafParts(D.providerLeaves), _LeafParts(src.providerLeaves));
     copy(D.providerLeafBlocked, src.providerLeafBlocked);
     copy(D.providerLeafEditSerial, src.providerLeafEditSerial);
     // The leaf keys in opAdapter answer for these samples only together
@@ -723,18 +828,20 @@ _ListSized(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy.Sized(D.chainVersionGather, src.chainVersionGather);
     const RigExecOpAdapterState &from = src.opAdapter;
     RigExecOpAdapterState &to = D.opAdapter;
-    copy.Also(D, src, [](void *clone, const void *source, auto) {
-        const auto &from =
-            static_cast<const RigExecBakedProgramImpl *>(source)->opAdapter;
-        auto &to = static_cast<RigExecBakedProgramImpl *>(clone)->opAdapter;
-        to.values.assign(from.values.size(), {});
-        for (size_t k = 0; k < from.values.size(); ++k) {
-            to.values[k].domain = from.values[k].domain;
-            to.values[k].slot = from.values[k].slot;
-        }
-        to.inputExact.assign(from.inputExact.size(), 1);
-        return true;
-    });
+    copy.Also(
+        D, src,
+        [](void *clone, const void *source,
+           _ProgramCopy::Clock::time_point stop) {
+            const auto &from =
+                static_cast<const RigExecBakedProgramImpl *>(source)->opAdapter;
+            auto &to = static_cast<RigExecBakedProgramImpl *>(clone)->opAdapter;
+            to.inputExact.assign(from.inputExact.size(), 1);
+            return _ProgramCopy::Grow(&to.values, from.values.size(), stop,
+                                      [&from](auto *value, size_t k) {
+                                          value->domain = from.values[k].domain;
+                                          value->slot = from.values[k].slot;
+                                      });
+        });
     copy.Sized(to.inputRevisions, from.inputRevisions);
     copy.Sized(to.inputKeys, from.inputKeys);
     copy.Sized(to.inputScratch, from.inputScratch);
