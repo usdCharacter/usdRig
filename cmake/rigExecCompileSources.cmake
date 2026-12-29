@@ -6,6 +6,7 @@
 add_library(rigExecCompile OBJECT
     libs/rigExec/internal/types.cpp
     libs/rigExec/internal/sceneDispatch.cpp
+    libs/rigExec/internal/stageReading.cpp
     libs/rigExec/internal/compileMemo.cpp
     libs/rigExec/internal/bakedOpGraph.cpp
     libs/rigExec/internal/bakedOpValues.cpp
@@ -22,6 +23,7 @@ add_library(rigExecCompile OBJECT
     libs/rigExec/internal/rigEvaluatorDependencies.cpp
     libs/rigExec/internal/rigEvaluatorDigest.cpp
     libs/rigExec/internal/rigEvaluatorLiveGraph.cpp
+    libs/rigExec/internal/rigEvaluatorRoom.cpp
     libs/rigExec/internal/rigEvaluatorSplice.cpp
     libs/rigExec/internal/rigEvaluatorSpliceChains.cpp
     libs/rigExec/internal/rigEvaluatorSpliceDrives.cpp

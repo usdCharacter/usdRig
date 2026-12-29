@@ -343,7 +343,7 @@ RigExecBakedSpliceDrives(Baked *program,
     for (const Plan &plan : plans)
         if (!Apply(&B, plan, why))
             return false;
-    B.epilogue.keys = RigExecBakedBuildKeyTable(B);
+    B.epilogue.keys = RigExecBakedMoveKeys(B, *B.epilogue.keys);
     ++B.spliceSerial;
     ++B.valueEditSerial;
     B.anyEdited = true;

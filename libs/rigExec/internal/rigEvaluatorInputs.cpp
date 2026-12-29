@@ -145,6 +145,7 @@ _GetPoseStackOrder(const UsdPrim &root)
         // after its descendants. Using UsdPrimRange here also preserves its
         // standard traversal predicate and instance behavior.
         for (const UsdPrim &prim : UsdPrimRange(root)) {
+            RigExecPollStageReading();
             ordered.push_back(prim);
         }
         std::reverse(ordered.begin(), ordered.end());
@@ -270,6 +271,7 @@ _ProviderRestMightVary(const UsdStageRefPtr &stage,
                        const SdfPath &provider,
                        const std::set<SdfPath> &chainTargets)
 {
+    RigExecPollStageReading();
     const UsdPrim prim = stage ? stage->GetPrimAtPath(provider) : UsdPrim();
     if (!prim) {
         return true;

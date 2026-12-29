@@ -678,6 +678,15 @@ RigExecBakedIndexPinnedValues(Baked *program)
         candidates.push_back({path, owner, k});
         owned[path].insert({owner.chain, owner.revision});
     };
+    // Gathered once: a rig has many revisions, and far more nodes.
+    std::vector<std::vector<RigExecNodeId>> nodesOf;
+    const std::vector<int> &nodes = B.opProgram->nodeRevision;
+    for (size_t n = 0; n < nodes.size(); ++n)
+        if (nodes[n] >= 0) {
+            if (size_t(nodes[n]) >= nodesOf.size())
+                nodesOf.resize(size_t(nodes[n]) + 1);
+            nodesOf[size_t(nodes[n])].push_back(RigExecNodeId(n));
+        }
     for (size_t c = 0; c < B.chains.size(); ++c)
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r) {
             const Revision &revision = B.chains[c].revisions[r];
@@ -686,10 +695,13 @@ RigExecBakedIndexPinnedValues(Baked *program)
             owner.revision = int(r);
             const int id = B.chainRevisionBegin[c] + int(r);
             const auto placed = [&](const RigExecOpHandle &op) {
-                const RigExecNodeId node = NodeOf(B, id, op);
-                return node != kRigExecInvalidIndex &&
-                       B.opProgram->layout.chainOf[node] !=
-                           kRigExecInvalidIndex;
+                if (size_t(id) >= nodesOf.size())
+                    return false;
+                for (const RigExecNodeId node : nodesOf[size_t(id)])
+                    if (RigExecBakedOpNodeRuns(B, uint32_t(node), op))
+                        return B.opProgram->layout.chainOf[node] !=
+                               kRigExecInvalidIndex;
+                return false;
             };
             if (revision.opSkin && !revision.opWhole &&
                 placed(rigExecOps::Skin())) {

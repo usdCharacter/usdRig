@@ -193,6 +193,7 @@ RigExecRigEvaluator::_CompilePropertyChains(
         return false;
     };
     for (const RigExecMoverRecord &mover : newMovers) {
+        RigExecPollStageReading();
         if (!RigExecIsPropertyMover(mover.schemaType)) {
             continue;
         }
@@ -526,6 +527,7 @@ RigExecRigEvaluator::_CompilePropertyChains(
     std::unordered_set<SdfPath, SdfPath::Hash> recorded;
     std::vector<size_t> finals;
     for (size_t i = 0; i < candidates.size(); ++i) {
+        RigExecPollStageReading();
         if (candidates[i].connection.final) {
             finals.push_back(i);
         } else {
@@ -539,6 +541,7 @@ RigExecRigEvaluator::_CompilePropertyChains(
                      });
     std::vector<char> keep(candidates.size(), 1);
     for (const size_t i : finals) {
+        RigExecPollStageReading();
         const SdfPathVector &hops = candidates[i].connection.hops;
         keep[i] = candidates[i].widens ||
                   std::any_of(hops.begin() + 1, hops.end(),
@@ -563,6 +566,7 @@ RigExecRigEvaluator::_CompilePropertyChains(
         }
     }
     for (size_t i = 0; i < candidates.size(); ++i) {
+        RigExecPollStageReading();
         if (keep[i]) {
             newPhasedConnections.push_back(std::move(candidates[i].connection));
         }

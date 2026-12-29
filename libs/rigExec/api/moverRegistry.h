@@ -130,6 +130,10 @@ struct RigExecMoverValidateContext {
     /// Compile notices: reported to the author, never fatal. Null when the
     /// caller does not collect them.
     std::vector<std::string> *notices = nullptr;
+    /// Of the mover's inputs, those an earlier call passed without a notice
+    /// and nothing of which changed since: a handler may pass over them. Null
+    /// when all are to be checked.
+    const std::function<bool(const SdfPath &)> *settled = nullptr;
 };
 
 /// One registered mover. Constructed with the three columns every mover

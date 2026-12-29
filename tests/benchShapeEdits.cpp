@@ -8,7 +8,7 @@
 //   benchShapeEdits [--points N] [--rounds N] [--threads N] [--no-posed]
 //                   [--save FILE]
 //   benchShapeEdits --stage FILE --rig PATH --mesh PATH [--rounds N]
-//                   [--rows TEXT]
+//                   [--rows TEXT | --refill]
 // --save writes the stage and stops, for benchEditLatency --stage FILE, which
 // splits an edit's cost by phase.
 // --stage adds shapes, combinations and poses to a rig instead, in the session
@@ -19,7 +19,9 @@
 // undoes and redoes, turns whole deformers off and on, makes a combination,
 // undoes, redoes, changes, turns off, clears and removes it, then sculpts
 // with one shape in hand and with five, and edits 20 shapes at once. --rows
-// keeps the rows whose name holds TEXT, and nothing after them.
+// keeps the rows whose name holds TEXT, and nothing after them. --refill makes
+// the edit room anew beside the evaluator instead (roomRefill.h): what that
+// takes, what taking it over costs, and how soon it is given up.
 #include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecAuthoring/stageEdit.h"
@@ -27,6 +29,9 @@
 #include "rigExec/api/posedShape.h"
 #endif
 #include "rigExec/api/rigEvaluator.h"
+#ifndef RIGEXEC_BENCH_NO_POSED
+#include "rigExec/api/roomRefill.h"
+#endif
 #include "rigExecShapeStage.h"
 
 #include "pxr/base/plug/registry.h"
@@ -44,6 +49,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <thread>
 
 using namespace rigExec;
 using namespace rigExecTest;
@@ -109,6 +115,101 @@ Row(const char *name, RigExecRigEvaluator &evaluator, int rounds,
                 evaluator.GetBakedProgramBuildCount() - builds,
                 valid ? "" : "  INVALID");
 }
+
+#ifndef RIGEXEC_BENCH_NO_POSED
+/// Uses up most of the room for poses of a joint, makes it anew beside, and
+/// gives that up at moments spread over the time it takes, for --refill.
+int
+RefillRoom(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
+           int rounds)
+{
+    const UsdStageRefPtr stage = UsdStage::Open(file);
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const SdfPath mover = RigExecEnsureBlendShapeMover(stage, rig, mesh);
+    SdfPathVector driver;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        if (driver.empty() && prim.GetTypeName() == "RigExecPoseInterpolator") {
+            prim.GetRelationship(TfToken("rigExec:driver")).GetTargets(&driver);
+        }
+    }
+    const UsdTimeCode time = UsdTimeCode::Default();
+    RigExecRigEvaluator evaluator(stage, rig);
+    evaluator.SetEditRoom(true);
+    if (driver.empty() || !evaluator.Evaluate(time).valid) {
+        return 1;
+    }
+    int made = 0;
+    const auto use = [&] {
+        while (!evaluator.IsEditRoomLow()) {
+            RigExecNewPose pose;
+            pose.driver = driver[0];
+            const float half = 0.05f + 0.04f * float(made);
+            pose.rotation = GfQuatf(std::cos(half), 0.0f, 0.0f, std::sin(half));
+            pose.name = "RefillPose" + std::to_string(made++);
+            RigExecAddPose(stage, rig, pose, mover);
+            evaluator.Evaluate(time);
+        }
+    };
+    RigExecRoomRefill refill(evaluator);
+    const auto wait = [&] {
+        while (!refill.Take()) {
+            if (!refill.IsRunning()) {
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return true;
+    };
+    use();
+    const size_t builds = evaluator.GetBakedProgramBuildCount();
+    std::vector<double> begin, whole, take, first, beside;
+    for (int round = 0; round < 3; ++round) {
+        bool taken = false;
+        evaluator.Evaluate(time);
+        whole.push_back(Milliseconds([&] {
+            begin.push_back(Milliseconds([&] { refill.Begin(time); }));
+            while (refill.IsRunning() && !taken) {
+                beside.push_back(
+                    Milliseconds([&] { evaluator.Evaluate(time); }));
+                take.push_back(Milliseconds([&] { taken = refill.Take(); }));
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }));
+        first.push_back(Milliseconds([&] { evaluator.Evaluate(time); }));
+        std::printf("taken %d, low %d\n", taken, evaluator.IsEditRoomLow());
+        use();
+    }
+    std::printf("%d poses, builds %zu\nbegin %.1f  whole %.1f  take %.2f  "
+                "first evaluation after %.1f  evaluation beside %.1f, at "
+                "most %.1f  (ms)\n",
+                made, evaluator.GetBakedProgramBuildCount() - builds,
+                Median(begin), Median(whole),
+                *std::max_element(take.begin(), take.end()), Median(first),
+                Median(beside),
+                *std::max_element(beside.begin(), beside.end()));
+    const int moments = rounds * 20;
+    std::vector<std::pair<double, double>> stops;
+    for (int k = 0; k < moments; ++k) {
+        const double at = Median(whole) * double(k) / double(moments);
+        // Not while the last one is still being cleared away.
+        while (!refill.Begin(time)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        std::this_thread::sleep_for(
+            std::chrono::duration<double, std::milli>(at));
+        stops.emplace_back(Milliseconds([&] { refill.Stop(); }), at);
+    }
+    std::sort(stops.begin(), stops.end());
+    std::printf("given up in %.1f, 90%% within %.1f; the longest:\n",
+                stops[stops.size() / 2].first,
+                stops[stops.size() * 9 / 10].first);
+    for (size_t k = stops.size() - std::min<size_t>(12, stops.size());
+         k < stops.size(); ++k) {
+        std::printf("    %8.1f at %8.1f\n", stops[k].first, stops[k].second);
+    }
+    return wait() ? 1 : 0;
+}
+#endif
 
 /// Adds to the rig of a stage, for --stage.
 int
@@ -529,7 +630,7 @@ int
 main(int argc, char **argv)
 {
     int points = 100000, rounds = 9, threads = 0;
-    bool posed = true;
+    bool posed = true, refill = false;
     std::string save, file, rig, mesh, rows;
     for (int i = 1; i < argc; ++i) {
         const auto value = [&](const char *flag) {
@@ -551,6 +652,8 @@ main(int argc, char **argv)
             rows = argv[++i];
         } else if (value("--save")) {
             save = argv[++i];
+        } else if (!std::strcmp(argv[i], "--refill")) {
+            refill = true;
         } else if (!std::strcmp(argv[i], "--no-posed")) {
             posed = false;
         } else {
@@ -564,6 +667,11 @@ main(int argc, char **argv)
     }
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
+#ifndef RIGEXEC_BENCH_NO_POSED
+    if (refill) {
+        return RefillRoom(file, SdfPath(rig), SdfPath(mesh), rounds);
+    }
+#endif
     if (!file.empty()) {
         return AddToRig(file, SdfPath(rig), SdfPath(mesh), rounds, rows);
     }

@@ -116,6 +116,7 @@ _ForEachConnectedInput(const UsdPrim &rig, const Visit &visit,
         return TfDictionaryLessThan()(a.GetString(), b.GetString());
     };
     const auto visitPrim = [&](const UsdPrim &prim) {
+        RigExecPollStageReading();
         // A property composes connections or targets only where a spec in
         // the prim's stack authors them, so the specs say which properties
         // to compose: a field lookup per authored property spec, instead

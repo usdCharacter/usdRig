@@ -31,6 +31,8 @@ struct RigExecRigEvaluator::_ChainSplice {
     /// shape movers' hashes are in it; and the stretches of the segment as it
     /// stands that stay, each where it starts and how long it is.
     std::string text;
+    /// What of it is new, a line to a mover.
+    std::string written;
     std::vector<std::pair<size_t, size_t>> kept;
     std::vector<_MoverBlock> blocks;
     std::vector<size_t> blendAt;

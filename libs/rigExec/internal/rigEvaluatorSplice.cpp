@@ -31,6 +31,8 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <functional>
+#include <unordered_map>
 
 namespace rigExec {
 
@@ -86,6 +88,19 @@ public:
     /// Whether \p text spells one of them or a path under one.
     bool In(std::string_view text) const
     {
+        // A few are looked for one by one: what they have in common may well
+        // be what every path of the rig has.
+        if (_paths.size() <= 8) {
+            for (const std::string &path : _paths)
+                for (size_t at = text.find(path); at != std::string::npos;
+                     at = text.find(path, at + 1)) {
+                    const size_t end = at + path.size();
+                    if (end == text.size() || text[end] == '/' ||
+                        !_InPath(text[end]))
+                        return true;
+                }
+            return false;
+        }
         for (size_t at = _paths.empty() ? std::string::npos
                                         : text.find(_common);
              at != std::string::npos; at = text.find(_common, at + 1)) {
@@ -110,6 +125,35 @@ private:
     std::set<std::string> _paths;
     std::string _common;
 };
+
+/// Sorts \p prims as a walk of \p stage meets them.
+void
+_SortPreorder(const UsdStageRefPtr &stage, SdfPathVector *prims)
+{
+    // Where each stands among its siblings, for the parents of these alone.
+    std::map<SdfPath, std::unordered_map<SdfPath, size_t, SdfPath::Hash>>
+        places;
+    const auto place = [&](const SdfPath &prim) {
+        const auto [found, made] = places.try_emplace(prim.GetParentPath());
+        if (made)
+            if (const UsdPrim parent = stage->GetPrimAtPath(found->first))
+                for (const UsdPrim &child : parent.GetAllChildren())
+                    found->second.emplace(child.GetPath(),
+                                          found->second.size());
+        const auto at = found->second.find(prim);
+        return at == found->second.end() ? found->second.size() : at->second;
+    };
+    std::vector<std::pair<std::vector<size_t>, SdfPath>> order;
+    for (const SdfPath &prim : *prims) {
+        std::vector<size_t> way;
+        for (const SdfPath &above : prim.GetPrefixes())
+            way.push_back(place(above));
+        order.emplace_back(std::move(way), prim);
+    }
+    std::sort(order.begin(), order.end());
+    for (size_t i = 0; i < order.size(); ++i)
+        (*prims)[i] = std::move(order[i].second);
+}
 
 /// Whether the prims at and under \p prim now are parts of shapes, or
 /// float math movers, listed in \p movers, and nothing a compile looks for
@@ -361,11 +405,20 @@ RigExecRigEvaluator::_SpliceCompiledRig()
                 return true;
         return false;
     };
-    for (size_t i = 0; i + 1 < _DigestSegmentCount; ++i)
-        if (names.In(gate.text[i]))
+    const bool mayName =
+        std::any_of(resynced.begin(), resynced.end(), [&](const SdfPath &prim) {
+            return gate.MaySpell(prim.GetString());
+        });
+    for (size_t i = 0;
+         (mayName || _verifySplice) && i + 1 < _DigestSegmentCount; ++i)
+        if (names.In(gate.text[i])) {
+            TF_VERIFY(mayName, "the digest's index lacks a path its text has");
             return refuse("the digest names a changed prim");
-    if (inMovers(names))
+        }
+    if ((mayName || _verifySplice) && inMovers(names)) {
+        TF_VERIFY(mayName, "the digest's index lacks a path its text has");
         return refuse("the digest names a changed prim");
+    }
     // What is connected to one of them says of it what it said.
     for (const auto &[path, text] : connected) {
         if (!names.In(text))
@@ -400,26 +453,29 @@ RigExecRigEvaluator::_SpliceCompiledRig()
     std::set<SdfPath> renewed = _pendingSplice.renewed;
     renewed.insert(chains.shapes.begin(), chains.shapes.end());
     // Whose digest wrote about one of them, by any road.
+    const auto wroteOf = [&](const _CertainFootprint &wrote) {
+        for (const auto &[key, targets] : wrote.targets) {
+            if (renewed.count(key.prim) || _Under(resynced, key.prim))
+                return true;
+            for (const SdfPath &target : targets.targets)
+                if (_Under(resynced, target))
+                    return true;
+        }
+        for (const auto &[path, type] : wrote.sampleCountReads)
+            if (_Under(resynced, path))
+                return true;
+        return false;
+    };
+    // Whether nothing a shape's digest part tells of changed.
+    const auto shapeStands = [&](const SdfPath &shape,
+                                 const _DigestPart &part) {
+        return !renewed.count(shape) && !_Under(resynced, shape) &&
+               !wroteOf(part.certain);
+    };
     std::vector<size_t> blocks;
     for (size_t i = 0; i < gate.blends.size(); ++i) {
-        const auto touches = [&]() {
-            if (_pendingSplice.movers.count(gate.blends[i].mover))
-                return true;
-            const _CertainFootprint &wrote =
-                gate.certain[_DigestSegmentCount + i];
-            for (const auto &[key, targets] : wrote.targets) {
-                if (renewed.count(key.prim) || _Under(resynced, key.prim))
-                    return true;
-                for (const SdfPath &target : targets.targets)
-                    if (_Under(resynced, target))
-                        return true;
-            }
-            for (const auto &[path, type] : wrote.sampleCountReads)
-                if (_Under(resynced, path))
-                    return true;
-            return false;
-        };
-        if (touches())
+        if (_pendingSplice.movers.count(gate.blends[i].mover) ||
+            wroteOf(gate.certain[_DigestSegmentCount + i]))
             blocks.push_back(i);
     }
     for (const SdfPath &mover : _pendingSplice.movers)
@@ -437,15 +493,24 @@ RigExecRigEvaluator::_SpliceCompiledRig()
             mover ? RigExecFindMoverHandler(mover.GetTypeName()) : nullptr;
         if (!handler || !handler->validate)
             return refuse("a mover has no shapes to judge");
+        _BlendBlock &block = gate.blends[i];
+        const std::function<bool(const SdfPath &)> settled =
+            [&](const SdfPath &shape) {
+                const auto part = block.parts.find(shape);
+                return part != block.parts.end() &&
+                       shapeStands(shape, *part->second);
+            };
         SdfPathVector targets;
         std::string error;
         std::vector<std::string> notes;
         // What a compile would refuse or remark on, it is to say itself.
         if (!RigExecMoverTargets(mover, &targets) ||
-            !handler->validate({_stage, mover, targets, handler, &notes},
+            !handler->validate({_stage, mover, targets, handler, &notes,
+                                block.judged ? &settled : nullptr},
                                &error) ||
             !notes.empty())
             return refuse("a compile has something to say of a mover");
+        block.judged = true;
         size_t found = 0;
         for (auto &[target, chain] : _graphChains)
             for (_GraphRevision &revision : chain) {
@@ -528,21 +593,42 @@ RigExecRigEvaluator::_SpliceCompiledRig()
         for (const size_t i : blocks) {
             _BlendBlock &block = gate.blends[i];
             _DigestFootprint wrote;
+            const _DigestKept kept{&block.parts, shapeStands};
             const std::string hash =
-                _ComputeStructureDigest(0, &wrote, block.mover);
+                _ComputeStructureDigest(0, &wrote, block.mover, false, &kept);
             // The movers' segment is the last.
             gate.text[_DigestSegmentCount - 1].replace(block.at, hash.size(),
                                                        hash);
             gate.Cover(wrote);
             gate.certain[_DigestSegmentCount + i] = std::move(wrote.certain);
+            block.parts = std::move(wrote.parts);
         }
         if (!drives.splices.empty()) {
             _DigestFootprint wrote;
+            const auto changed = [&](const SdfPath &path) {
+                return std::any_of(
+                    drives.splices.begin(), drives.splices.end(),
+                    [&path](const RigExecBakedDriveSplice &splice) {
+                        return splice.path == path;
+                    });
+            };
+            _DigestKept kept{&gate.driveParts,
+                             [&](const SdfPath &path, const _DigestPart &) {
+                                 return !changed(path);
+                             }};
+            for (const auto &[path, part] : gate.driveParts)
+                if (!changed(path))
+                    kept.order.push_back(path);
+            for (const RigExecBakedDriveSplice &splice : drives.splices)
+                if (there(splice.path))
+                    kept.order.push_back(splice.path);
+            _SortPreorder(_stage, &kept.order);
             const std::string hash =
-                _ComputeStructureDigest(0, &wrote, SdfPath(), true);
+                _ComputeStructureDigest(0, &wrote, SdfPath(), true, &kept);
             gate.text[0].replace(gate.drivesAt, hash.size(), hash);
             gate.Cover(wrote);
             gate.certain[gate.drivesCertain] = std::move(wrote.certain);
+            gate.driveParts = std::move(wrote.parts);
         }
         const std::string hash = _HashConnectedInputs(connected);
         gate.text[0].replace(gate.connectedAt, hash.size(), hash);
@@ -640,12 +726,30 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
         const auto placed = [](const auto &a, const auto &b) {
             return a.mover == b.mover && a.at == b.at;
         };
+        const auto sameParts = [](const _DigestParts &a,
+                                  const _DigestParts &b) {
+            return std::equal(
+                a.begin(), a.end(), b.begin(), b.end(),
+                [](const auto &x, const auto &y) {
+                    const _CertainFootprint &p = x.second->certain;
+                    const _CertainFootprint &q = y.second->certain;
+                    return x.first == y.first &&
+                           x.second->hash == y.second->hash &&
+                           p.targets.size() == q.targets.size() &&
+                           p.valueReads == q.valueReads &&
+                           p.sampleCountReads == q.sampleCountReads;
+                });
+        };
         if (!std::equal(std::begin(ours.text), std::end(ours.text),
                         std::begin(theirs.text), std::end(theirs.text)) ||
             !std::equal(ours.movers.begin(), ours.movers.end(),
                         theirs.movers.begin(), theirs.movers.end(), placed) ||
             !std::equal(ours.blends.begin(), ours.blends.end(),
-                        theirs.blends.begin(), theirs.blends.end(), placed) ||
+                        theirs.blends.begin(), theirs.blends.end(),
+                        [&](const _BlendBlock &a, const _BlendBlock &b) {
+                            return placed(a, b) && sameParts(a.parts, b.parts);
+                        }) ||
+            !sameParts(ours.driveParts, theirs.driveParts) ||
             ours.connected != theirs.connected ||
             ours.connectedAt != theirs.connectedAt ||
             ours.chainCertain.size() != theirs.chainCertain.size() ||
