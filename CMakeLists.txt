@@ -3066,6 +3066,15 @@ rigexec_add_test(NAME testRigExecKeyEdits COMMAND testRigExecKeyEdits)
 set_property(TEST testRigExecKeyEdits APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
 
+add_executable(testRigExecFirstOpinion tests/testRigExecFirstOpinion.cpp)
+target_link_libraries(testRigExecFirstOpinion PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecFirstOpinion PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecFirstOpinion COMMAND testRigExecFirstOpinion)
+set_property(TEST testRigExecFirstOpinion APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE

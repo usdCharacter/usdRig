@@ -21,6 +21,12 @@ struct RigExecEvaluatorTesting {
     {
         return *e._compileMemo;
     }
+    /// Whether the edits so far leave the structure digest to be computed
+    /// by the next settle: a notice that could move it has come.
+    static bool StructureDirty(const RigExecRigEvaluator &e)
+    {
+        return e._rigState.StructureDirty();
+    }
 };
 
 } // namespace rigExec

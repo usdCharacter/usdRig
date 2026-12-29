@@ -1,0 +1,316 @@
+// The first opinion a layer gives an attribute the rig already has, and the
+// last one going: a value, taken as a value. An evaluator that lives through
+// them holds the program and the poses of one compiled after each, and a
+// snapshot kept through them poses as it does. On a control's channel, on a
+// dial of the rig's own that a shape's weight is connected to, on one a
+// chain's mover reads, and on one nothing reads; as a default and as a spline's first knot; over a default,
+// over time samples and over a spline in the weaker layer; each undone and
+// done again. What changes the rig still compiles: a connection given in the
+// stronger layer, and an input that appears.
+#include "rigExecSpliceSnapshot.h"
+
+#include "rigExec/internal/evaluatorTesting.h"
+#include "rigExecAuthoring/rigBuilder.h"
+
+#include "pxr/base/ts/knot.h"
+#include "pxr/base/ts/spline.h"
+#include "pxr/usd/sdf/attributeSpec.h"
+#include "pxr/usd/sdf/primSpec.h"
+
+using namespace rigExec;
+using namespace rigExecTest;
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+namespace {
+
+const TfToken kDial("avars:dial"), kPin("avars:pin"), kIdle("avars:idle");
+
+TsSpline
+Curve(const UsdAttribute &avar, const std::vector<std::pair<double, float>> &at)
+{
+    const TfType type = avar.GetTypeName().GetType();
+    TsSpline spline(type);
+    for (const auto &[time, value] : at) {
+        TsKnot knot(type);
+        knot.SetTime(time);
+        if (type == TfType::Find<double>())
+            knot.SetValue(double(40.0f * value));
+        else
+            knot.SetValue(value);
+        knot.SetNextInterpolation(TsInterpLinear);
+        spline.SetKnot(knot);
+    }
+    return spline;
+}
+
+VtValue
+Value(const UsdAttribute &avar, float value)
+{
+    return avar.GetTypeName().GetType() == TfType::Find<double>()
+               ? VtValue(double(40.0f * value))
+               : VtValue(value);
+}
+
+/// What the weaker layer holds for the avar before the stronger one speaks.
+enum class Under { Default, Samples, Spline };
+
+const char *
+Name(Under under)
+{
+    return under == Under::Default   ? "a default"
+           : under == Under::Samples ? "time samples"
+                                     : "a spline";
+}
+
+struct Counts {
+    size_t steps = 0, compiled = 0, suspect = 0;
+};
+
+/// The stronger layer's first opinion on \p avar and its last one going,
+/// over what \p under names in the weaker.
+void
+Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
+         Under under, const std::string &what, bool read, Counts *counts)
+{
+    const SdfLayerHandle weak = s.stage->GetRootLayer();
+    const SdfLayerHandle strong = s.stage->GetSessionLayer();
+    const std::string at = what + ", over " + Name(under) + ": ";
+    // \p value: nothing but a default changes, over a default, of an avar
+    // the program reads each frame, so the digest is not even to be asked.
+    // One nothing reads is left to it: no one knows what holds a query.
+    const auto step = [&](const std::string &name, bool value) {
+        const size_t builds = living.Evaluator().GetBakedProgramBuildCount();
+        const bool suspect =
+            RigExecEvaluatorTesting::StructureDirty(living.Evaluator());
+        if (std::getenv("RIGEXEC_TEST_TRACE"))
+            std::printf("step %s%s%s\n", at.c_str(), name.c_str(),
+                        suspect ? " (left to the digest)" : "");
+        living.Step(at + name);
+        snapshot.Check(at + name);
+        ++counts->steps;
+        const bool built =
+            living.Evaluator().GetBakedProgramBuildCount() != builds;
+        counts->compiled += built;
+        counts->suspect += suspect;
+        if (value && read && under == Under::Default && (built || suspect)) {
+            ++failures;
+            std::printf("FAIL %s%s: %s\n", at.c_str(), name.c_str(),
+                        built ? "compiled" : "left to the structure digest");
+        }
+    };
+    // What the weaker layer holds.
+    s.stage->SetEditTarget(weak);
+    if (under == Under::Samples) {
+        for (const double time : {1.0, 5.0, 9.0})
+            avar.Set(Value(avar, float(0.08 * time)), UsdTimeCode(time));
+    } else if (under == Under::Spline) {
+        avar.ClearDefault();
+        avar.SetSpline(Curve(avar, {{1.0, 0.2f}, {8.0, 0.7f}}));
+    }
+    s.stage->SetEditTarget(strong);
+    step("the weaker layer's", false);
+    const auto gone = [&] {
+        if (const SdfPrimSpecHandle prim =
+                strong->GetPrimAtPath(avar.GetPrimPath()))
+            if (const SdfPropertySpecHandle spec =
+                    strong->GetPropertyAtPath(avar.GetPath()))
+                prim->RemoveProperty(spec);
+    };
+    std::vector<SdfLayerRefPtr> history{s.Copy()};
+    const std::vector<std::pair<const char *, std::function<void()>>> edits = {
+        {"a first value", [&] { avar.Set(Value(avar, 0.3f)); }},
+        {"a value over it", [&] { avar.Set(Value(avar, 0.55f)); }},
+        {"the value gone", gone},
+        {"a first knot", [&] { avar.SetSpline(Curve(avar, {{2.0, 0.4f}})); }},
+        {"a second knot",
+         [&] { avar.SetSpline(Curve(avar, {{2.0, 0.4f}, {7.0, 0.8f}})); }},
+        {"the curve gone", gone}};
+    // The first three, and the undo and redo that stay among them, write
+    // nothing but a default.
+    for (size_t i = 0; i < edits.size(); ++i) {
+        edits[i].second();
+        step(edits[i].first, i < 3);
+        history.push_back(s.Copy());
+    }
+    for (size_t i = history.size() - 1; i-- > 0;) {
+        s.Restore(history[i]);
+        step(std::string(edits[i].first) + ", undone", i < 3);
+    }
+    for (size_t i = 1; i < history.size(); ++i) {
+        s.Restore(history[i]);
+        step(std::string(edits[i - 1].first) + ", done again", i < 4);
+    }
+    // The weaker layer as it was.
+    s.stage->SetEditTarget(weak);
+    if (under == Under::Samples) {
+        for (const double time : {1.0, 5.0, 9.0})
+            avar.ClearAtTime(UsdTimeCode(time));
+    } else if (under == Under::Spline) {
+        if (const SdfAttributeSpecHandle spec =
+                weak->GetAttributeAtPath(avar.GetPath()))
+            spec->ClearField(TfToken("spline"));
+        avar.Set(Value(avar, 0.5f));
+    }
+    s.stage->SetEditTarget(strong);
+    step("the weaker layer's as before", false);
+}
+
+struct Rig {
+    Scene s{Large()};
+    UsdAttribute dial, pin, idle, channel;
+
+    /// \p solved: with a solver between the joints, so that the digest
+    /// writes what the elbow's pose asks for: its channels, not its dials.
+    explicit Rig(bool solved = true)
+    {
+        const UsdPrim elbow = s.stage->GetPrimAtPath(kShapeElbow);
+        dial = elbow.CreateAttribute(kDial, SdfValueTypeNames->Float);
+        dial.Set(0.5f);
+        RigExecDriveShape(s.stage, s.Shapes()[0].path, dial.GetPath());
+        // As a limb's pin is read: by a mover of a chain, which nothing of
+        // the joint's pose asks for.
+        pin = elbow.CreateAttribute(kPin, SdfValueTypeNames->Float);
+        pin.Set(0.75f);
+        RigExecRigBuilder builder = RigExecRigBuilder::Create(s.stage, s.rig);
+        if (solved)
+            builder.AddTwistDistribution("Twist", kShapeElbow, kWrist, 1);
+        RigExecFloatMathMoverHandle scaled =
+            builder
+                .NewMoverChain("PinWeight",
+                               s.Shapes()[1].path.AppendProperty(kWeight))
+                .AddFloatMathMover("Pin", TfToken("multiply"), 1.0f);
+        CHECK(scaled.GetPrim()
+                  .GetAttribute(TfToken("inputs:value"))
+                  .SetConnections({pin.GetPath()}));
+        idle = elbow.CreateAttribute(kIdle, SdfValueTypeNames->Float);
+        idle.Set(0.25f);
+        channel = s.stage->GetAttributeAtPath(
+            kWrist.AppendProperty(TfToken("avars:rz")));
+        CHECK(dial && pin && idle && channel);
+        CHECK(dial.IsCustom() && pin.IsCustom() && idle.IsCustom());
+    }
+};
+
+void
+TestOpinions(Under under)
+{
+    Rig rig;
+    Living living(&rig.s);
+    Snapshot snapshot(&living);
+    // A key on a free control leaves another program that poses the same.
+    living.samePrograms = false;
+    for (const auto &[what, avar, read] :
+         std::vector<std::tuple<const char *, UsdAttribute, bool>>{
+             {"a control's channel", rig.channel, true},
+             {"a dial a weight reads", rig.dial, false},
+             {"a dial a chain's mover reads", rig.pin, false},
+             {"a dial nothing reads", rig.idle, false}}) {
+        // A channel with time samples is another test's (KeyEdits).
+        if (under != Under::Default && avar == rig.channel)
+            continue;
+        Counts counts;
+        Opinions(rig.s, living, snapshot, avar, under, what, read, &counts);
+        std::printf("%s, over %s: %zu of %zu steps compiled, %zu left to the "
+                    "digest\n",
+                    what, Name(under), counts.compiled, counts.steps,
+                    counts.suspect);
+    }
+    std::printf("the snapshot: kept %zu, patched %zu, frozen %zu; warmed "
+                "frames served %zu\n",
+                snapshot.kept, snapshot.renewed, snapshot.frozen,
+                snapshot.served);
+}
+
+/// What a first opinion may not hide: the rig is another one. With the
+/// elbow's pose asked for by a solver, and by none.
+void
+TestStructure(bool solved)
+{
+    Rig rig(solved);
+    Living living(&rig.s);
+    Snapshot snapshot(&living);
+    rig.s.stage->SetEditTarget(rig.s.stage->GetSessionLayer());
+    const auto suspect = [&] {
+        return RigExecEvaluatorTesting::StructureDirty(living.Evaluator());
+    };
+    // The stronger layer's first opinion on the dial is a connection.
+    size_t builds = living.Evaluator().GetBakedProgramBuildCount();
+    rig.dial.AddConnection(rig.idle.GetPath());
+    CHECK(suspect());
+    living.Step("a connection in the stronger layer");
+    snapshot.Check("a connection in the stronger layer");
+    CHECK(living.Evaluator().GetBakedProgramBuildCount() != builds);
+    builds = living.Evaluator().GetBakedProgramBuildCount();
+    rig.s.stage->GetSessionLayer()
+        ->GetPrimAtPath(kShapeElbow)
+        ->RemoveProperty(rig.s.stage->GetSessionLayer()->GetPropertyAtPath(
+            rig.dial.GetPath()));
+    CHECK(suspect());
+    living.Step("the connection gone");
+    snapshot.Check("the connection gone");
+    CHECK(living.Evaluator().GetBakedProgramBuildCount() != builds);
+    // The same on a prim no pose asks for: a shape's weight, which the
+    // program reads each frame. The spec that goes names no field. The
+    // digest is asked; the program may take the weight's source in place.
+    const UsdAttribute weight = rig.s.Weight(rig.s.Shapes()[2].path);
+    weight.AddConnection(rig.idle.GetPath());
+    CHECK(suspect());
+    living.Step("a weight connected in the stronger layer");
+    snapshot.Check("a weight connected in the stronger layer");
+    rig.s.stage->GetSessionLayer()
+        ->GetPrimAtPath(weight.GetPrimPath())
+        ->RemoveProperty(rig.s.stage->GetSessionLayer()->GetPropertyAtPath(
+            weight.GetPath()));
+    CHECK(suspect());
+    living.Step("the weight's connection gone");
+    snapshot.Check("the weight's connection gone");
+    // An attribute that was not there, of the kind the rig reads as an
+    // input of the joint: the digest has to be asked.
+    const UsdAttribute input =
+        rig.s.stage->GetPrimAtPath(kShapeElbow)
+            .CreateAttribute(TfToken("avars:added"), SdfValueTypeNames->Float,
+                             /*custom=*/false);
+    input.Set(0.1f);
+    CHECK(suspect());
+    living.Step("an input that appears");
+    snapshot.Check("an input that appears");
+    // And the stronger layer retyping the dial.
+    SdfAttributeSpec::New(
+        rig.s.stage->GetSessionLayer()->GetPrimAtPath(kShapeElbow),
+        kIdle.GetString(), SdfValueTypeNames->Double, SdfVariabilityVarying,
+        /*custom=*/true);
+    CHECK(suspect());
+    living.Step("a dial retyped in the stronger layer");
+}
+
+} // namespace
+
+int
+main(int, char **)
+{
+    // A verify hook that aborts leaves the steps before it to be read.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    PlugRegistry::GetInstance().RegisterPlugins(
+        TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
+    const std::vector<std::function<void()>> tests = {
+        [] { TestOpinions(Under::Default); },
+        [] { TestOpinions(Under::Samples); },
+        [] { TestOpinions(Under::Spline); }, [] { TestStructure(true); },
+        [] { TestStructure(false); }};
+    for (const auto &test : tests) {
+        try {
+            test();
+        } catch (const std::exception &error) {
+            ++failures;
+            std::printf("FAIL after %s: %s\n", Living::last.c_str(),
+                        error.what());
+        }
+    }
+    if (failures) {
+        std::printf("%d failure(s)\n", failures);
+        return 1;
+    }
+    std::printf("OK\n");
+    return 0;
+}

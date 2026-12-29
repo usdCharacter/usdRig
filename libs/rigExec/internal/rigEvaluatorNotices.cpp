@@ -531,8 +531,10 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     };
     // What the digest wrote about this attribute's prim: whether it listed
     // the prim's attributes, and the type it wrote for this one if so.
-    const auto listed = [this](const SdfPath &path, const TfToken **type) {
+    const auto listed = [this](const SdfPath &path, const TfToken **type,
+                               const SdfPathVector **sources) {
         *type = nullptr;
+        *sources = nullptr;
         bool prim = false;
         for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
             prim = prim || certain.closurePrims.count(path.GetPrimPath()) > 0;
@@ -540,8 +542,37 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             if (found != certain.closureAttributes.end()) {
                 *type = &found->second;
             }
+            const auto connected = certain.closureConnections.find(path);
+            if (connected != certain.closureConnections.end()) {
+                *sources = &connected->second;
+            }
         }
         return prim;
+    };
+    // A spec that goes names no field, and may have held a connection. What
+    // the digest wrote of every connected input that is this attribute, or
+    // is led through it to its source, is written again and must read the
+    // same; and it may not be a connected input the digest has not seen.
+    const auto rewired = [this](const UsdAttribute &attribute) {
+        const std::map<SdfPath, std::string> &connected =
+            _rigState.digestGate.connected;
+        const SdfPath path = attribute.GetPath();
+        if (attribute.HasAuthoredConnections() && !connected.count(path)) {
+            return true;
+        }
+        const std::string &name = path.GetString();
+        for (const auto &[input, text] : connected) {
+            if (text.find(name) == std::string::npos) {
+                continue;
+            }
+            const auto now = _DigestConnectedInputs(
+                _stage->GetPrimAtPath(input.GetPrimPath()), nullptr);
+            const auto found = now.find(input);
+            if (found == now.end() || found->second != text) {
+                return true;
+            }
+        }
+        return false;
     };
     bool sawValue = false;
     // A property resync is a spec appearing or going away under a value --
@@ -565,13 +596,21 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         }
         const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
         if (!attribute ||
-            samplesMoved(path, notice.GetChangedFields(path), attribute)) {
+            samplesMoved(path, notice.GetChangedFields(path), attribute) ||
+            rewired(attribute)) {
             return false;
         }
         const TfToken *type = nullptr;
-        if (listed(path, &type) &&
-            (!type || *type != attribute.GetTypeName().GetAsToken())) {
-            return false; // appeared on, or retyped on, a listed prim
+        const SdfPathVector *sources = nullptr;
+        if (listed(path, &type, &sources)) {
+            if (!type || *type != attribute.GetTypeName().GetAsToken()) {
+                return false; // appeared on, or retyped on, a listed prim
+            }
+            // And connected as the listing has it.
+            if (_AuthoredConnections(attribute) !=
+                (sources ? *sources : SdfPathVector())) {
+                return false;
+            }
         }
         sawValue = true;
     }
