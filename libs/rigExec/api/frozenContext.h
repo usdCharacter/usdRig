@@ -1008,6 +1008,15 @@ RigExecBuildBurstSampleCache(const RigExecBakedProgram &program,
                              RigExecBurstSampleCache *cache,
                              std::string *error = nullptr);
 
+/// Reads what the samplers keep between calls, for about \p milliseconds or to
+/// the end when that is 0: every read of \p evaluator's program that cannot
+/// move with the time, at \p time's Default-ness. True once all is kept; the
+/// next call goes on, and over what an edit in between moved. A sampler reads
+/// for itself what was not prepared, so calling this only moves the time: the
+/// samples are the same. UI thread only.
+bool RigExecPrepareFrameSampling(const RigExecRigEvaluator &evaluator,
+                                 UsdTimeCode time, double milliseconds);
+
 /// Samples exactly as RigExecSampleFrameInputsWithChainBindings, but
 /// through \p cache: no currency re-verification, and the time-invariant
 /// reads that the plain sampler's shared table does not hold served from the

@@ -13,11 +13,14 @@
 #include "pxr/base/work/loops.h"
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <set>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 
 namespace rigExec {
 
@@ -112,6 +115,46 @@ struct RigExecFrozenSamplerMemo {
     std::array<std::shared_ptr<const RigExecFrameDigestOrder>, 4> orders;
     /// The last vector's static marks (RigExecFrameInputs::staticEntries).
     std::shared_ptr<const std::vector<int32_t>> staticEntries;
+
+    /// Per constraint and channel, its operator array where one read cannot
+    /// move with the time, once asked. A burst's first frame takes it here.
+    struct HeldArray {
+        uint8_t state = kUnknown;
+        RigExecSampledInput sample;
+    };
+    std::vector<std::array<HeldArray, 4>> arrays;
+
+    /// The memo of the next state while its held reads are taken: this one
+    /// stands beside it, for the reads no edit moved, until they all are.
+    struct Build;
+    std::shared_ptr<Build> build;
+    /// How far RigExecPrepareFrameSampling came under this state: the next
+    /// transport row and constraint, the raw reads the rows share, and
+    /// whether all is held.
+    using RawKey = std::tuple<SdfPath, RigExecRevisionLeafType,
+                              RigExecRevisionLeafTime, bool>;
+    size_t preparedRows = 0, preparedArrays = 0;
+    std::map<RawKey, VtValue> preparedRaw;
+    bool preparedHeads = false, prepared = false;
+};
+
+struct RigExecFrozenSamplerMemo::Build {
+    RigExecFrozenSamplerMemo next;
+    std::shared_ptr<RigExecFrozenStaticSamples> table;
+    /// Which reads of the standing memo are kept, and the paths edited since.
+    bool keepProviders = false, keepUnedited = false;
+    std::vector<SdfPath> edited;
+    /// The provider leaves read again, and what they read, side by side.
+    struct ProviderRead {
+        std::vector<RigExecSampledInput> sample;
+        uint64_t level1 = 0;
+        bool digestible = false;
+    };
+    std::vector<size_t> readProviders;
+    std::vector<ProviderRead> providerReads;
+    /// The kind of read under way, in table order, and the next of it.
+    enum Kind { Providers, Fields, Sources, Chains } kind = Providers;
+    size_t at = 0;
 };
 
 using namespace frozenDetail;
@@ -446,6 +489,9 @@ _SampleBinding(const RigExecBakedInput<T> &input,
 // A stage read and its digest take a few microseconds, so fewer than this many
 // stay on the calling thread and no slice is smaller.
 constexpr size_t kReadGrain = 64;
+
+// How many of them are taken between two looks at the clock.
+constexpr size_t kReadsBetweenLooks = 1024;
 
 // Runs \p range over \p count independent reads, on the pool where it may.
 template <class Range>
@@ -1090,87 +1136,101 @@ _SampleAttribute(const SdfPath &key, const UsdAttribute &attribute,
     out->Add(key, value, hasValue, false, blocked);
 }
 
-// \p B's sampler memo for the state \p time samples under (see
-// RigExecFrozenSamplerMemo). Past a change of that state the transport
-// rows are forgotten and the held reads are taken again: each provider and
-// weight-field leaf, source-backed binding, chain or derived base and
-// blend channel read whose read cannot move with the time, asked as the
-// live samplers ask it (RigExecRevisionLeafHops, or the query's own
-// variance), is read once here, at \p time and with no override or
-// upstream value, and becomes a table entry with its level-1 digest.
-// Owning thread only.
-RigExecFrozenSamplerMemo &
-_FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
-                   const RigExecBakedProgramImpl &B, UsdTimeCode time)
+// Whether \p memo is sized as the program's tables: a reshaped program is read
+// again rather than indexed past the memo's end.
+bool
+_MemoShaped(const RigExecFrozenSamplerMemo &memo,
+            const RigExecBakedProgramImpl &B)
+{
+    return memo.providerEntries.size() == B.providerFrozenKeys.size() &&
+           memo.fieldEntries.size() == B.weightObjects.size() &&
+           memo.revisionRows.size() == B.revisionIndex.size() &&
+           memo.derivedRows.size() == B.derivedIndex.size() &&
+           memo.sourceDouble.size() == B.leaves.Of<double>().value.size() &&
+           memo.sourceVec3d.size() == B.leaves.Of<GfVec3d>().value.size() &&
+           memo.chainBase.size() == B.chains.size();
+}
+
+// Asked before each piece of work: whether the time is up. Never the first
+// time, so that every step goes on, however short.
+struct _Until {
+    std::chrono::steady_clock::time_point stop;
+    bool begun = false;
+
+    bool operator()()
+    {
+        return std::exchange(begun, true) &&
+               stop != std::chrono::steady_clock::time_point::max() &&
+               std::chrono::steady_clock::now() >= stop;
+    }
+};
+
+// Begins the memo of the state \p serial and \p time name, beside \p old.
+std::shared_ptr<RigExecFrozenSamplerMemo::Build>
+_BeginMemo(const RigExecRigEvaluator &evaluator,
+           const RigExecBakedProgramImpl &B, UsdTimeCode time, uint64_t serial,
+           const RigExecFrozenSamplerMemo &old)
 {
     using Memo = RigExecFrozenSamplerMemo;
-    // One memo per Default-ness: a switch between them keeps the other's.
-    std::shared_ptr<Memo> &slot = B.frozenSamplerMemo[time.IsDefault() ? 1 : 0];
-    if (!slot) {
-        slot = std::make_shared<Memo>();
-    }
-    Memo &memo = *slot;
-    memo.verify = B.verifyFrozenStatic;
-    const uint64_t serial = evaluator.GetStageEditSerial();
-    // Sized as the program's tables, so a reshaped program is read again
-    // rather than indexed past the memo's end.
-    const bool shaped =
-        memo.providerEntries.size() == B.providerFrozenKeys.size() &&
-        memo.fieldEntries.size() == B.weightObjects.size() &&
-        memo.revisionRows.size() == B.revisionIndex.size() &&
-        memo.derivedRows.size() == B.derivedIndex.size() &&
-        memo.sourceDouble.size() == B.leaves.Of<double>().value.size() &&
-        memo.sourceVec3d.size() == B.leaves.Of<GfVec3d>().value.size() &&
-        memo.chainBase.size() == B.chains.size();
-    if (memo.built && shaped && memo.stamp == B.programStamp &&
-        memo.serial == serial && memo.atDefault == time.IsDefault()) {
-        return memo;
-    }
-    const bool sameState = memo.built && shaped &&
-                           memo.stamp == B.programStamp &&
-                           memo.atDefault == time.IsDefault();
-    const bool keepProviders =
-        sameState &&
-        memo.providerEditSerial.size() == B.providerFrozenKeys.size() &&
+    auto begun = std::make_shared<Memo::Build>();
+    Memo::Build &build = *begun;
+    Memo &memo = build.next;
+    const bool sameState = old.built && _MemoShaped(old, B) &&
+                           old.stamp == B.programStamp &&
+                           old.atDefault == time.IsDefault();
+    build.keepProviders =
+        sameState && old.samples &&
+        old.providerEditSerial.size() == B.providerFrozenKeys.size() &&
         B.providerLeafEditSerial.size() == B.providerFrozenKeys.size();
     // Past value edits alone, a read whose hops no edited path stands on
     // reads what it read then: it is kept, and only the rest are read again.
-    std::vector<SdfPath> edited;
-    const bool keepUnedited =
-        sameState && memo.samples &&
-        evaluator.GetValueEditsSince(memo.serial, &edited);
-    const auto oldSamples = memo.samples;
-    const auto oldProviderEntries = std::move(memo.providerEntries);
-    const auto oldProviderSerial = std::move(memo.providerEditSerial);
-    const auto oldFieldEntries = std::move(memo.fieldEntries);
-    const auto oldFieldHops = std::move(memo.fieldHops);
-    const auto oldChainBase = std::move(memo.chainBase);
-    const auto oldDerivedBase = std::move(memo.derivedBase);
-    const auto oldBlend = std::move(memo.blend);
-    memo.providerEditSerial = B.providerLeafEditSerial;
-    memo.groups.clear();
-    memo.groupEntries.clear();
+    build.keepUnedited =
+        sameState && old.samples &&
+        evaluator.GetValueEditsSince(old.serial, &build.edited);
+    build.table = std::make_shared<RigExecFrozenStaticSamples>();
     memo.built = true;
     memo.stamp = B.programStamp;
     memo.serial = serial;
     memo.atDefault = time.IsDefault();
-    if (keepUnedited) {
-        for (auto *rows : {&memo.revisionRows, &memo.derivedRows}) {
-            for (Memo::Row &row : *rows) {
-                for (size_t k = 0; k < row.state.size(); ++k) {
-                    if (row.state[k] != Memo::kUnknown &&
-                        _HopsTouched(row.hops[k], edited)) {
-                        row.state[k] = Memo::kUnknown;
-                        row.values[k] = VtValue();
-                    }
-                }
-            }
+    memo.providerEditSerial = B.providerLeafEditSerial;
+    memo.providerEntries.assign(B.providerFrozenKeys.size(), Memo::kPerFrame);
+    memo.fieldEntries.assign(B.weightObjects.size(), {});
+    memo.fieldHops.assign(B.weightObjects.size(), {});
+    memo.chainBase.assign(B.chains.size(), Memo::kPerFrame);
+    memo.derivedBase.assign(B.chains.size(), {});
+    memo.blend.assign(B.chains.size(), {});
+    for (size_t k = 0; k < B.providerFrozenKeys.size(); ++k) {
+        if (build.keepProviders &&
+            old.providerEditSerial[k] == B.providerLeafEditSerial[k]) {
+            continue;
         }
-    } else {
-        memo.revisionRows.assign(B.revisionIndex.size(), Memo::Row());
-        memo.derivedRows.assign(B.derivedIndex.size(), Memo::Row());
+        if (!B.providerLeaves.attributes[k].IsValid() ||
+            B.providerFrozenKeys[k].IsEmpty()) {
+            memo.providerEntries[k] = Memo::kNoSample;
+            continue;
+        }
+        build.readProviders.push_back(k);
     }
-    auto table = std::make_shared<RigExecFrozenStaticSamples>();
+    build.providerReads.resize(build.readProviders.size());
+    return begun;
+}
+
+// Goes on with \p begun, the memo that follows \p stood, until \p stop: true once
+// every held read is taken, in the table's order.
+bool
+_StepMemo(const RigExecBakedProgramImpl &B, UsdTimeCode time,
+          const RigExecFrozenSamplerMemo &stood,
+          std::chrono::steady_clock::time_point stop,
+          RigExecFrozenSamplerMemo::Build *begun)
+{
+    using Memo = RigExecFrozenSamplerMemo;
+    Memo::Build &build = *begun;
+    Memo &memo = build.next;
+    const std::vector<SdfPath> &edited = build.edited;
+    const bool keepProviders = build.keepProviders;
+    const bool keepUnedited = build.keepUnedited;
+    _Until late{stop};
+    const std::shared_ptr<RigExecFrozenStaticSamples> &table = build.table;
     const auto add = [&table](RigExecSampledInput sample) {
         const int32_t entry = int32_t(table->samples.size());
         sample.staticSample = entry;
@@ -1181,178 +1241,201 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
     };
     // The old table's \p entry carried into the new one, digests and all;
     // kPerFrame and kNoSample carry as they are.
-    const auto keep = [&table, &oldSamples](int32_t entry) {
+    const auto keep = [&table, &stood](int32_t entry) {
         if (entry < 0) {
             return entry;
         }
         const int32_t kept = int32_t(table->samples.size());
-        auto sample = oldSamples->samples[size_t(entry)];
+        auto sample = stood.samples->samples[size_t(entry)];
         sample.staticSample = kept;
         table->samples.push_back(std::move(sample));
-        table->level1.push_back(oldSamples->level1[size_t(entry)]);
-        table->digestible.push_back(oldSamples->digestible[size_t(entry)]);
+        table->level1.push_back(stood.samples->level1[size_t(entry)]);
+        table->digestible.push_back(stood.samples->digestible[size_t(entry)]);
         return kept;
     };
     RigExecFrameInputs read;
-    const RigExecBakedPathLeaves &providers = B.providerLeaves;
-    memo.providerEntries.assign(B.providerFrozenKeys.size(), Memo::kPerFrame);
-    std::vector<size_t> readProviders;
-    for (size_t k = 0; k < B.providerFrozenKeys.size(); ++k) {
-        if (keepProviders && oldSamples &&
-            oldProviderSerial[k] == B.providerLeafEditSerial[k]) {
-            continue;
+    if (build.kind == Memo::Build::Providers) {
+        // The reads are independent, so they and their digests are taken on
+        // the pool; the table is filled after them in leaf order.
+        const RigExecBakedPathLeaves &providers = B.providerLeaves;
+        const std::vector<size_t> &readProviders = build.readProviders;
+        const auto readRange = [&](size_t begin, size_t end) {
+            std::vector<SdfPath> hops;
+            for (size_t i = begin; i < end; ++i) {
+                const size_t k = readProviders[i];
+                const UsdAttribute &attribute = providers.attributes[k];
+                bool varying = false;
+                RigExecRevisionLeafHops(providers.decl.keys[k], attribute,
+                                        &hops, &varying);
+                if (varying) {
+                    continue;
+                }
+                Memo::Build::ProviderRead &out = build.providerReads[i];
+                RigExecFrameInputs one;
+                _SampleAttribute(B.providerFrozenKeys[k], attribute, time,
+                                 &one);
+                out.sample = std::move(one.values);
+                out.level1 = RigExecSampleDigest(out.sample.back());
+                out.digestible = RigExecSampleDigestible(out.sample.back());
+            }
+        };
+        while (build.at < readProviders.size()) {
+            const size_t begin = build.at;
+            const size_t count =
+                std::min(kReadsBetweenLooks, readProviders.size() - begin);
+            _ForEachRead(count, [&](size_t first, size_t last) {
+                readRange(begin + first, begin + last);
+            });
+            build.at += count;
+            if (late()) {
+                return false;
+            }
         }
-        if (!providers.attributes[k].IsValid() ||
-            B.providerFrozenKeys[k].IsEmpty()) {
-            memo.providerEntries[k] = Memo::kNoSample;
-            continue;
+        for (size_t k = 0, i = 0; k < B.providerFrozenKeys.size(); ++k) {
+            if (i < readProviders.size() && readProviders[i] == k) {
+                Memo::Build::ProviderRead &taken = build.providerReads[i++];
+                if (taken.sample.empty()) {
+                    continue;
+                }
+                const int32_t entry = int32_t(table->samples.size());
+                taken.sample.back().staticSample = entry;
+                table->samples.push_back(std::move(taken.sample.back()));
+                table->level1.push_back(taken.level1);
+                table->digestible.push_back(taken.digestible ? 1 : 0);
+                memo.providerEntries[k] = entry;
+            } else if (memo.providerEntries[k] != Memo::kNoSample) {
+                memo.providerEntries[k] = keep(stood.providerEntries[k]);
+            }
         }
-        readProviders.push_back(k);
+        build.kind = Memo::Build::Fields;
+        build.at = 0;
     }
-    // The reads are independent, so they and their digests are taken on the
-    // pool; the table is filled below in leaf order.
-    struct ProviderRead {
-        std::vector<RigExecSampledInput> sample;
-        uint64_t level1 = 0;
-        bool digestible = false;
-    };
-    std::vector<ProviderRead> providerReads(readProviders.size());
-    const auto readRange = [&](size_t begin, size_t end) {
-        std::vector<SdfPath> hops;
-        for (size_t i = begin; i < end; ++i) {
-            const size_t k = readProviders[i];
-            const UsdAttribute &attribute = providers.attributes[k];
-            bool varying = false;
-            RigExecRevisionLeafHops(providers.decl.keys[k], attribute, &hops,
-                                    &varying);
-            if (varying) {
-                continue;
+    if (build.kind == Memo::Build::Fields) {
+        for (size_t &o = build.at; o < B.weightObjects.size(); ++o) {
+            if (late()) {
+                return false;
             }
-            ProviderRead &out = providerReads[i];
-            RigExecFrameInputs one;
-            _SampleAttribute(B.providerFrozenKeys[k], attribute, time, &one);
-            out.sample = std::move(one.values);
-            out.level1 = RigExecSampleDigest(out.sample.back());
-            out.digestible = RigExecSampleDigestible(out.sample.back());
-        }
-    };
-    _ForEachRead(readProviders.size(), readRange);
-    for (size_t k = 0, i = 0; k < B.providerFrozenKeys.size(); ++k) {
-        if (i < readProviders.size() && readProviders[i] == k) {
-            ProviderRead &taken = providerReads[i++];
-            if (taken.sample.empty()) {
-                continue;
+            const RigExecBakedProgramImpl::WeightObject &object =
+                B.weightObjects[o];
+            const RigExecBakedPathLeaves &leaves = object.fieldLeaves;
+            const size_t n = leaves.decl.keys.size();
+            memo.fieldEntries[o].assign(n, Memo::kPerFrame);
+            memo.fieldHops[o].assign(n, std::vector<SdfPath>());
+            const bool keepObject = keepUnedited &&
+                                    o < stood.fieldEntries.size() &&
+                                    stood.fieldEntries[o].size() == n &&
+                                    stood.fieldHops[o].size() == n;
+            for (size_t k = 0; k < n; ++k) {
+                const RigExecRevisionLeafKey &key = leaves.decl.keys[k];
+                if (key.path.IsEmpty() ||
+                    key.flavour != RigExecRevisionLeafFlavour::Raw) {
+                    continue;
+                }
+                if (keepObject &&
+                    !_HopsTouched(stood.fieldHops[o][k], edited)) {
+                    memo.fieldEntries[o][k] = keep(stood.fieldEntries[o][k]);
+                    memo.fieldHops[o][k] = stood.fieldHops[o][k];
+                    continue;
+                }
+                bool varying = false;
+                RigExecRevisionLeafHops(key, leaves.attributes[k],
+                                        &memo.fieldHops[o][k], &varying);
+                if (varying) {
+                    continue;
+                }
+                const VtValue value = RigExecSampleRevisionLeaf(
+                    key, leaves.attributes[k], nullptr, time, nullptr);
+                read.values.clear();
+                read.Add(object.fieldFrozenKeys[k], value, !value.IsEmpty());
+                memo.fieldEntries[o][k] = add(std::move(read.values.back()));
             }
-            const int32_t entry = int32_t(table->samples.size());
-            taken.sample.back().staticSample = entry;
-            table->samples.push_back(std::move(taken.sample.back()));
-            table->level1.push_back(taken.level1);
-            table->digestible.push_back(taken.digestible ? 1 : 0);
-            memo.providerEntries[k] = entry;
-        } else if (memo.providerEntries[k] != Memo::kNoSample) {
-            memo.providerEntries[k] = keep(oldProviderEntries[k]);
         }
+        build.kind = Memo::Build::Sources;
+        build.at = 0;
     }
-    memo.fieldEntries.assign(B.weightObjects.size(), {});
-    memo.fieldHops.assign(B.weightObjects.size(), {});
-    for (size_t o = 0; o < B.weightObjects.size(); ++o) {
-        const RigExecBakedProgramImpl::WeightObject &object =
-            B.weightObjects[o];
-        const RigExecBakedPathLeaves &leaves = object.fieldLeaves;
-        const size_t n = leaves.decl.keys.size();
-        memo.fieldEntries[o].assign(n, Memo::kPerFrame);
-        memo.fieldHops[o].assign(n, std::vector<SdfPath>());
-        const bool keepObject = keepUnedited && o < oldFieldEntries.size() &&
-                                oldFieldEntries[o].size() == n &&
-                                oldFieldHops[o].size() == n;
-        for (size_t k = 0; k < n; ++k) {
-            const RigExecRevisionLeafKey &key = leaves.decl.keys[k];
-            if (key.path.IsEmpty() ||
-                key.flavour != RigExecRevisionLeafFlavour::Raw) {
-                continue;
+    if (build.kind == Memo::Build::Sources) {
+        // Source-backed bindings: _SampleBinding's query read, a single-hop
+        // raw read held while the query cannot vary with the time. Under the
+        // same program and Default-ness an entry is kept while its leaf has not
+        // been marked since it was read: every edit that reaches the input
+        // marks it (the live sampler's own rule).
+        const size_t nDouble = B.leaves.Of<double>().value.size();
+        const size_t nVec3d = B.leaves.Of<GfVec3d>().value.size();
+        const bool keepSources = keepProviders &&
+                                 stood.sourceDoubleSerial.size() == nDouble &&
+                                 stood.sourceVec3dSerial.size() == nVec3d;
+        if (build.at == 0) {
+            memo.sourceDouble.assign(nDouble, Memo::kPerFrame);
+            memo.sourceVec3d.assign(nVec3d, Memo::kPerFrame);
+            memo.sourceDoubleSerial.assign(nDouble, 0);
+            memo.sourceVec3dSerial.assign(nVec3d, 0);
+            for (size_t k = 0; k < nDouble; ++k) {
+                memo.sourceDoubleSerial[k] =
+                    RigExecBakedPoolLeafEditSerial(B.leaves.Of<double>(), k);
             }
-            if (keepObject && !_HopsTouched(oldFieldHops[o][k], edited)) {
-                memo.fieldEntries[o][k] = keep(oldFieldEntries[o][k]);
-                memo.fieldHops[o][k] = oldFieldHops[o][k];
-                continue;
+            for (size_t k = 0; k < nVec3d; ++k) {
+                memo.sourceVec3dSerial[k] =
+                    RigExecBakedPoolLeafEditSerial(B.leaves.Of<GfVec3d>(), k);
             }
-            bool varying = false;
-            RigExecRevisionLeafHops(key, leaves.attributes[k],
-                                    &memo.fieldHops[o][k], &varying);
-            if (varying) {
-                continue;
+        }
+        // The visitor does not start in the middle: past the inputs done it only
+        // counts.
+        size_t visited = 0;
+        bool whole = true;
+        _ForEachPatchableInput(B, [&](const auto &input) {
+            const size_t place = visited++;
+            if (place < build.at || !whole) {
+                return;
             }
-            const VtValue value = RigExecSampleRevisionLeaf(
-                key, leaves.attributes[k], nullptr, time, nullptr);
+            if (place % 16 == 0 && place > build.at && late()) {
+                build.at = place;
+                whole = false;
+                return;
+            }
+            using T = std::decay_t<decltype(input.constant)>;
+            std::vector<int32_t> *entries = nullptr;
+            const std::vector<int32_t> *oldEntries = nullptr;
+            const std::vector<uint64_t> *oldSerials = nullptr;
+            const std::vector<uint64_t> *serials = nullptr;
+            if constexpr (std::is_same_v<T, double>) {
+                entries = &memo.sourceDouble;
+                oldEntries = &stood.sourceDouble;
+                oldSerials = &stood.sourceDoubleSerial;
+                serials = &memo.sourceDoubleSerial;
+            } else if constexpr (std::is_same_v<T, GfVec3d>) {
+                entries = &memo.sourceVec3d;
+                oldEntries = &stood.sourceVec3d;
+                oldSerials = &stood.sourceVec3dSerial;
+                serials = &memo.sourceVec3dSerial;
+            }
+            if (!entries || !input.sourceBacked || input.varying ||
+                input.walk >= 0 || input.leaf < 0 ||
+                size_t(input.leaf) >= entries->size()) {
+                return;
+            }
+            const size_t k = size_t(input.leaf);
+            if (keepSources && stood.samples && k < oldEntries->size() &&
+                (*oldEntries)[k] >= 0 && (*oldSerials)[k] == (*serials)[k]) {
+                (*entries)[k] = keep((*oldEntries)[k]);
+                return;
+            }
+            if (!input.query.IsValid() || !input.head.IsValid() ||
+                input.query.ValueMightBeTimeVarying()) {
+                return;
+            }
             read.values.clear();
-            read.Add(object.fieldFrozenKeys[k], value, !value.IsEmpty());
-            memo.fieldEntries[o][k] = add(std::move(read.values.back()));
+            _SampleBinding(input, nullptr, time, &read);
+            if (read.values.size() == 1) {
+                (*entries)[size_t(input.leaf)] =
+                    add(std::move(read.values.back()));
+            }
+        });
+        if (!whole) {
+            return false;
         }
+        build.kind = Memo::Build::Chains;
+        build.at = 0;
     }
-    // Source-backed bindings: _SampleBinding's query read, a single-hop
-    // raw read held while the query cannot vary with the time. Under the
-    // same program and Default-ness an entry is kept while its leaf has not
-    // been marked since it was read: every edit that reaches the input
-    // marks it (the live sampler's own rule).
-    const size_t nDouble = B.leaves.Of<double>().value.size();
-    const size_t nVec3d = B.leaves.Of<GfVec3d>().value.size();
-    const bool keepSources = keepProviders &&
-                             memo.sourceDoubleSerial.size() == nDouble &&
-                             memo.sourceVec3dSerial.size() == nVec3d;
-    const auto oldSourceDouble = std::move(memo.sourceDouble);
-    const auto oldSourceVec3d = std::move(memo.sourceVec3d);
-    const auto oldSourceDoubleSerial = std::move(memo.sourceDoubleSerial);
-    const auto oldSourceVec3dSerial = std::move(memo.sourceVec3dSerial);
-    memo.sourceDouble.assign(nDouble, Memo::kPerFrame);
-    memo.sourceVec3d.assign(nVec3d, Memo::kPerFrame);
-    memo.sourceDoubleSerial.assign(nDouble, 0);
-    memo.sourceVec3dSerial.assign(nVec3d, 0);
-    for (size_t k = 0; k < nDouble; ++k) {
-        memo.sourceDoubleSerial[k] =
-            RigExecBakedPoolLeafEditSerial(B.leaves.Of<double>(), k);
-    }
-    for (size_t k = 0; k < nVec3d; ++k) {
-        memo.sourceVec3dSerial[k] =
-            RigExecBakedPoolLeafEditSerial(B.leaves.Of<GfVec3d>(), k);
-    }
-    _ForEachPatchableInput(B, [&](const auto &input) {
-        using T = std::decay_t<decltype(input.constant)>;
-        std::vector<int32_t> *entries = nullptr;
-        const std::vector<int32_t> *oldEntries = nullptr;
-        const std::vector<uint64_t> *oldSerials = nullptr;
-        const std::vector<uint64_t> *serials = nullptr;
-        if constexpr (std::is_same_v<T, double>) {
-            entries = &memo.sourceDouble;
-            oldEntries = &oldSourceDouble;
-            oldSerials = &oldSourceDoubleSerial;
-            serials = &memo.sourceDoubleSerial;
-        } else if constexpr (std::is_same_v<T, GfVec3d>) {
-            entries = &memo.sourceVec3d;
-            oldEntries = &oldSourceVec3d;
-            oldSerials = &oldSourceVec3dSerial;
-            serials = &memo.sourceVec3dSerial;
-        }
-        if (!entries || !input.sourceBacked || input.varying ||
-            input.walk >= 0 || input.leaf < 0 ||
-            size_t(input.leaf) >= entries->size()) {
-            return;
-        }
-        const size_t k = size_t(input.leaf);
-        if (keepSources && oldSamples && k < oldEntries->size() &&
-            (*oldEntries)[k] >= 0 && (*oldSerials)[k] == (*serials)[k]) {
-            (*entries)[k] = keep((*oldEntries)[k]);
-            return;
-        }
-        if (!input.query.IsValid() || !input.head.IsValid() ||
-            input.query.ValueMightBeTimeVarying()) {
-            return;
-        }
-        read.values.clear();
-        _SampleBinding(input, nullptr, time, &read);
-        if (read.values.size() == 1) {
-            (*entries)[size_t(input.leaf)] = add(std::move(read.values.back()));
-        }
-    });
     // Chain and derived bases: the query alone, held while it cannot vary.
     // The read is raw, so its attribute is its only hop.
     const auto holdQuery = [&](const SdfPath &key,
@@ -1398,40 +1481,41 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
                 held->entry = add(std::move(read.values.back()));
             }
         };
-    memo.chainBase.assign(B.chains.size(), Memo::kPerFrame);
-    memo.derivedBase.assign(B.chains.size(), {});
-    memo.blend.assign(B.chains.size(), {});
     // The held reads of the old memo, where it is kept and shaped alike.
     const bool keepChains = keepUnedited &&
-                            oldChainBase.size() == B.chains.size() &&
-                            oldDerivedBase.size() == B.chains.size() &&
-                            oldBlend.size() == B.chains.size();
-    for (size_t c = 0; c < B.chains.size(); ++c) {
+                            stood.chainBase.size() == B.chains.size() &&
+                            stood.derivedBase.size() == B.chains.size() &&
+                            stood.blend.size() == B.chains.size();
+    for (size_t &c = build.at; c < B.chains.size(); ++c) {
+        if (late()) {
+            return false;
+        }
         const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
-        memo.chainBase[c] = holdQuery(chain.target, chain.baseQuery,
-                                      keepChains ? &oldChainBase[c] : nullptr);
+        memo.chainBase[c] =
+            holdQuery(chain.target, chain.baseQuery,
+                      keepChains ? &stood.chainBase[c] : nullptr);
         memo.derivedBase[c].assign(chain.derived.size(), Memo::kPerFrame);
         const bool keepDerived =
-            keepChains && oldDerivedBase[c].size() == chain.derived.size();
+            keepChains && stood.derivedBase[c].size() == chain.derived.size();
         for (size_t d = 0; d < chain.derived.size(); ++d) {
             memo.derivedBase[c][d] =
                 holdQuery(chain.derived[d].target, chain.derived[d].baseQuery,
-                          keepDerived ? &oldDerivedBase[c][d] : nullptr);
+                          keepDerived ? &stood.derivedBase[c][d] : nullptr);
         }
         memo.blend[c].assign(chain.revisions.size(), {});
         const bool keepRevisions =
-            keepChains && oldBlend[c].size() == chain.revisions.size();
+            keepChains && stood.blend[c].size() == chain.revisions.size();
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const auto &channels = chain.revisions[r].blendChannels;
             std::vector<Memo::HeldChannel> &held = memo.blend[c][r];
             held.assign(channels.size(), Memo::HeldChannel());
             const bool keepChannels =
-                keepRevisions && oldBlend[c][r].size() == channels.size();
+                keepRevisions && stood.blend[c][r].size() == channels.size();
             for (size_t h = 0; h < channels.size(); ++h) {
                 const RigExecBakedProgramImpl::GeomBlendChannel &channel =
                     channels[h];
                 const Memo::HeldChannel *old =
-                    keepChannels ? &oldBlend[c][r][h] : nullptr;
+                    keepChannels ? &stood.blend[c][r][h] : nullptr;
                 const bool keepSamples =
                     old && old->activation.size() == channel.samples.size() &&
                     old->points.size() == channel.samples.size();
@@ -1477,8 +1561,82 @@ _FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
     for (const RigExecSampledInput &sample : table->samples) {
         RigExecNoteSharedArray(sample.value, &table->arrays);
     }
-    memo.samples = std::move(table);
-    return memo;
+    memo.samples = table;
+    return true;
+}
+
+// \p B's sampler memo for the state \p time samples under (see
+// RigExecFrozenSamplerMemo). Past a change of that state the transport
+// rows are forgotten and the held reads are taken again: each provider and
+// weight-field leaf, source-backed binding, chain or derived base and
+// blend channel read whose read cannot move with the time, asked as the
+// live samplers ask it (RigExecRevisionLeafHops, or the query's own
+// variance), is read once here, at \p time and with no override or
+// upstream value, and becomes a table entry with its level-1 digest.
+// Null where \p stop came first: the next call goes on from there.
+// Owning thread only.
+RigExecFrozenSamplerMemo *
+_FrozenSamplerMemo(const RigExecRigEvaluator &evaluator,
+                   const RigExecBakedProgramImpl &B, UsdTimeCode time,
+                   std::chrono::steady_clock::time_point stop =
+                       std::chrono::steady_clock::time_point::max())
+{
+    using Memo = RigExecFrozenSamplerMemo;
+    // One memo per Default-ness: a switch between them keeps the other's.
+    std::shared_ptr<Memo> &slot = B.frozenSamplerMemo[time.IsDefault() ? 1 : 0];
+    if (!slot) {
+        slot = std::make_shared<Memo>();
+    }
+    Memo &memo = *slot;
+    const uint64_t serial = evaluator.GetStageEditSerial();
+    if (memo.built && _MemoShaped(memo, B) && memo.stamp == B.programStamp &&
+        memo.serial == serial && memo.atDefault == time.IsDefault()) {
+        memo.verify = B.verifyFrozenStatic;
+        return &memo;
+    }
+    // An edit since the build began starts it over.
+    if (!memo.build || memo.build->next.serial != serial ||
+        memo.build->next.stamp != B.programStamp) {
+        memo.build = _BeginMemo(evaluator, B, time, serial, memo);
+    }
+    if (!_StepMemo(B, time, memo, stop, memo.build.get())) {
+        return nullptr;
+    }
+    const std::shared_ptr<Memo::Build> done = std::move(memo.build);
+    Memo &next = done->next;
+    if (done->keepUnedited) {
+        next.revisionRows = std::move(memo.revisionRows);
+        next.derivedRows = std::move(memo.derivedRows);
+        for (auto *rows : {&next.revisionRows, &next.derivedRows}) {
+            for (Memo::Row &row : *rows) {
+                for (size_t k = 0; k < row.state.size(); ++k) {
+                    if (row.state[k] != Memo::kUnknown &&
+                        _HopsTouched(row.hops[k], done->edited)) {
+                        row.state[k] = Memo::kUnknown;
+                        row.values[k] = VtValue();
+                    }
+                }
+            }
+        }
+    } else {
+        next.revisionRows.assign(B.revisionIndex.size(), Memo::Row());
+        next.derivedRows.assign(B.derivedIndex.size(), Memo::Row());
+    }
+    if (done->keepUnedited)
+        next.arrays = std::move(memo.arrays);
+    next.arrays.resize(B.constraintArrays.size());
+    for (size_t c = 0; !done->edited.empty() && c < next.arrays.size(); ++c)
+        for (size_t channel = 0; channel < 4; ++channel)
+            if (next.arrays[c][channel].state != Memo::kUnknown &&
+                std::binary_search(
+                    done->edited.begin(), done->edited.end(),
+                    B.constraintArrays[c].attributes[channel].GetPath()))
+                next.arrays[c][channel] = Memo::HeldArray();
+    next.orders = std::move(memo.orders);
+    next.staticEntries = std::move(memo.staticEntries);
+    next.verify = B.verifyFrozenStatic;
+    memo = std::move(next);
+    return &memo;
 }
 
 // \p memo's held blend channel \p h of revision \p r of chain \p c, or null.
@@ -1666,6 +1824,29 @@ _SampleRevisionLeaf(const RigExecBakedPathLeaves &leaves, size_t k,
                                      refreshed, time, layer);
 }
 
+// _SampleRevisionLeaf, one read for the raw leaves alike: \p raw holds
+// what was read under one state of the stage.
+VtValue
+_SampleSharedLeaf(const RigExecBakedPathLeaves &leaves, size_t k,
+                  const RigExecResolvedInputs *refreshed, UsdTimeCode time,
+                  const std::map<SdfPath, VtValue> *layer,
+                  std::map<RigExecFrozenSamplerMemo::RawKey, VtValue> *raw)
+{
+    const auto &key = leaves.decl.keys[k];
+    if (key.flavour != RigExecRevisionLeafFlavour::Raw ||
+        key.type == RigExecRevisionLeafType::Dial || !key.fallback.IsEmpty()) {
+        return _SampleRevisionLeaf(leaves, k, refreshed, time, layer);
+    }
+    const RigExecFrozenSamplerMemo::RawKey identity(
+        key.path, key.type, key.time, leaves.attributes[k].IsValid());
+    const auto found = raw->find(identity);
+    if (found != raw->end())
+        return found->second;
+    VtValue value = _SampleRevisionLeaf(leaves, k, refreshed, time, layer);
+    raw->emplace(identity, value);
+    return value;
+}
+
 // The path leaves of every chain revision the worker assembles from leaves,
 // and of every derived target, read by the live prologue's own reads through
 // the refreshed inputs at the job's time: the worker assembles from these as
@@ -1686,25 +1867,11 @@ _SampleRevisionLeaves(const RigExecBakedProgramImpl &B,
     using Role = RigExecRevisionLeafRole;
     // Identical raw reads share one answer only within this sample call.
     // Fallback and resolved routes remain independently evaluated.
-    using RawKey = std::tuple<SdfPath, RigExecRevisionLeafType,
-                              RigExecRevisionLeafTime, bool>;
-    std::map<RawKey, VtValue> rawSamples;
+    std::map<RigExecFrozenSamplerMemo::RawKey, VtValue> rawSamples;
     const auto sampleLeaf = [&](const RigExecBakedPathLeaves &leaves,
                                 size_t k) {
-        const auto &key = leaves.decl.keys[k];
-        if (key.flavour != RigExecRevisionLeafFlavour::Raw ||
-            key.type == RigExecRevisionLeafType::Dial ||
-            !key.fallback.IsEmpty()) {
-            return _SampleRevisionLeaf(leaves, k, refreshed, time, layer);
-        }
-        const RawKey identity(key.path, key.type, key.time,
-                              leaves.attributes[k].IsValid());
-        const auto found = rawSamples.find(identity);
-        if (found != rawSamples.end())
-            return found->second;
-        VtValue value = _SampleRevisionLeaf(leaves, k, refreshed, time, layer);
-        rawSamples.emplace(identity, value);
-        return value;
+        return _SampleSharedLeaf(leaves, k, refreshed, time, layer,
+                                 &rawSamples);
     };
     sampled->revisionLeaves.assign(B.revisionIndex.size(),
                                    std::vector<VtValue>());
@@ -2085,6 +2252,27 @@ _MemoizeBurstStaticSample(
     entry.sample.burstSampleRoute = route;
     entry.digestValid = false;
     fresh.burstSampleRoute = route;
+}
+
+// \p memo's operator array of constraint \p c and \p channel, read on first
+// use, or null where its read can move with the time.
+const RigExecSampledInput *
+_HeldConstraintArray(const RigExecBakedProgramImpl &B, size_t c, size_t channel,
+                     UsdTimeCode time, RigExecFrozenSamplerMemo *memo)
+{
+    using Memo = RigExecFrozenSamplerMemo;
+    const auto &arrays = B.constraintArrays[c];
+    Memo::HeldArray &held = memo->arrays[c][channel];
+    if (held.state == Memo::kUnknown) {
+        RigExecFrameInputs read;
+        if (_BurstAttributeIsStatic(arrays.attributes[channel]))
+            _SampleAttribute(arrays.keys[channel], arrays.attributes[channel],
+                             time, &read);
+        held.state = read.values.empty() ? Memo::kVarying : Memo::kStaticRead;
+        if (!read.values.empty())
+            held.sample = std::move(read.values.back());
+    }
+    return held.state == Memo::kStaticRead ? &held.sample : nullptr;
 }
 
 // The cached read routes: consult the burst map for the route first, and
@@ -2963,7 +3151,7 @@ _SampleWithPinnedChainBindings(
     // The reads that cannot move with the time, held while the stage and
     // the program stand; the job's overrides and upstream values reach
     // `touched`, whose leaf reads are taken fresh.
-    RigExecFrozenSamplerMemo &memo = _FrozenSamplerMemo(evaluator, B, time);
+    RigExecFrozenSamplerMemo &memo = *_FrozenSamplerMemo(evaluator, B, time);
     sampled.staticSamples = memo.samples;
     if (memo.staticEntries) {
         sampled.values.reserve(memo.staticEntries->size());
@@ -3405,6 +3593,73 @@ RigExecBuildBurstSampleCache(const RigExecBakedProgram &program,
 }
 
 bool
+RigExecPrepareFrameSampling(const RigExecRigEvaluator &evaluator,
+                            UsdTimeCode hostTime, double milliseconds)
+{
+    using Clock = std::chrono::steady_clock;
+    using Memo = RigExecFrozenSamplerMemo;
+    const Clock::time_point stop =
+        milliseconds > 0.0
+            ? Clock::now() +
+                  std::chrono::duration_cast<Clock::duration>(
+                      std::chrono::duration<double, std::milli>(milliseconds))
+            : Clock::time_point::max();
+    const RigExecBakedProgram *const live = evaluator.GetBakedProgram();
+    if (!live)
+        return true;
+    const RigExecBakedProgramImpl &B =
+        rigExec::RigExecBakedProgramAccess::StepGraph(*live);
+    const UsdTimeCode time = RigExecTimeCodeOf(RigExecTicksOf(hostTime));
+    Memo *const memo = _FrozenSamplerMemo(evaluator, B, time, stop);
+    if (!memo)
+        return false;
+    if (memo->prepared)
+        return true;
+    // Nothing standing, as the memo's own reads.
+    const RigExecResolvedInputs none;
+    const std::vector<SdfPath> untouched;
+    const size_t revisions = B.revisionIndex.size();
+    _Until late{stop};
+    for (size_t &r = memo->preparedRows; r < revisions + B.derivedIndex.size();
+         ++r) {
+        if (late())
+            return false;
+        const RigExecBakedPathLeaves &leaves =
+            RigExecBakedLayoutRevision(B, r)->leaves;
+        if (!leaves.decl.assembles)
+            continue;
+        Memo::Row &row = r < revisions ? memo->revisionRows[r]
+                                       : memo->derivedRows[r - revisions];
+        for (size_t k = 0; k < leaves.decl.keys.size(); ++k)
+            _MemoLeafValue(&row, leaves, k, untouched, false, [&] {
+                return _SampleSharedLeaf(leaves, k, &none, time, nullptr,
+                                         &memo->preparedRaw);
+            });
+    }
+    for (size_t &c = memo->preparedArrays; c < B.constraintArrays.size(); ++c) {
+        if (late())
+            return false;
+        for (size_t channel = 0; channel < 4; ++channel)
+            if (B.constraintArrays[c].prim.IsValid() &&
+                B.constraintArrays[c].Sampled(channel))
+                _HeldConstraintArray(B, c, channel, time, memo);
+    }
+    if (late())
+        return false;
+    if (!std::exchange(memo->preparedHeads, true)) {
+        _HeadLeafConstants(evaluator, B, time);
+        if (late())
+            return false;
+    }
+    // The groups' entries are found by sampling them.
+    RigExecFrameInputs found;
+    _SampleBindingGroups(B, &none, {}, time, nullptr, untouched, memo, &found);
+    memo->preparedRaw.clear();
+    memo->prepared = true;
+    return true;
+}
+
+bool
 RigExecSampleFrameInputsWithBurstCache(
     const RigExecRigEvaluator &evaluator, UsdTimeCode time,
     const std::vector<RigExecValueOverride> &overrides,
@@ -3490,7 +3745,7 @@ RigExecSampleFrameInputsWithBurstCache(
     _SampleOracleReference(evaluator, B, time, overrides, cache->upstreamLayer,
                            cache->overrideFlags, &sampled);
     // The time-invariant leaf reads, as in the plain sampler.
-    RigExecFrozenSamplerMemo &memo = _FrozenSamplerMemo(evaluator, B, time);
+    RigExecFrozenSamplerMemo &memo = *_FrozenSamplerMemo(evaluator, B, time);
     sampled.staticSamples = memo.samples;
     if (memo.staticEntries) {
         sampled.values.reserve(memo.staticEntries->size());
@@ -3552,18 +3807,29 @@ RigExecSampleFrameInputsWithBurstCache(
         }
     }
     // Through the Build-time handles and keys; the burst memo serves the
-    // static channels.
-    for (const RigExecBakedProgramImpl::ConstraintArrays &arrays :
-         B.constraintArrays) {
+    // static channels, from the sampler memo's reads.
+    for (size_t c = 0; c < B.constraintArrays.size(); ++c) {
+        const RigExecBakedProgramImpl::ConstraintArrays &arrays =
+            B.constraintArrays[c];
         if (!arrays.prim.IsValid()) {
             continue;
         }
         for (size_t channel = 0; channel < 4; ++channel) {
-            if (arrays.Sampled(channel)) {
-                _SampleAttributeCached(arrays.keys[channel],
-                                       arrays.attributes[channel], time,
-                                       &sampled, cache);
+            if (!arrays.Sampled(channel)) {
+                continue;
             }
+            const SdfPath &key = arrays.keys[channel];
+            if (!cache->staticStage.count(key)) {
+                if (const RigExecSampledInput *const held =
+                        _HeldConstraintArray(B, c, channel, time, &memo)) {
+                    sampled.values.push_back(*held);
+                    _MemoizeBurstStaticSample(&sampled, &cache->staticStage,
+                                              RigExecBurstRouteStage);
+                    continue;
+                }
+            }
+            _SampleAttributeCached(key, arrays.attributes[channel], time,
+                                   &sampled, cache);
         }
     }
     samplePhase("Sample.BlendConstraintArrays");

@@ -5800,6 +5800,126 @@ MakeSparseFrozenRig()
     return stage;
 }
 
+// RigExecPrepareFrameSampling only moves the time: an evaluator prepared in
+// the smallest steps, with an edit between two of them, samples what one that
+// reads for itself does. \p edits are made in turn, the first also in between.
+static void
+CheckPreparedSampling(const UsdStageRefPtr &stage, const SdfPath &rig,
+                      const std::vector<std::function<bool(int round)>> &edits)
+{
+    RigExecRigEvaluator plain(stage, rig);
+    RigExecRigEvaluator ahead(stage, rig);
+    CHECK(plain.Compile() && ahead.Compile());
+    for (int round = 0; round < 2 * int(edits.size()) + 2; ++round) {
+        if (round > 0)
+            CHECK(edits[size_t(round) % edits.size()](round));
+        const UsdTimeCode time =
+            round == 4 ? UsdTimeCode::Default() : UsdTimeCode(round);
+        CHECK(ahead.Evaluate(time).valid);
+        int steps = 1;
+        while (steps < 100000 &&
+               !RigExecPrepareFrameSampling(ahead, time, 1e-6)) {
+            if (++steps == 3) {
+                // Under the reads already made.
+                CHECK(edits[0](round + 100));
+                CHECK(ahead.Evaluate(time).valid);
+            }
+        }
+        CHECK(steps < 100000);
+        // The edit in between was made.
+        CHECK(round != 0 || steps >= 3);
+        CHECK(plain.Evaluate(time).valid);
+        std::string error;
+        RigExecFrameInputs inputs[2][2];
+        for (int which = 0; which < 2; ++which) {
+            const RigExecRigEvaluator &evaluator = which ? ahead : plain;
+            RigExecChainSampleBindings bindings;
+            CHECK(RigExecBindChainSampleInputs(evaluator, &bindings, &error));
+            RigExecBurstSampleCache burst;
+            CHECK(RigExecBuildBurstSampleCache(
+                *evaluator.GetBakedProgram(), bindings, {},
+                RigExecFrameCacheCompiledRigSignature(evaluator), &burst,
+                &error));
+            // The second sample is of the burst's own maps.
+            for (RigExecFrameInputs &sampled : inputs[which])
+                CHECK(RigExecSampleFrameInputsWithBurstCache(
+                    evaluator, time, {}, &burst, &sampled, &error));
+        }
+        for (int again = 0; again < 2; ++again) {
+            const RigExecFrameInputs &a = inputs[0][again];
+            const RigExecFrameInputs &b = inputs[1][again];
+            CHECK(a.values.size() == b.values.size());
+            for (size_t k = 0; k < std::min(a.values.size(), b.values.size());
+                 ++k) {
+                CHECK(a.values[k].path == b.values[k].path);
+                CHECK(a.values[k].value == b.values[k].value);
+                CHECK(a.values[k].hasValue == b.values[k].hasValue);
+                CHECK(a.values[k].valueBlocked == b.values[k].valueBlocked);
+                CHECK(a.values[k].burstSampleRoute ==
+                      b.values[k].burstSampleRoute);
+                CHECK(a.values[k].staticSample == b.values[k].staticSample);
+            }
+            CHECK(a.revisionLeaves == b.revisionLeaves);
+            CHECK(a.derivedLeaves == b.derivedLeaves);
+            CHECK(a.staticSamples->level1 == b.staticSamples->level1);
+            CHECK(RigExecControlStateDigest(a, a.overrides) ==
+                  RigExecControlStateDigest(b, b.overrides));
+        }
+    }
+}
+
+static void
+TestPreparedSamplingIsTheSame(const std::string &examplesDir)
+{
+    auto stage = MakeSparseFrozenRig();
+    const auto at = [&stage](const char *path) {
+        return stage->GetAttributeAtPath(SdfPath(path));
+    };
+    CheckPreparedSampling(
+        stage, SdfPath("/Asset/Rig"),
+        {[&](int round) {
+             return at("/Asset/Rig/Channels/Raise.inputs:weight")
+                 .Set(0.01f * float(round));
+         },
+         [&](int round) {
+             return at("/Asset/Shapes/Side.offsets")
+                 .Set(VtVec3fArray{GfVec3f(float(round), 0, 0)});
+         },
+         [&](int round) {
+             return at("/Asset/Geom/Face.points")
+                 .Set(VtVec3fArray{{0, 0, 0},
+                                   {1, 0, 0},
+                                   {1, 1, 0},
+                                   {0, 1, 0.1f * float(round)}});
+         }});
+    // A constraint's operator arrays.
+    stage = UsdStage::Open(examplesDir + "/2d/rubberhose/rubberhose_rig.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    stage->SetEditTarget(stage->GetSessionLayer());
+    SdfPath rig;
+    UsdAttribute weights;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        if (prim.GetTypeName() == "RigExecRoot" && rig.IsEmpty())
+            rig = prim.GetPath();
+        const UsdAttribute found =
+            prim.GetAttribute(TfToken("inputs:sourceWeights"));
+        if (found && found.HasAuthoredValue() && !weights)
+            weights = found;
+    }
+    CHECK(!rig.IsEmpty() && weights);
+    if (rig.IsEmpty() || !weights)
+        return;
+    CheckPreparedSampling(stage, rig, {[&](int round) {
+                              VtFloatArray value;
+                              if (!weights.Get(&value) || value.empty())
+                                  return false;
+                              value[0] = 1.0f / float(round + 1);
+                              return weights.Set(value);
+                          }});
+}
+
 // A program freed and another built at its address, of the same compiled rig
 // and with as many edits, is another program: a host that kept the first
 // one's snapshot and burst must freeze again.
@@ -11247,6 +11367,7 @@ main(int argc, char **argv)
         TestKeyedOperatorInputsWarmBitIdentical(argv[1]);
         TestStackAnimWarmsBitIdenticalAtSweepDistance(argv[1]);
         TestAProgramBuiltWhereAnotherWasFreed();
+        TestPreparedSamplingIsTheSame(argv[1]);
         TestSparseRawDefaultFrozenLifecycle();
         TestBlendFaceWarmsBitIdentical(argv[1]);
         TestLatticeStackWarmsBitIdentical(argv[1]);
