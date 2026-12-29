@@ -580,6 +580,26 @@ public:
         return _editRoom;
     }
 
+    /// Whether edits have used so much of the room the standing program was
+    /// built with that it is worth making it again (roomRefill.h). False
+    /// without room or a program, with one that deforms on the GPU, or with
+    /// an edit not taken up yet.
+    bool IsEditRoomLow() const;
+
+    /// Has this evaluator run the program of \p fresh, another one of the
+    /// same rig and stage, in place of its own: the same program with its room
+    /// unused. Nothing of the evaluator but the program changes, and the next
+    /// Evaluate answers as it would have. False, with neither changed, unless
+    /// both stand compiled on the stage as it is, of the same structure and
+    /// options.
+    bool TakeProgramOf(RigExecRigEvaluator *fresh);
+
+    /// How often TakeProgramOf did.
+    size_t GetTakenProgramCount() const
+    {
+        return _takenPrograms;
+    }
+
     /// The rig prim this evaluator was constructed with, for tools that
     /// report on the bake (a .rigexec file's rig field names it).
     const SdfPath &GetRigPath() const
@@ -1868,6 +1888,7 @@ private:
     std::set<SdfPath> _bakedExportKeep;
     size_t _bakedProgramBuilds = 0;
     size_t _bakedProgramSplices = 0;
+    size_t _takenPrograms = 0;
     /// Edits of blend shape movers' shapes since the last settle, held back
     /// for it to splice into the standing program (rigEvaluatorSplice.cpp).
     /// What the notices would have done to the program is owed until then.
@@ -2049,6 +2070,10 @@ private:
     // The history tick count; read by tests through RigExecEvaluatorTesting.
     size_t GetHistoryTickCountForTesting() const;
 
+    /// Edits of the stage reach it no more, so another thread may have it
+    /// while they are made.
+    void _HearNoMore();
+    friend class RigExecRoomRefill;
     friend class RigExecBakedProgram;
     friend class RigExecPartialEvaluation;
     friend class RigExecInputReplayHeldProgram;

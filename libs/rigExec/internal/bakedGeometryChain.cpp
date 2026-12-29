@@ -1037,10 +1037,12 @@ RigExecBakedRunGeometryPrologue(RigExecBakedProgramImpl *program,
     // Source capture only. No head output, topology adoption, node reset or
     // generation accounting is consumed before the declared graph operations.
     for (auto &object : B.weightObjects) {
+        RigExecPollStageReading();
         RigExecBakedSamplePathLeaves(&B, &object.pointLeaves, time, all);
         RigExecBakedSamplePathLeaves(&B, &object.fieldLeaves, time, all);
     }
     for (auto &chain : B.chains) {
+        RigExecPollStageReading();
         chain.sampledBase = VtVec3fArray();
         const auto upstream = B.upstream.find(chain.target);
         if (upstream != B.upstream.end() &&

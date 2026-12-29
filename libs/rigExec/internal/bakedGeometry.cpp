@@ -601,6 +601,7 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
             refuse("chain target has no attribute", target);
         }
         for (const RigExecBakedRevisionSpec &revision : spec.revisions) {
+            RigExecPollStageReading();
             chain.revisions.push_back(bakeRevision(revision));
             // RevisionStatic's own defaultWeight read, which the fuse's
             // diagnostic is about: the generation's resolved inputs alone.
@@ -615,6 +616,7 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
             bindRevisionLeaves(&baked);
         }
         for (const RigExecBakedRevisionSpec &derived : spec.derived) {
+            RigExecPollStageReading();
             RigExecBakedProgramImpl::GeomChain::Derived d;
             d.target = derived.target;
             d.targetText = pathText(derived.target);

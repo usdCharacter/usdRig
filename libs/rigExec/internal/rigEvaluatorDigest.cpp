@@ -345,6 +345,7 @@ RigExecRigEvaluator::_DigestConnectedInputs(const UsdPrim &prim,
     _ForEachConnectedInput(
         prim,
         [&](const UsdAttribute &input) {
+            RigExecPollStageReading();
             std::string &digest = texts[input.GetPath()];
             digest += pathText(input.GetPath());
             digest += ':';
@@ -720,6 +721,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         const size_t begin = digest.size();
         for (const SdfPath &interpolatorPath :
              _DiscoverPoseInterpolators(_stage, _rigPath)) {
+            RigExecPollStageReading();
             const UsdPrim interpolator =
                 _stage->GetPrimAtPath(interpolatorPath);
             notePrim(interpolatorPath, interpolator
@@ -758,6 +760,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             }
             appendRelTargets(interpolator, _tokens->rigExecMeshes, false);
             for (const UsdPrim &pose : interpolator.GetChildren()) {
+                RigExecPollStageReading();
                 digest += pose.GetName().GetString();
                 digest += '=';
                 // An ML mover's outputs are its children of that type.
@@ -1026,6 +1029,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // between switches. inputs:activeSpace is per-frame; not hashed.
         for (const UsdPrim &prim :
              UsdPrimRange(_stage->GetPrimAtPath(_rigPath))) {
+            RigExecPollStageReading();
             if (prim.GetTypeName() != _tokens->rigExecSpaceSwitch)
                 continue;
             digest += pathText(prim.GetPath());
@@ -1059,6 +1063,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // channels and stay out, as a switch's active index does.
         for (const UsdPrim &prim :
              UsdPrimRange(_stage->GetPrimAtPath(_rigPath))) {
+            RigExecPollStageReading();
             if (prim.GetTypeName() != _tokens->rigExecAutoClavicle)
                 continue;
             digest += pathText(prim.GetPath());
@@ -1663,6 +1668,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // The seeds, in the walk's own traversal: the same predicate, the
         // same relationships, the same composed targets.
         for (const UsdPrim &solver : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             if (!_IsAggregateSolverType(solver.GetTypeName())) {
                 continue;
             }
@@ -1687,6 +1693,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             _PathText laneText;
             std::vector<std::pair<SdfPath, _DigestAttribute>> reads;
             for (size_t i = begin + lane; i < prims.size(); i += lanes) {
+                RigExecPollStageReading();
                 const UsdPrim &provider = prims[i];
                 const SdfPath &key = provider.GetPath();
                 _DigestPrefetched &made = prefetched[i];
@@ -1750,6 +1757,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                               : (segments & _DigestBesideCompile)
                                   ? _kDigestPrefetchLanesBesideCompile
                                   : WorkGetConcurrencyLimit();
+        const RigExecStageReadingShare share = RigExecShareStageReading();
         while (!level.empty()) {
             const size_t begin = prims.size();
             prims.insert(prims.end(), level.begin(), level.end());
@@ -1764,12 +1772,14 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             if (lanes > 1) {
                 WorkDispatcher dispatcher;
                 for (size_t lane = 1; lane < lanes; ++lane) {
-                    dispatcher.Run([&prefetch, begin, lane, lanes]() {
-                        prefetch(begin, lane, lanes);
+                    dispatcher.Run([&prefetch, share, begin, lane, lanes]() {
+                        RigExecReadStageInTask(
+                            share, [&] { prefetch(begin, lane, lanes); });
                     });
                 }
                 prefetch(begin, 0, lanes);
                 dispatcher.Wait();
+                RigExecPollStageReading();
             } else {
                 prefetch(begin, 0, 1);
             }
@@ -1811,6 +1821,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         const TfToken &kVolumeWeights = _tokens->rigExecVolumeWeights;
         const TfToken &kBendWeights = _tokens->inputsBendWeights;
         for (const UsdPrim &solver : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             SdfPathVector joints;
             if (const UsdRelationship rel =
                     solver.GetRelationship(kJointsRel)) {
@@ -1846,6 +1857,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
             if (isAggregate) {
                 appendSolverInputConnections(solver);
                 for (const UsdRelationship &rel : solver.GetRelationships()) {
+                    RigExecPollStageReading();
                     const TfToken &name = rel.GetName();
                     const SdfPathVector targets =
                         appendRelTargets(solver, name, false);
@@ -2081,6 +2093,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // relationships. Retargeting those reads changes the pose schedule.
         if (rig)
             for (const UsdPrim &expression : UsdPrimRange(rig)) {
+                RigExecPollStageReading();
                 if (!expression.GetRelationship(_tokens->rigExecPoseInputs))
                     continue;
                 digest += pathText(expression.GetPath());
@@ -2107,6 +2120,7 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         else if (const UsdPrim one = _stage->GetPrimAtPath(blendMover))
             moverOrder.push_back(one);
         for (const UsdPrim &prim : moverOrder) {
+            RigExecPollStageReading();
             SdfPathVector targets;
             UsdRelationship moves;
             if (!RigExecMoverTargets(prim, &targets, &moves)) {

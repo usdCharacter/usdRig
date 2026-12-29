@@ -42,6 +42,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -78,6 +79,7 @@ RigExecRigEvaluator::Compile(std::vector<std::string> *errors)
         _stage ? _stage->GetPrimAtPath(_rigPath) : UsdPrim();
     if (inputRoot)
         for (const auto &prim : UsdPrimRange(inputRoot)) {
+            RigExecPollStageReading();
             for (const auto &attribute : prim.GetAttributes()) {
                 if (!attribute.HasAuthoredMetadata(_tokens->inputElement))
                     continue;
@@ -279,8 +281,8 @@ RigExecRigEvaluator::_CompileAttempt::_CompileAttempt(
       profileCompile(evaluator._profiler.IsEnabled()),
       compileRegionStart(profileCompile ? RigExecProfiler::NowUs() : 0),
       verifyDigestOnEarlyReturn([this]() {
-          if (!digestJoined && this->evaluator._stage &&
-              _DigestSplitVerifyRequested()) {
+          if (!digestJoined && !std::uncaught_exceptions() &&
+              this->evaluator._stage && _DigestSplitVerifyRequested()) {
               digestDispatcher.Wait();
               this->evaluator._JoinStructureDigest(digestParts);
           }
@@ -306,6 +308,7 @@ RigExecRigEvaluator::_CompileAttempt::Fail(const std::string &message,
 void
 RigExecRigEvaluator::_CompileAttempt::StampCompileRegion(const char *name)
 {
+    RigExecPollStageReading();
     if (!profileCompile) {
         return;
     }
@@ -414,10 +417,12 @@ RigExecRigEvaluator::_CompileDispatchDigest(_CompileAttempt &attempt)
                 (1u << i) | _DigestBesideCompile, &digestFootprints[i]);
         }
     };
+    const RigExecStageReadingShare share = RigExecShareStageReading();
     for (const size_t i : {size_t(1), size_t(2), size_t(0)}) {
         if (RigExecParallelEvaluationEnabled()) {
-            digestDispatcher.Run(
-                [computeDigestPart, i]() { computeDigestPart(i); });
+            digestDispatcher.Run([computeDigestPart, share, i]() {
+                RigExecReadStageInTask(share, [&] { computeDigestPart(i); });
+            });
         } else {
             computeDigestPart(i);
         }
@@ -603,6 +608,7 @@ RigExecRigEvaluator::_CompileDiscoverProviders(_CompileAttempt &attempt)
             // descending at a Boundable -- so the gprim silently drops out
             // of every bounding box in the scene.
             for (const UsdPrim &descendant : UsdPrimRange(prim)) {
+                RigExecPollStageReading();
                 if (descendant == prim) {
                     continue;
                 }

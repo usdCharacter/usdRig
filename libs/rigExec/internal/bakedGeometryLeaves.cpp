@@ -97,9 +97,13 @@ RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
     leaves->varying.assign(n, 0);
     leaves->values.assign(n, VtValue());
     // Each key's reads fill its own rows alone.
+    const RigExecStageReadingShare share = RigExecShareStageReading();
     const auto bind = [&](size_t begin, size_t end) {
-        for (size_t k = begin; k < end; ++k)
+        const RigExecStageReadingScope reading(share);
+        for (size_t k = begin; k < end; ++k) {
+            RigExecPollStageReading();
             BindPathLeaf(stage, leaves, k);
+        }
     };
     // The provider leaves are thousands; a revision's few stay inline.
     constexpr size_t kParallelLeaves = 256;
@@ -1345,6 +1349,7 @@ RigExecBakedSamplePathLeaves(RigExecBakedProgramImpl *program,
     };
     std::vector<SdfPath> hops;
     for (size_t k = 0; k < leaves->decl.keys.size(); ++k) {
+        RigExecPollStageReading();
         leaves->changed[k] = 0;
         if (std::find(skip.begin(), skip.end(), int(k)) != skip.end()) {
             leaves->mustSample[k] = 1;

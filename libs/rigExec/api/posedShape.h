@@ -52,6 +52,8 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
+class RigExecRoomRefill;
+
 /// Offsets on some points of a mesh, parallel arrays without repeats.
 struct RigExecPointOffsets {
     std::vector<int> indices;
@@ -163,6 +165,11 @@ public:
     /// Why the last edit of the rig's shapes was compiled and not taken up as
     /// the program stands (RigExecRigEvaluator::GetSpliceRefusal).
     const std::string &GetSpliceRefusal() const;
+
+    /// Makes the edit room of the session's program anew while no one edits
+    /// (roomRefill.h). It reads the stage's layers, so it is stopped before
+    /// anything writes to them; what the session itself writes stops it.
+    RigExecRoomRefill &GetRoomRefill() const;
 
 private:
     friend class RigExecPosedShape;

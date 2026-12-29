@@ -1,6 +1,7 @@
 #include "sceneDescriptors.h"
 #include "usdSceneAccess.h"
 #include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/stageReading.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/api/parallel.h"
 #include "rigExecSchema/schemaTokens.h"
@@ -329,9 +330,13 @@ template <class Body>
 void
 ForEachIndex(size_t count, bool parallel, const Body &body)
 {
-    const auto range = [&body](size_t begin, size_t end) {
-        for (size_t i = begin; i < end; ++i)
+    const RigExecStageReadingShare share = RigExecShareStageReading();
+    const auto range = [&body, &share](size_t begin, size_t end) {
+        const RigExecStageReadingScope reading(share);
+        for (size_t i = begin; i < end; ++i) {
+            RigExecPollStageReading();
             body(i);
+        }
     };
     if (parallel && count > 1)
         WorkParallelForN(count, range);
@@ -381,6 +386,7 @@ CaptureRows(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             rows->emplace_hint(*next, path, std::forward<decltype(row)>(row)));
     };
     for (size_t i = 0; i < prims.size(); ++i) {
+        RigExecPollStageReading();
         PrimCapture &capture = captures[i];
         if (!capture.captured)
             return capture.error.empty() ? false : Fail(error, capture.error);
@@ -426,6 +432,7 @@ DeriveRows(const RigExecSceneAccess &source, bool parallel,
         if (node.fact.type == SchemaTypeName::RigExecAnimatedMap)
             intern(path.GetName());
     for (const auto &[path, attribute] : scene.attributes) {
+        RigExecPollStageReading();
         const TfToken &name = path.GetNameToken();
         if (name != _tokens->rigExecPrimvarName &&
             name != _tokens->rigExecShaderPrimvar &&
@@ -469,9 +476,10 @@ DeriveRows(const RigExecSceneAccess &source, bool parallel,
         node.stackOrdinal = ordinal++;
         return true;
     };
-    if (!walk(root))
+    if (!RigExecRunOffStage([&] { return walk(root); }))
         return false;
     for (auto &[path, relation] : scene.relationships) {
+        RigExecPollStageReading();
         std::set<SdfPath> visiting;
         relation.forwardedTargets.clear();
         relation.targetExists.clear();
@@ -502,10 +510,13 @@ DeriveRows(const RigExecSceneAccess &source, bool parallel,
         for (size_t i = 0; i < identities.size(); ++i)
             resolved[k].push_back(Input(scene, *attributes[k].first, i));
     });
-    for (size_t k = 0; k < attributes.size(); ++k)
-        attributes[k].second->inputs = std::move(resolved[k]);
+    RigExecRunOffStage([&] {
+        for (size_t k = 0; k < attributes.size(); ++k)
+            attributes[k].second->inputs = std::move(resolved[k]);
+    });
     scene.jointBindings.clear();
     for (const auto &[path, node] : scene.nodes) {
+        RigExecPollStageReading();
         if (node.stackOrdinal < 0 || !node.fact.active)
             continue;
         const auto joints = scene.relationships.find(
