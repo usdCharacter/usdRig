@@ -18,6 +18,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <map>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -63,6 +65,8 @@ struct _StandIns {
     SdfLayerHandle target;
     SdfLayerRefPtr copy;
     std::vector<SdfLayerRefPtr> others;
+    /// The layers that `others` are copies of.
+    std::vector<SdfLayerHandle> stoodFor;
     std::vector<SdfLayerHandle> open;
 
     /// What stands in for \p layer: a copy of the target, or of a layer that
@@ -94,6 +98,7 @@ struct _StandIns {
         if (standIn) {
             standIn->SetSubLayerPaths(paths);
             others.push_back(standIn);
+            stoodFor.push_back(layer);
         }
         return standIn;
     }
@@ -156,6 +161,8 @@ public:
         TfNotice::Revoke(_key);
     }
     std::set<SdfPath> paths;
+    /// Whether the layer was read again, or is made of other layers.
+    bool anew = false;
 
 private:
     void _Add(const SdfNotice::LayersDidChangeSentPerLayer &notice)
@@ -165,6 +172,11 @@ private:
                 continue;
             }
             for (const auto &[path, entry] : changes.GetEntryList()) {
+                anew = anew || entry.flags.didReloadContent ||
+                       entry.flags.didReplaceContent ||
+                       entry.flags.didChangeIdentifier ||
+                       entry.flags.didChangeResolvedPath ||
+                       !entry.subLayerChanges.empty();
                 for (SdfPath at : {path, entry.oldPath}) {
                     while (!at.IsEmpty() && paths.insert(at).second) {
                         at = at.GetParentPath();
@@ -352,21 +364,97 @@ thread_local const UsdStage *_current = nullptr;
 } // namespace
 
 struct RigExecOneEdit::_Private {
-    _Private(const UsdStageRefPtr &stage, const SdfLayerRefPtr &copy,
-             const SdfLayerHandle &target)
-        : stage(stage), copy(copy), target(target), changes(copy)
+    _Private(const UsdStagePtr &of, const UsdStageRefPtr &stage,
+             const _StandIns &standIns)
+        : stage(stage), copy(standIns.copy), target(standIns.target),
+          changes(standIns.copy), theirs(standIns.target),
+          editTarget(of->GetEditTarget()), rules(of->GetLoadRules()),
+          mask(of->GetPopulationMask()), muted(of->GetMutedLayers()),
+          interpolation(of->GetInterpolationType())
     {
-        _current = get_pointer(stage);
+        for (const SdfLayerHandle &layer : standIns.stoodFor) {
+            around.push_back(std::make_unique<_Changes>(layer));
+        }
     }
-    ~_Private()
+
+    /// The private stage of \p of; null where it can have none.
+    static std::shared_ptr<_Private> Open(const UsdStagePtr &of);
+
+    /// Whether this is still a private stage of \p of, but for what has
+    /// changed in the edit target's layer.
+    bool Serves(const UsdStagePtr &of) const
     {
-        _current = nullptr;
+        return target && !theirs.anew && !changes.anew &&
+               std::all_of(around.begin(), around.end(),
+                           [](const auto &layer) {
+                               return !layer->anew && layer->paths.empty();
+                           }) &&
+               editTarget == of->GetEditTarget() &&
+               rules == of->GetLoadRules() && mask == of->GetPopulationMask() &&
+               muted == of->GetMutedLayers() &&
+               interpolation == of->GetInterpolationType();
     }
+
+    /// Has the copy hold what the layer does now.
+    void Follow()
+    {
+        std::set<SdfPath> changed = std::move(changes.paths);
+        changed.insert(theirs.paths.begin(), theirs.paths.end());
+        if (!changed.empty()) {
+            SdfChangeBlock block;
+            _Transfer(target, copy, changed).Spec(SdfPath::AbsoluteRootPath());
+        }
+        changes.paths.clear();
+        theirs.paths.clear();
+    }
+
     UsdStageRefPtr stage;
     SdfLayerRefPtr copy;
     SdfLayerHandle target;
-    _Changes changes;
+    /// What changed in the copy, and in the layer, since they were the same.
+    _Changes changes, theirs;
+    std::vector<std::unique_ptr<_Changes>> around;
+    /// What the stage was like.
+    UsdEditTarget editTarget;
+    UsdStageLoadRules rules;
+    UsdStagePopulationMask mask;
+    std::vector<std::string> muted;
+    UsdInterpolationType interpolation;
 };
+
+namespace {
+
+/// Those who keep a private stage. An operation on a stage and what keeps
+/// its private one are of one thread; other stages' may be of others.
+std::mutex _keepersLock;
+std::map<const UsdStage *, RigExecKeptEdit *> _keepers;
+
+} // namespace
+
+RigExecKeptEdit::RigExecKeptEdit(const UsdStagePtr &stage) : _stage(stage)
+{
+    const std::lock_guard<std::mutex> lock(_keepersLock);
+    _keepers[get_pointer(stage)] = this;
+}
+
+RigExecKeptEdit::~RigExecKeptEdit()
+{
+    const std::lock_guard<std::mutex> lock(_keepersLock);
+    for (auto at = _keepers.begin(); at != _keepers.end(); ++at) {
+        if (at->second == this) {
+            _keepers.erase(at);
+            break;
+        }
+    }
+}
+
+void
+RigExecKeptEdit::Ready()
+{
+    if (_stage) {
+        const RigExecOneEdit once(_stage);
+    }
+}
 
 RigExecOneEdit::RigExecOneEdit(const UsdStagePtr &stage) : _stage(stage)
 {
@@ -374,6 +462,42 @@ RigExecOneEdit::RigExecOneEdit(const UsdStagePtr &stage) : _stage(stage)
         !stage->GetEditTarget().GetLayer()->PermissionToEdit()) {
         return;
     }
+    RigExecKeptEdit *keeper = nullptr;
+    {
+        const std::lock_guard<std::mutex> lock(_keepersLock);
+        const auto found = _keepers.find(get_pointer(stage));
+        if (found != _keepers.end() && found->second->_stage == stage) {
+            keeper = found->second;
+        }
+    }
+    if (keeper) {
+        _private = std::move(keeper->_private);
+        if (_private && _private->Serves(stage)) {
+            try {
+                _private->Follow();
+            } catch (const std::exception &) {
+                _private.reset();
+            }
+        } else {
+            _private.reset();
+        }
+    }
+    if (!_private) {
+        _private = _Private::Open(stage);
+    }
+    if (_private) {
+        if (keeper) {
+            keeper->_private = _private;
+        }
+        _stage = _private->stage;
+        _current = get_pointer(_private->stage);
+    }
+}
+
+std::shared_ptr<RigExecOneEdit::_Private>
+RigExecOneEdit::_Private::Open(const UsdStagePtr &stage)
+{
+    std::shared_ptr<_Private> opened;
     TfErrorMark mark;
     const SdfLayerHandle root = stage->GetRootLayer();
     const SdfLayerHandle session = stage->GetSessionLayer();
@@ -390,16 +514,20 @@ RigExecOneEdit::RigExecOneEdit(const UsdStagePtr &stage) : _stage(stage)
                 : nullptr;
         if (made) {
             made->SetEditTarget(target);
-            _private = std::make_unique<_Private>(made, standIns.copy,
-                                                  standIns.target);
-            _stage = made;
+            opened = std::make_shared<_Private>(stage, made, standIns);
         }
     }
     // Whatever kept the private stage from opening is not the caller's.
     mark.Clear();
+    return opened;
 }
 
-RigExecOneEdit::~RigExecOneEdit() = default;
+RigExecOneEdit::~RigExecOneEdit()
+{
+    if (_private) {
+        _current = nullptr;
+    }
+}
 
 void
 RigExecOneEdit::Commit()

@@ -173,6 +173,7 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         return 1;
     }
 #endif
+    RigExecKeptEdit kept(stage);
     // The layer before and after each new shape, for undo and redo.
     std::vector<SdfLayerRefPtr> history;
     const auto keep = [&] {
