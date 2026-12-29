@@ -78,6 +78,8 @@ struct Scene {
     SdfPath rig = kShapeRig, driver = kShapeElbow, bend = kShapeElbow;
     std::string bendBy = "avars:rz";
     int made = 0;
+    /// A character of a file: its poses are of the joint alone.
+    bool ofFile = false;
 
     explicit Scene(const ShapeStageOptions &options, int shapes = 3)
         : stage(ShapeStage(options))
@@ -93,8 +95,9 @@ struct Scene {
     Scene(const std::string &file, const SdfPath &at, const SdfPath &mesh,
           const SdfPath &bent)
         : stage(UsdStage::Open(file)), rig(at), bend(bent.GetPrimPath()),
-          bendBy(bent.GetName())
+          bendBy(bent.GetName()), ofFile(true)
     {
+        bool found = false;
         stage->SetEditTarget(stage->GetSessionLayer());
         mover = RigExecEnsureBlendShapeMover(stage, rig, mesh);
         for (const UsdPrim &prim : stage->Traverse()) {
@@ -102,8 +105,10 @@ struct Scene {
             if (prim.GetTypeName() == "RigExecPoseInterpolator" &&
                 prim.GetRelationship(TfToken("rigExec:driver"))
                     .GetTargets(&joints) &&
-                !joints.empty())
+                !joints.empty() && !found) {
                 driver = joints[0];
+                found = true;
+            }
         }
     }
 
@@ -138,7 +143,11 @@ struct Scene {
         RigExecNewPose wanted;
         wanted.driver = driver;
         wanted.rotation = GfQuatf(std::cos(half), 0.0f, 0.0f, std::sin(half));
-        wanted.controls = {{bend.AppendProperty(TfToken(bendBy)), 45.0}};
+        if (ofFile)
+            wanted.rotation = GfQuatf(
+                std::cos(half), GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
+        else
+            wanted.controls = {{bend.AppendProperty(TfToken(bendBy)), 45.0}};
         wanted.name = "Pose" + std::to_string(made++);
         return RigExecAddPose(stage, rig, wanted, mover).shape;
     }
