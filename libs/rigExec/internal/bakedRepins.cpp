@@ -826,6 +826,15 @@ RigExecBakedSeedChain(Baked *B, uint32_t chain)
             SeedOp(B, uint32_t(i));
 }
 
+void
+RigExecBakedSeedStep(Baked *B, uint32_t step)
+{
+    if (step < B->sourceWatch.exact.size())
+        B->sourceWatch.exact[step] = 0;
+    B->sourceWatch.standingStale = true;
+    SeedOp(B, step);
+}
+
 bool
 RigExecBakedBindRepins(const Baked &B, RigExecRunState *run)
 {

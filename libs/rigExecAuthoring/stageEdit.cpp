@@ -311,7 +311,34 @@ private:
             owner->RemoveProperty(property);
         } else {
             const SdfPrimSpecHandle prim = _to->GetPrimAtPath(child);
-            _Check(owner && prim && owner->RemoveNameChild(prim), child);
+            _Check(owner && prim, child);
+            _Clear(child, prim);
+            _Check(owner->RemoveNameChild(prim), child);
+        }
+    }
+
+    /// Takes out what is below an over that says nothing itself, one by one:
+    /// a spec that goes with all it holds is one change of its prim, which is
+    /// the whole scene when the layer's last edit goes.
+    void _Clear(const SdfPath &path, const SdfPrimSpecHandle &prim)
+    {
+        if (prim->GetSpecifier() != SdfSpecifierOver) {
+            return;
+        }
+        for (const TfToken &name : _to->ListFields(path)) {
+            if (name != SdfFieldKeys->Specifier &&
+                name != SdfChildrenKeys->PropertyChildren &&
+                name != SdfChildrenKeys->PrimChildren) {
+                return;
+            }
+        }
+        for (const TfToken &name :
+             _Names(_to, path, SdfChildrenKeys->PrimChildren)) {
+            _Remove(path, path.AppendChild(name));
+        }
+        for (const TfToken &name :
+             _Names(_to, path, SdfChildrenKeys->PropertyChildren)) {
+            _Remove(path, path.AppendProperty(name));
         }
     }
 

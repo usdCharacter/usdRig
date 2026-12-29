@@ -185,8 +185,18 @@ the undo and redo of each, joins the compiled program in place: the next
 evaluation takes tens of milliseconds on a character whose compile takes
 seconds. This holds for a mesh of more than about two thousand points whose
 mover keeps at least one shape. A shape driven by a pose may be copied, removed
-or turned on and off this way; making the pose itself, or a combination,
-compiles the rig, and so does an edit that reaches beyond the mover's shapes.
+or turned on and off this way; making a combination compiles the rig, and so
+does an edit that reaches beyond the mover's shapes and their poses.
+
+Making a pose, with or without the shape it drives, changing one, turning it off
+or removing it joins the program too, when the evaluator was told to keep room:
+`RigExecRigEvaluator::SetEditRoom(true)`. A sculpt session always does. There is
+room for sixteen more poses in each interpolator and for eight more
+interpolators; the edit that finds none left compiles, and has it all again.
+Interpolators driven by values rather than a joint or control, those a RigLogic
+solve feeds from several, and any whose attributes are connected or animated
+compile as before.
+
 To check that the program is the one a compile would make, set
 `RIGEXEC_VERIFY_COMPILE_SPLICE=1`: after every such edit the rig is compiled as
 well, and a difference in the program or the pose is fatal.

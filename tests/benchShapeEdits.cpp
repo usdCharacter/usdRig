@@ -39,6 +39,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 
 using namespace rigExec;
@@ -121,6 +122,7 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         RigExecListShapes(stage, mover);
     // A joint the rig reads poses of already, so a pose joins its reader.
     SdfPath driver, skin;
+    std::set<SdfPath> read;
     for (const UsdPrim &prim : stage->Traverse()) {
         SdfPathVector joints, moved;
         if (prim.GetTypeName() == "RigExecSkinMover" &&
@@ -131,8 +133,19 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         if (prim.GetTypeName() == "RigExecPoseInterpolator" &&
             prim.GetRelationship(TfToken("rigExec:driver"))
                 .GetTargets(&joints) &&
-            !joints.empty() && driver.IsEmpty()) {
-            driver = joints[0];
+            !joints.empty()) {
+            read.insert(joints[0]);
+            if (driver.IsEmpty()) {
+                driver = joints[0];
+            }
+        }
+    }
+    // And one it reads none of.
+    SdfPath apart;
+    for (const UsdPrim &prim : stage->Traverse()) {
+        if (apart.IsEmpty() && prim.GetTypeName() == "RigExecJoint" &&
+            prim.GetPath().HasPrefix(rig) && !read.count(prim.GetPath())) {
+            apart = prim.GetPath();
         }
     }
     if (shapes.size() < 2 || driver.IsEmpty()) {
@@ -140,6 +153,7 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
         return 1;
     }
     RigExecRigEvaluator evaluator(stage, rig);
+    evaluator.SetEditRoom(true);
     const UsdTimeCode time = UsdTimeCode::Default();
     if (!evaluator.Compile() || !evaluator.Evaluate(time).valid) {
         std::printf("the rig does not evaluate\n");
@@ -162,6 +176,23 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     };
     const auto restore = [&](const UsdStagePtr &on, int at) {
         on->GetEditTarget().GetLayer()->TransferContent(history[size_t(at)]);
+    };
+    std::vector<SdfLayerRefPtr> posed;
+    const auto pose = [&](const UsdStagePtr &on, const SdfPath &joint,
+                          int round) {
+        posed.push_back(SdfLayer::CreateAnonymous());
+        posed.back()->TransferContent(on->GetEditTarget().GetLayer());
+        RigExecNewPose pose;
+        const float half = 0.3f + 0.05f * float(round);
+        pose.driver = joint;
+        pose.rotation =
+            GfQuatf(std::cos(half), GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
+        pose.name = "BenchPose" + std::to_string(round);
+        RigExecAddPose(on, rig, pose, mover);
+    };
+    const auto unpose = [&](const UsdStagePtr &on, int) {
+        on->GetEditTarget().GetLayer()->TransferContent(posed.back());
+        posed.pop_back();
     };
     // Off and on in turn, on in the end.
     const auto last = [&](int round) { return (rounds - round) % 2 != 0; };
@@ -221,16 +252,12 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
                      {shapes[0].path, shapes[1].path},
                      RigExecShapeCombine::Product);
              }},
-            {"pose", [&](const UsdStagePtr &on, int round) {
-                 RigExecNewPose pose;
-                 const float half = 0.3f + 0.05f * float(round);
-                 pose.driver = driver;
-                 pose.rotation =
-                     GfQuatf(std::cos(half),
-                             GfVec3f(0.6f, 0.0f, 0.8f) * std::sin(half));
-                 pose.name = "BenchPose" + std::to_string(round);
-                 RigExecAddPose(on, rig, pose, mover);
-             }}};
+            {"pose", [&](const UsdStagePtr &on,
+                         int round) { pose(on, driver, round); }},
+            {"pose undone", unpose},
+            {"first pose",
+             [&](const UsdStagePtr &on, int round) { pose(on, apart, round); }},
+            {"first undone", unpose}};
     std::printf("%zu shapes, concurrency %u\n%-13s %8s %8s %8s %8s %8s %8s "
                 "%8s %8s  (medians, ms)\n",
                 shapes.size(), WorkGetConcurrencyLimit(), "add", "open",
