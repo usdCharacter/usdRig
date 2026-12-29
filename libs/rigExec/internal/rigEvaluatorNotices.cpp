@@ -178,6 +178,35 @@ _CertainStructuralVerifyCounts()
 
 } // namespace evaluatorDetail
 
+// A channel's spec that goes names no field, and may have held a connection:
+// the undo of a wire drawn into the channel. Whether a resynced property is
+// connected now, or was when the digest was written.
+bool
+RigExecRigEvaluator::_NoticeRewiresChannel(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    const _DigestGate &gate = _rigState.digestGate;
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        if (!path.IsPropertyPath()) {
+            continue;
+        }
+        if (gate.connected.count(path)) {
+            return true;
+        }
+        for (const _CertainFootprint &certain : gate.certain) {
+            if (certain.closureConnections.count(path)) {
+                return true;
+            }
+        }
+        const UsdAttribute attribute =
+            _stage ? _stage->GetAttributeAtPath(path) : UsdAttribute();
+        if (attribute && attribute.HasAuthoredConnections()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 RigExecNoticeDisposition
 RigExecRigEvaluator::ClassifyNoticeDisposition(
     const UsdNotice::ObjectsChanged &notice,
@@ -194,7 +223,7 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         return RigExecNoticeDisposition::Edited;
     }
     std::vector<SdfPath> paths;
-    if (_NoticeIsAvarValuesOnly(notice) &&
+    if (_NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice) &&
         _bakedProgram->DryRunAvarValueEdits(notice, &paths)) {
         if (patchedPaths) {
             *patchedPaths = std::move(paths);
@@ -912,7 +941,8 @@ RigExecRigEvaluator::_ClassifyNotice(
                 RigExecProjectorMeshCaptureAffected(notice,
                                                     revision.binding.base))
                 verdict.captureMoved = true;
-    verdict.avarValuesOnly = _NoticeIsAvarValuesOnly(notice);
+    verdict.avarValuesOnly =
+        _NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice);
     // ... unless the avar the notice names is one a property chain READS.
     //
     // A chain's inputs:value may be connected to a control's avar -- that is

@@ -18,6 +18,8 @@
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/primSpec.h"
 
+#include <cstring>
+
 using namespace rigExec;
 using namespace rigExecTest;
 
@@ -271,6 +273,20 @@ TestStructure(bool solved)
     CHECK(suspect());
     living.Step("the weight's connection gone");
     snapshot.Check("the weight's connection gone");
+    // And on a control's own channel, whose values the program patches in
+    // place: a wire into it and the wire undone are no values.
+    rig.channel.AddConnection(rig.idle.GetPath());
+    CHECK(suspect());
+    // No snapshot is asked while the wire stands: a job declines a rig
+    // with a connected channel, and the frames are live's.
+    living.Step("a channel connected in the stronger layer");
+    rig.s.stage->GetSessionLayer()
+        ->GetPrimAtPath(rig.channel.GetPrimPath())
+        ->RemoveProperty(rig.s.stage->GetSessionLayer()->GetPropertyAtPath(
+            rig.channel.GetPath()));
+    CHECK(suspect());
+    living.Step("the channel's connection gone");
+    snapshot.Check("the channel's connection gone");
     // An attribute that was not there, of the kind the rig reads as an
     // input of the joint: the digest has to be asked.
     const UsdAttribute input =
@@ -300,7 +316,11 @@ TestFile(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     Scene s(file, rig, mesh, bent);
     Living living(&s);
     Snapshot snapshot(&living);
+    // RIGEXEC_TEST_UNDER names the ones to take, where not all three.
+    const char *only = std::getenv("RIGEXEC_TEST_UNDER");
     for (const Under under : {Under::Default, Under::Samples, Under::Spline}) {
+        if (only && !std::strstr(only, Name(under)))
+            continue;
         for (const std::string &name : avars) {
             const bool read = name[0] != '?';
             const UsdAttribute avar =
