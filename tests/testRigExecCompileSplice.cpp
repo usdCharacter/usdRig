@@ -525,6 +525,28 @@ TestSculptBesideOthers()
     living.Step("a pose, and the sculpt undone with it");
 }
 
+// The undo of the only edit in a layer takes out the overs that led to it.
+// That says no more of the rig than the edit did.
+void
+TestLastOfLayer()
+{
+    Scene s(Large());
+    Living living(&s);
+    s.stage->SetEditTarget(s.stage->GetSessionLayer());
+    const SdfLayerRefPtr empty = s.Copy();
+    CHECK(empty->IsEmpty());
+    const std::vector<std::pair<std::string, std::function<void()>>> edits = {
+        {"the only shape of a layer", [&] { s.Add(); }},
+        {"the only pose of a layer", [&] { s.AddPose(0.8f); }}};
+    for (const auto &[name, edit] : edits) {
+        edit();
+        living.Step(name, true);
+        s.Restore(empty);
+        CHECK(s.stage->GetSessionLayer()->IsEmpty());
+        living.Step(name + ", undone", true);
+    }
+}
+
 // The first value a layer authors for a mover's switch, and the undo that
 // takes the value away, are value edits.
 void
@@ -856,7 +878,8 @@ main(int argc, char **argv)
     // that character.
     std::vector<std::function<void()>> tests = {
         TestDifference,         TestSculptBesideOthers,
-        TestMoverSwitch,        TestRoom,        [] { TestPoses(false); },
+        TestMoverSwitch,        TestRoom,
+        TestLastOfLayer,        [] { TestPoses(false); },
         [] { TestPoses(true); }};
     for (const ShapeStageOptions &options : {Large(), ShapeStageOptions()}) {
         tests.push_back([options] { TestEachEdit(options, false); });
