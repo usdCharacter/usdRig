@@ -109,7 +109,7 @@ RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
     constexpr size_t kParallelLeaves = 256;
     if (n >= kParallelLeaves && RigExecParallelEvaluationEnabled() &&
         !RigExecFrozenSerialActive()) {
-        WorkParallelForN(n, bind);
+        RigExecReadStageInLoop([&] { WorkParallelForN(n, bind); });
     } else {
         bind(0, n);
     }

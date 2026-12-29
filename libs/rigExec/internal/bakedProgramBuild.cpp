@@ -968,7 +968,8 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     };
     if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
         commitChunks > 1) {
-        WorkParallelForN(commitChunks, resolveLadderChunks);
+        RigExecReadStageInLoop(
+            [&] { WorkParallelForN(commitChunks, resolveLadderChunks); });
     } else {
         resolveLadderChunks(0, commitChunks);
     }
@@ -1253,7 +1254,8 @@ RigExecBakedProgram::_BuildInputTable(_BuildAttempt &build)
     };
     if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
         commitChunks > 1) {
-        WorkParallelForN(commitChunks, resolveChunks);
+        RigExecReadStageInLoop(
+            [&] { WorkParallelForN(commitChunks, resolveChunks); });
     } else {
         resolveChunks(0, commitChunks);
     }

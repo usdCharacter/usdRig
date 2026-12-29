@@ -758,7 +758,7 @@ _ForEachLeaf(size_t count, const Body &body)
     };
     if (count > 1 && RigExecParallelEvaluationEnabled() &&
         !RigExecFrozenSerialActive())
-        WorkParallelForN(count, range);
+        RigExecReadStageInLoop([&] { WorkParallelForN(count, range); });
     else
         range(0, count);
 }

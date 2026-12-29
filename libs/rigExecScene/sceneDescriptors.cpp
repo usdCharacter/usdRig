@@ -341,7 +341,7 @@ ForEachIndex(size_t count, bool parallel, const Body &body)
         }
     };
     if (parallel && count > 1)
-        WorkParallelForN(count, range);
+        RigExecReadStageInLoop([&] { WorkParallelForN(count, range); });
     else
         range(0, count);
 }
