@@ -817,12 +817,6 @@ RigExecBakedApplyRepins(Baked *program,
 }
 
 void
-RigExecBakedSeedStep(Baked *B, uint32_t step)
-{
-    SeedOp(B, step);
-}
-
-void
 RigExecBakedSeedChain(Baked *B, uint32_t chain)
 {
     ++B->opState->versions[B->opProgram->layout.PlanSlot(chain)];
