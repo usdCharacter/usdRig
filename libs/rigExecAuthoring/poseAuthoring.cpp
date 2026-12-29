@@ -11,6 +11,7 @@
 #include "pxr/base/gf/math.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/vt/array.h"
+#include "pxr/base/work/loops.h"
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/editTarget.h"
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -590,7 +592,19 @@ _PlanPose(const UsdStagePtr &stage, const SdfPath &rig,
         measureChange();
         return plan;
     }
-    const RigExecRbfSolver fitted = RigExecRbfFitWidth(probe);
+    // The widths it tries, each on its own, at once: the same fit sooner.
+    const RigExecRbfSolver fitted = RigExecRbfFitWidth(
+        probe, nullptr, RigExecRbfCoverageFloor,
+        [](size_t count, const std::function<void(size_t)> &tryAt) {
+            WorkParallelForN(
+                count,
+                [&tryAt](size_t begin, size_t end) {
+                    for (size_t index = begin; index < end; ++index) {
+                        tryAt(index);
+                    }
+                },
+                1);
+        });
     const auto width = [](const std::vector<RigExecScratch> &radii,
                           RigExecScratch common, size_t index) {
         return float(index < radii.size() ? radii[index] : common);
@@ -913,7 +927,46 @@ RigExecFindJointControls(const UsdStagePtr &stage, const SdfPath &rig,
     if (!prim) {
         _Refuse(joint, "does not exist");
     }
-    const std::set<SdfPath> moved = _Moved(root);
+    // One walk of the rig, which is thousands of prims on a character, for
+    // what its movers write and for what poses and solvers say of the joint;
+    // each prim is read on its own, so they are read at once.
+    struct Said {
+        SdfPathVector moves, poseControls;
+        SdfPath solverControl;
+        bool solves = false;
+    };
+    const UsdPrimRange range(root);
+    const std::vector<UsdPrim> nodes(range.begin(), range.end());
+    std::vector<Said> said(nodes.size());
+    WorkParallelForN(nodes.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i) {
+            const UsdPrim &node = nodes[i];
+            Said &of = said[i];
+            of.moves = _Targets(node, _tMoves);
+            if (node.GetTypeName() == _tPose &&
+                node.GetParent().GetTypeName() == _tInterpolator &&
+                _Targets(node.GetParent(), _tDriver) == SdfPathVector{joint}) {
+                of.poseControls = _Targets(node, _tPoseControls);
+            }
+            const SdfPathVector joints = _Targets(node, _tJoints);
+            const auto at = std::find(joints.begin(), joints.end(), joint);
+            if (at != joints.end()) {
+                of.solves = true;
+                const SdfPathVector controls = _Targets(node, _tControls);
+                if (controls.size() == joints.size()) {
+                    of.solverControl = controls[size_t(at - joints.begin())];
+                }
+            }
+        }
+    });
+    std::set<SdfPath> moved;
+    for (const Said &of : said) {
+        for (const SdfPath &target : of.moves) {
+            if (target.IsPropertyPath()) {
+                moved.insert(target);
+            }
+        }
+    }
     RigExecJointControls found;
     const auto add = [&](const SdfPath &property) {
         const bool rotation =
@@ -933,21 +986,14 @@ RigExecFindJointControls(const UsdStagePtr &stage, const SdfPath &rig,
     };
     bool solved = false;
     SdfPathVector solverControls;
-    for (const UsdPrim &node : UsdPrimRange(root)) {
-        if (node.GetTypeName() == _tPose &&
-            node.GetParent().GetTypeName() == _tInterpolator &&
-            _Targets(node.GetParent(), _tDriver) == SdfPathVector{joint}) {
-            for (const SdfPath &control : _Targets(node, _tPoseControls)) {
-                add(control);
-            }
+    for (const Said &of : said) {
+        for (const SdfPath &control : of.poseControls) {
+            add(control);
         }
-        const SdfPathVector joints = _Targets(node, _tJoints);
-        const auto at = std::find(joints.begin(), joints.end(), joint);
-        if (at != joints.end()) {
+        if (of.solves) {
             solved = true;
-            const SdfPathVector controls = _Targets(node, _tControls);
-            if (controls.size() == joints.size()) {
-                solverControls.push_back(controls[size_t(at - joints.begin())]);
+            if (!of.solverControl.IsEmpty()) {
+                solverControls.push_back(of.solverControl);
             }
         }
     }

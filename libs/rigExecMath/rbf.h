@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace rigExec {
@@ -284,14 +285,24 @@ struct RigExecRbfFitReport {
     RigExecScratch overshoot = 0.0;
 };
 
+/// Calls a function once for every index below a count, in any order, at
+/// once if it likes.
+using RigExecRbfForEach =
+    std::function<void(size_t, const std::function<void(size_t)> &)>;
+
 /// The fit solves normalized and without a constant term. A Multiquadric
 /// kernel always passes the coverage floor, so its fit is the least
 /// overshoot alone. A Distance kernel's weights do not depend on its width:
 /// it is returned solved at its measured width, with a zero scale.
+/// The fit tries some fifty widths, each on its own, and then takes the
+/// best of them in their order: \p each, when given, runs the tries, and may
+/// run them at once. It is called with their number and a function to call
+/// once for every index below it. The result is the same either way.
 RigExecRbfSolver
 RigExecRbfFitWidth(const RigExecRbfSolverDesc &desc,
                    RigExecRbfFitReport *report = nullptr,
-                   RigExecScratch floor = RigExecRbfCoverageFloor);
+                   RigExecScratch floor = RigExecRbfCoverageFloor,
+                   const RigExecRbfForEach &each = RigExecRbfForEach());
 
 } // namespace rigExec
 

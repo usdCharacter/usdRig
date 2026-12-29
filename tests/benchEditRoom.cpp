@@ -1,0 +1,350 @@
+// benchEditRoom -- what the room a program keeps for edits costs when
+// nothing is edited (RigExecRigEvaluator::SetEditRoom): the compile, the
+// memory, and a frame of each kind: an avar dragged, a time scrubbed, a
+// shape's weight set.
+// Prints numbers and asserts nothing, so it is not registered with ctest.
+//   benchEditRoom --stage FILE --rig PATH --mesh PATH --avar PROPERTY
+//                 --room 0|1 [--rounds N] [--threads N] [--writes 1|knots]
+// --writes sets the avar on the stage instead, each way an application may:
+// a value or a key, a first or a later one, in the session, the root or an
+// animation layer, and as knots of a spline (knots: only those), and says
+// which of them compiled the rig, and why.
+// One mode a process, so the memory is that mode's alone: run the two in
+// turn and hold the lines against each other. A stage whose avar is
+// animated compiles at each drag: time the drag on one that is not, and the
+// scrub on one that is.
+#include "rigExecAuthoring/shapeAuthoring.h"
+
+#include "rigExec/api/rigEvaluator.h"
+
+#include "pxr/base/arch/systemInfo.h"
+#include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/work/threadLimits.h"
+#include "pxr/base/ts/knot.h"
+#include "pxr/base/ts/spline.h"
+#include "pxr/usd/sdf/attributeSpec.h"
+#include "pxr/usd/sdf/changeBlock.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/stage.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <string>
+#include <vector>
+
+#if defined(_WIN32)
+#include <windows.h>
+
+#include <psapi.h>
+#endif
+
+using namespace rigExec;
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+namespace {
+
+double
+Milliseconds(const std::function<void()> &fn)
+{
+    const auto start = std::chrono::steady_clock::now();
+    fn();
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - start)
+        .count();
+}
+
+double
+Median(std::vector<double> values)
+{
+    std::sort(values.begin(), values.end());
+    return values.empty() ? 0.0 : values[values.size() / 2];
+}
+
+/// The megabytes the process alone holds, or 0 where that is not known.
+double
+PrivateMegabytes()
+{
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS_EX counters;
+    if (GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&counters),
+            sizeof(counters))) {
+        return double(counters.PrivateUsage) / (1024.0 * 1024.0);
+    }
+#endif
+    return 0.0;
+}
+
+const char *
+Name(RigExecNoticeDisposition disposition)
+{
+    switch (disposition) {
+    case RigExecNoticeDisposition::None:
+        return "None";
+    case RigExecNoticeDisposition::Patched:
+        return "Patched";
+    case RigExecNoticeDisposition::StampBumped:
+        return "StampBumped";
+    case RigExecNoticeDisposition::Edited:
+        return "Edited";
+    case RigExecNoticeDisposition::Stale:
+        return "Stale";
+    }
+    return "?";
+}
+
+/// Writes \p avar on the stage each way an application may, and says which
+/// of them compiled the rig.
+int
+Writes(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &avar,
+       bool room, int where)
+{
+    RigExecRigEvaluator evaluator(stage, rig);
+    evaluator.SetEditRoom(room);
+    const UsdTimeCode rest = UsdTimeCode::Default();
+    if (!evaluator.Compile() || !evaluator.Evaluate(rest).valid) {
+        return 1;
+    }
+    const UsdAttribute attribute = stage->GetAttributeAtPath(avar);
+    VtValue start;
+    attribute.Get(&start);
+    double next = 1.0;
+    const auto value = [&] {
+        next += 1.0;
+        return start.IsHolding<float>() ? VtValue(float(next)) : VtValue(next);
+    };
+    const auto step = [&](const char *name, const std::function<void()> &edit) {
+        const size_t builds = evaluator.GetBakedProgramBuildCount();
+        edit();
+        const RigExecNoticeDisposition said =
+            evaluator.GetLastNoticeDisposition();
+        double ms = Milliseconds([&] { evaluator.Evaluate(rest); });
+        const bool built = evaluator.GetBakedProgramBuildCount() != builds;
+        std::printf("%-46s %-9s %-12s %8.1f ms  %s\n", name,
+                    built ? "COMPILED" : "patched", Name(said), ms,
+                    built ? evaluator.GetSpliceRefusal().c_str() : "");
+    };
+    const SdfLayerHandle session = stage->GetSessionLayer();
+    const SdfLayerHandle root = stage->GetRootLayer();
+    const auto in = [&](const SdfLayerHandle &layer, const char *where) {
+        stage->SetEditTarget(layer);
+        const std::string at = std::string(" (") + where + ")";
+        step(("a value, the layer's first for it" + at).c_str(),
+             [&] { attribute.Set(value()); });
+        step(("a value over that one" + at).c_str(),
+             [&] { attribute.Set(value()); });
+        step(("two values in one change block" + at).c_str(), [&] {
+            SdfChangeBlock block;
+            attribute.Set(value());
+            attribute.Set(value());
+        });
+        step(("a first key, on a constant" + at).c_str(),
+             [&] { attribute.Set(value(), UsdTimeCode(1.0)); });
+        step(("a later key" + at).c_str(),
+             [&] { attribute.Set(value(), UsdTimeCode(5.0)); });
+        step(("a key over one" + at).c_str(),
+             [&] { attribute.Set(value(), UsdTimeCode(5.0)); });
+        step(("a third key" + at).c_str(),
+             [&] { attribute.Set(value(), UsdTimeCode(9.0)); });
+        step(("the third removed" + at).c_str(),
+             [&] { attribute.ClearAtTime(UsdTimeCode(9.0)); });
+        step(("one key of two removed" + at).c_str(),
+             [&] { attribute.ClearAtTime(UsdTimeCode(5.0)); });
+        step(("the last key removed" + at).c_str(),
+             [&] { attribute.ClearAtTime(UsdTimeCode(1.0)); });
+        step(("the value reset: its opinion cleared" + at).c_str(),
+             [&] { attribute.ClearDefault(); });
+        step(("a value again" + at).c_str(), [&] { attribute.Set(value()); });
+    };
+    // Keys as knots of a spline, which is how an application that edits
+    // curves writes them: the whole spline again with one knot more or less.
+    const auto knots = [&](const std::vector<double> &times) {
+        UsdAttribute mutableAttribute = attribute;
+        const TfType type = attribute.GetTypeName().GetType();
+        TsSpline spline(type);
+        for (const double time : times) {
+            TsKnot knot(type);
+            knot.SetTime(time);
+            next += 1.0;
+            if (start.IsHolding<float>()) {
+                knot.SetValue(float(next));
+            } else {
+                knot.SetValue(next);
+            }
+            knot.SetNextInterpolation(TsInterpLinear);
+            spline.SetKnot(knot);
+        }
+        mutableAttribute.SetSpline(spline);
+    };
+    if (where == 3) {
+        stage->SetEditTarget(session);
+        step("spline: a first knot, on a constant", [&] { knots({1.0}); });
+        step("spline: a second knot", [&] { knots({1.0, 5.0}); });
+        step("spline: a third knot", [&] { knots({1.0, 5.0, 9.0}); });
+        step("spline: a knot over a knot", [&] { knots({1.0, 5.0, 9.0}); });
+        step("spline: a knot moved between two",
+             [&] { knots({1.0, 7.0, 9.0}); });
+        step("spline: down to two knots", [&] { knots({1.0, 9.0}); });
+        step("spline: down to one knot", [&] { knots({1.0}); });
+        step("spline: the field removed, as the first key's undo does", [&] {
+            session->GetAttributeAtPath(avar)->ClearField(TfToken("spline"));
+        });
+        step("spline: a first knot again", [&] { knots({3.0}); });
+        return 0;
+    }
+    // One layer a stage: an opinion left in a stronger one would hide the
+    // next layer's.
+    if (where == 0) {
+        in(session, "session layer");
+    } else if (where == 1) {
+        in(root, "root layer");
+    } else {
+        // A layer of its own for animation, under the session layer.
+        const SdfLayerRefPtr animation = SdfLayer::CreateAnonymous("animation");
+        step("an empty animation layer added",
+             [&] { session->InsertSubLayerPath(animation->GetIdentifier()); });
+        in(animation, "animation layer");
+    }
+    return 0;
+}
+
+} // namespace
+
+int
+main(int argc, char **argv)
+{
+    PlugRegistry::GetInstance().RegisterPlugins(
+        TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
+    std::string file, rig, mesh, avar;
+    int rounds = 200, threads = 0;
+    bool room = false, writes = false, knotsOnly = false;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string flag = argv[i], value = argv[i + 1];
+        if (flag == "--stage") {
+            file = value;
+        } else if (flag == "--rig") {
+            rig = value;
+        } else if (flag == "--mesh") {
+            mesh = value;
+        } else if (flag == "--avar") {
+            avar = value;
+        } else if (flag == "--room") {
+            room = value != "0";
+        } else if (flag == "--writes") {
+            writes = value != "0";
+            knotsOnly = value == "knots";
+        } else if (flag == "--rounds") {
+            rounds = std::max(1, std::atoi(value.c_str()));
+        } else if (flag == "--threads") {
+            threads = std::atoi(value.c_str());
+        }
+    }
+    if (file.empty() || rig.empty() || mesh.empty() || avar.empty()) {
+        std::printf("usage: benchEditRoom --stage FILE --rig PATH --mesh PATH "
+                    "--avar PROPERTY --room 0|1 [--rounds N] [--threads N]\n");
+        return 1;
+    }
+    if (threads > 0) {
+        WorkSetConcurrencyLimit(unsigned(threads));
+    }
+    if (writes) {
+        for (int where = 3; where >= (knotsOnly ? 3 : 0); --where) {
+            const UsdStageRefPtr each = UsdStage::Open(file);
+            if (!each ||
+                Writes(each, SdfPath(rig), SdfPath(avar), room, where)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    const UsdStageRefPtr stage = UsdStage::Open(file);
+    if (!stage) {
+        return 1;
+    }
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const SdfPath mover =
+        RigExecEnsureBlendShapeMover(stage, SdfPath(rig), SdfPath(mesh));
+    const std::vector<RigExecShapeInfo> shapes =
+        RigExecListShapes(stage, mover);
+    const UsdAttribute dragged = stage->GetAttributeAtPath(SdfPath(avar));
+    if (shapes.empty() || !dragged) {
+        std::printf("needs a shape and the avar\n");
+        return 1;
+    }
+    const UsdAttribute weight = stage->GetAttributeAtPath(
+        shapes[0].path.AppendProperty(TfToken("inputs:weight")));
+    const UsdTimeCode rest = UsdTimeCode::Default();
+
+    // The compile, three times over, each an evaluator of its own.
+    std::vector<double> compile;
+    for (int i = 0; i < 3; ++i) {
+        RigExecRigEvaluator once(stage, SdfPath(rig));
+        once.SetEditRoom(room);
+        compile.push_back(Milliseconds([&] { once.Compile(); }));
+    }
+    const double before = PrivateMegabytes();
+    RigExecRigEvaluator evaluator(stage, SdfPath(rig));
+    evaluator.SetEditRoom(room);
+    bool valid = evaluator.Compile() && evaluator.Evaluate(rest).valid;
+    evaluator.Evaluate(rest);
+    const double held = PrivateMegabytes() - before;
+
+    std::vector<double> drag, scrub, weigh;
+    // A drag is an override of the avar, as a gizmo sends it: no edit of
+    // the stage.
+    VtValue start;
+    dragged.Get(&start);
+    const auto drags = [&](double value) {
+        RigExecValueOverride drag;
+        drag.prim = dragged.GetPrimPath();
+        drag.attribute = dragged.GetName();
+        drag.value =
+            start.IsHolding<float>() ? VtValue(float(value)) : VtValue(value);
+        evaluator.SetInteractiveOverrides({drag});
+    };
+    drags(1.0);
+    evaluator.Evaluate(rest);
+    const size_t builds = evaluator.GetBakedProgramBuildCount();
+    for (int round = 0; round < rounds; ++round) {
+        drags(double(round % 40));
+        drag.push_back(Milliseconds(
+            [&] { valid = evaluator.Evaluate(rest).valid && valid; }));
+    }
+    evaluator.SetInteractiveOverrides({});
+    evaluator.Evaluate(rest);
+    const double first = stage->GetStartTimeCode();
+    const double span =
+        std::max(1.0, stage->GetEndTimeCode() - stage->GetStartTimeCode());
+    for (int round = 0; round < rounds; ++round) {
+        const UsdTimeCode time(first + std::fmod(double(round), span));
+        scrub.push_back(Milliseconds(
+            [&] { valid = evaluator.Evaluate(time).valid && valid; }));
+    }
+    evaluator.Evaluate(rest);
+    // A weight's first spec in the layer is an edit of its own: not timed.
+    const size_t warm = evaluator.GetBakedProgramBuildCount();
+    weight.Set(0.5f);
+    evaluator.Evaluate(rest);
+    const size_t untimed = evaluator.GetBakedProgramBuildCount() - warm;
+    for (int round = 0; round < rounds; ++round) {
+        weight.Set(0.01f * float(round % 100));
+        weigh.push_back(Milliseconds(
+            [&] { valid = evaluator.Evaluate(rest).valid && valid; }));
+    }
+    std::printf("room %d  compile %8.1f  held MB %8.1f  drag %7.3f  scrub "
+                "%7.3f  weight %7.3f  builds while timed %zu%s\n",
+                int(room), Median(compile), held, Median(drag), Median(scrub),
+                Median(weigh),
+                evaluator.GetBakedProgramBuildCount() - builds - untimed,
+                valid ? "" : "  INVALID");
+    return valid ? 0 : 1;
+}

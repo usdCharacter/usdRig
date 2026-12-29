@@ -756,8 +756,7 @@ _Stands(const UsdStagePtr &stage, const SdfPath &property)
     // A layer of the stage's own is stronger than all that an arc brings in,
     // and among them the order says.
     const SdfLayerHandleVector layers = stage->GetLayerStack();
-    const auto at =
-        std::find(layers.begin(), layers.end(), target.GetLayer());
+    const auto at = std::find(layers.begin(), layers.end(), target.GetLayer());
     return at != layers.end() &&
            (stack.empty() || stack[0]->GetPath() != property ||
             std::find(layers.begin(), at, stack[0]->GetLayer()) == at);
@@ -987,14 +986,13 @@ _Pointing(const UsdStagePtr &stage, const SdfPathVector &paths)
             SdfPathVector of;
             for (const UsdProperty &property : prim.GetAuthoredProperties()) {
                 const SdfPathVector targets = _PointsAt(property);
-                if (std::any_of(targets.begin(), targets.end(),
-                                [&](const SdfPath &t) {
-                                    return std::any_of(
-                                        paths.begin(), paths.end(),
-                                        [&](const SdfPath &path) {
-                                            return t.HasPrefix(path);
-                                        });
-                                })) {
+                if (std::any_of(
+                        targets.begin(), targets.end(), [&](const SdfPath &t) {
+                            return std::any_of(paths.begin(), paths.end(),
+                                               [&](const SdfPath &path) {
+                                                   return t.HasPrefix(path);
+                                               });
+                        })) {
                     of.push_back(property.GetPath());
                 }
             }
@@ -1149,10 +1147,15 @@ _CombinationAmong(const Prims &among, const SdfPath &shape)
     return movers;
 }
 
+/// The same from \p movers, the rig's by what they move: a combination's
+/// all move the shape's weight.
 std::vector<UsdPrim>
-_CombinationOf(const UsdPrim &rig, const SdfPath &shape)
+_CombinationOf(const std::map<SdfPath, std::vector<UsdPrim>> &movers,
+               const SdfPath &shape)
 {
-    return _CombinationAmong(UsdPrimRange(rig), shape);
+    const auto found = movers.find(shape.AppendProperty(_tWeight));
+    return found == movers.end() ? std::vector<UsdPrim>()
+                                 : _CombinationAmong(found->second, shape);
 }
 
 /// Removes \p movers, the combination of \p shape, and its chain, which
@@ -1184,9 +1187,10 @@ std::map<SdfPath, std::vector<UsdPrim>>
 _PropertyMovers(const UsdPrim &rig)
 {
     std::map<SdfPath, std::vector<UsdPrim>> movers;
-    for (const auto &[prim, targets] : _OfEach<SdfPathVector>(
-             UsdPrimRange(rig),
-             [](const UsdPrim &prim) { return _Targets(prim, _tMoves); })) {
+    for (const auto &[prim, targets] :
+         _OfEach<SdfPathVector>(UsdPrimRange(rig), [](const UsdPrim &prim) {
+             return _Targets(prim, _tMoves);
+         })) {
         for (const SdfPath &target : targets) {
             if (target.IsPropertyPath() && target.GetNameToken() != _tPoints) {
                 movers[target].push_back(prim);
@@ -2167,18 +2171,18 @@ RigExecDriveShape(const UsdStagePtr &stagePtr, const SdfPath &shape,
     const _Owner owner = _OwnerOfShape(once.GetStage(), shape);
     const UsdStageRefPtr &stage = owner.stage;
     const SdfPath weight = shape.AppendProperty(_tWeight);
+    const auto movers = _PropertyMovers(owner.rig);
     if (!source.IsEmpty()) {
         const UsdAttribute attribute = stage->GetAttributeAtPath(source);
         if (!attribute || attribute.GetTypeName() != SdfValueTypeNames->Float) {
             _Refuse(source, "is not a float property");
         }
-        if (_DependsOn(stage, _PropertyMovers(owner.rig), source, weight)) {
+        if (_DependsOn(stage, movers, source, weight)) {
             _Refuse(source, "already takes its value from the shape's weight");
         }
     }
     RigExecStageEdit undo(stage, {owner.rig.GetPath()});
-    _RemoveCombination(stage, owner.rig, shape,
-                       _CombinationOf(owner.rig, shape));
+    _RemoveCombination(stage, owner.rig, shape, _CombinationOf(movers, shape));
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (!source.IsEmpty()) {
         RigExecBlendInputHandle(stage, shape).ConnectWeight(source);
@@ -2217,15 +2221,13 @@ RigExecCombineShapes(const UsdStagePtr &stagePtr, const SdfPath &shape,
         if (_RigOf(prim) != owner.rig) {
             _Refuse(other, "is in another rig");
         }
-        if (_DependsOn(stage, movers, other.AppendProperty(_tWeight),
-                       weight)) {
+        if (_DependsOn(stage, movers, other.AppendProperty(_tWeight), weight)) {
             _Refuse(other,
                     "already takes its weight from " + shape.GetString());
         }
     }
     RigExecStageEdit undo(stage, {owner.rig.GetPath()});
-    _RemoveCombination(stage, owner.rig, shape,
-                       _CombinationOf(owner.rig, shape));
+    _RemoveCombination(stage, owner.rig, shape, _CombinationOf(movers, shape));
     const UsdAttribute attribute = owner.shape.GetAttribute(_tWeight);
     if (attribute && !_Connections(attribute).empty()) {
         _Refuse(weight, "is connected; clear what drives it first");

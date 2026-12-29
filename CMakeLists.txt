@@ -2838,6 +2838,11 @@ target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchShapeEdits PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchEditRoom tests/benchEditRoom.cpp)
+target_link_libraries(benchEditRoom PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchEditRoom PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(benchReachPose tests/benchReachPose.cpp)
 target_link_libraries(benchReachPose PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchReachPose PRIVATE
@@ -3056,6 +3061,15 @@ rigexec_add_test(NAME testRigExecCompileSpliceCombos
     COMMAND testRigExecCompileSpliceCombos)
 set_property(TEST testRigExecCompileSpliceCombos APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
+
+add_executable(testRigExecKeyEdits tests/testRigExecKeyEdits.cpp)
+target_link_libraries(testRigExecKeyEdits PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecKeyEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecKeyEdits COMMAND testRigExecKeyEdits)
+set_property(TEST testRigExecKeyEdits APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
 
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
@@ -3909,7 +3923,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchFreeze benchReachPose benchRigSpeed benchShapeEdits
+    benchEditLatency benchEditRoom benchFrameCache benchFrameCacheWarm benchFreeze benchReachPose benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool

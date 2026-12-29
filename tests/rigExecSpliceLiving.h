@@ -224,7 +224,7 @@ public:
         const std::string differs = RigExecBakedProgramDifference(
             RigExecBakedProgramAccess::StepGraph(*a),
             RigExecBakedProgramAccess::StepGraph(*b));
-        if (!differs.empty())
+        if (samePrograms && !differs.empty())
             _Fail(name, "the program differs\n" + differs);
         // Both now stand at the same state, so what each reruns for a change
         // is the program's answer to it.
@@ -290,6 +290,10 @@ public:
         return _evaluator.GetLastNoticeDisposition();
     }
 
+    /// Whether a step holds the program against a compile's. A value the
+    /// program takes in place, a key on a free control, leaves it another
+    /// program that poses the same.
+    bool samePrograms = true;
     /// Edits taken up without a compile, and steps the session sculpted at.
     size_t taken = 0, sculpted = 0;
     /// Why the others took a compile, as the evaluator says, with how often.
