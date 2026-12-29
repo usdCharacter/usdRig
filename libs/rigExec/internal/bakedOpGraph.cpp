@@ -1487,10 +1487,21 @@ RigExecBakedTranslateOpGraph(RigExecBakedProgramImpl *B, std::string *error)
         total, RigExecBakedTranslationConcurrency(*B));
     const int batchNodes =
         TfGetenvInt("RIGEXEC_BAKED_BATCH_NODES", kDefaultBatchNodes);
+    // A chain's head comes to read what edits make, a combination's weight
+    // among it, which may itself read what the head's one predecessor
+    // writes: in a program that is edited the head is a cluster of its own.
+    std::vector<uint32_t> sides;
+    if (B->editRoom) {
+        sides.assign(B->opGraph->ops.size(), 0);
+        for (uint32_t c = 0; c < sides.size(); ++c)
+            if (B->steps[B->opGraph->ops[c].originalIndex].kind ==
+                RigExecBakedStepKind::OpChainHead)
+                sides[c] = c + 1;
+    }
     if (!RigExecTranslateOpClusters(
             &B->opGraph.Mutable(), costs, grain,
             RigExecBakedOpBatchGroups(*B, size_t(std::max(batchNodes, 0))),
-            error) ||
+            sides, error) ||
         !RigExecBakedAdoptOpBatches(B, error))
         return false;
     auto &view = B->clustering;
