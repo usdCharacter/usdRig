@@ -358,6 +358,50 @@ TestScaled()
     CHECK(edit->Refine(Dab()).ok);
 }
 
+/// Scaled once more after what it takes is found ahead, which costs no
+/// evaluation where every point moves in a line, and lies nowhere else.
+void
+TestScaledPrepared(bool mush)
+{
+    ShapeStageOptions options;
+    options.mush = mush;
+    const UsdStageRefPtr stage = ShapeStage(options);
+    PoseShapeStage(stage, 70.0, 50.0);
+    const SdfPath mover =
+        RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
+    const SdfPath shape = RigExecCreateShape(stage, mover, "A");
+    RigExecAddShapeDeltas(
+        stage, Full(shape),
+        {{140, 141, 173}, {GfVec3f(0, 0.9f, 0), GfVec3f(0.4f), GfVec3f(1)}});
+    stage->GetAttributeAtPath(shape.AppendProperty(kWeight)).Set(0.75f);
+    std::string reason;
+    const auto edit = RigExecPosedShape::Open(
+        RigExecSculptSession::Open(stage, kShapeRig, &reason), Full(shape),
+        &reason);
+    CHECK(!edit->PrepareScaled() && !edit->IsScaledPrepared());
+    CHECK(edit->Measure({}).ok);
+    std::vector<GfVec3f> points;
+    const auto check = [&] {
+        CHECK(!edit->IsScaledPrepared());
+        CHECK(edit->PrepareScaled() && edit->IsScaledPrepared());
+        for (const float factor : {0.0f, 0.3f, 1.0f, 1.7f, 2.0f, 5.0f}) {
+            CHECK(edit->EvaluateScaled(factor, &points, &reason));
+            const SdfLayerRefPtr copy = SdfLayer::CreateAnonymous();
+            copy->TransferContent(stage->GetRootLayer());
+            const UsdStageRefPtr scaled = UsdStage::Open(copy);
+            RigExecScaleShapeDeltas(scaled, Full(shape), factor);
+            // A mesh of 8 by 2 with a bend: 1e-4 is about its tolerance.
+            CHECK(Farthest(points, Posed(scaled)) <= (mush ? 0.0f : 1e-4f));
+        }
+    };
+    check();
+    // An edit of the offsets is another line.
+    RigExecScaleShapeDeltas(stage, Full(shape), 0.5f);
+    CHECK(!edit->IsScaledPrepared() && edit->Update());
+    check();
+    CHECK(edit->Refine({{140}, {GfVec3f(0, 0.1f, 0)}}).ok);
+}
+
 /// Each edit of many against the same edits one at a time.
 void
 TestEditMany()
@@ -689,6 +733,8 @@ main()
     TestDraw();
     TestOpen();
     TestScaled();
+    TestScaledPrepared(false);
+    TestScaledPrepared(true);
     TestEditMany();
     TestMirrorPairs();
     TestLayers();

@@ -266,6 +266,46 @@ ToDict(const RigExecSkinReport &report)
     return py::dict("changed"_a = report.changed, "locked"_a = report.locked,
                     "unnormalized"_a = report.unnormalized);
 }
+py::dict
+ToDict(const RigExecGroupReport &report)
+{
+    const size_t count = report.points.size();
+    const auto rows = [count](const auto &values) {
+        return Table(values.data(), count, count ? values.size() / count : 0);
+    };
+    py::list influences;
+    for (const RigExecInfluenceResult &one : report.influences)
+        influences.append(
+            py::dict("influence"_a = one.influence, "touched"_a = one.touched,
+                     "outcome"_a = RigExecInfluenceOutcomeName(one.outcome)));
+    py::dict out = ToDict(static_cast<const RigExecSkinReport &>(report));
+    out["influences"] = influences;
+    out["points"] = Array(report.points);
+    out["indices"] = rows(report.indices);
+    out["weights"] = rows(report.weights);
+    out["old_indices"] = rows(report.oldIndices);
+    out["old_weights"] = rows(report.oldWeights);
+    out["stuck"] = Array(report.stuck);
+    return out;
+}
+py::list
+ToList(const std::vector<RigExecInfluenceShare> &shares)
+{
+    py::list out;
+    for (const RigExecInfluenceShare &share : shares)
+        out.append(py::dict("influence"_a = share.influence,
+                            "points"_a = share.points, "mean"_a = share.mean,
+                            "most"_a = share.most));
+    return out;
+}
+/// One influence, or several in any sequence.
+std::vector<int>
+ToInfluences(const py::object &influences)
+{
+    if (!PySequence_Check(influences.ptr()))
+        return {influences.cast<int>()};
+    return influences.cast<std::vector<int>>();
+}
 py::object
 ToDict(const RigExecSculptHit &hit)
 {
@@ -811,14 +851,15 @@ BindStrokes(py::module_ &m)
 
     py::class_<WeightStroke>(
         m, "WeightStroke",
-        "Paints a float32 numpy array, one weight a point, or one influence\n"
-        "of a SkinTable, in place.")
+        "Paints a float32 numpy array, one weight a point, or influences of a\n"
+        "SkinTable, in place.")
         .def(py::init<>())
         .def(
             "begin",
             [](WeightStroke &s, const std::shared_ptr<Surface> &surface,
                const py::object &weights, const RigExecWeightBrush &brush,
-               int influence, const py::object &source, const py::object &mask,
+               const py::object &influence, const py::object &source,
+               const py::object &mask,
                const std::shared_ptr<RigExecSculptMirrorMap> &mirror,
                const py::object &mirrorInfluence) {
                 const auto inputs =
@@ -828,7 +869,8 @@ BindStrokes(py::module_ &m)
                 const bool ok =
                     py::isinstance<SkinTable>(weights)
                         ? s.stroke.Begin(over, weights.cast<SkinTable *>(),
-                                         influence, brush, inputs, &error)
+                                         ToInfluences(influence), brush, inputs,
+                                         &error)
                         : s.stroke.Begin(over,
                                          s.Field(weights, over->PointCount()),
                                          brush, inputs, &error);
@@ -838,7 +880,9 @@ BindStrokes(py::module_ &m)
             },
             py::arg("surface").none(false), "weights"_a, "brush"_a,
             "influence"_a = -1, "source"_a = py::none(), "mask"_a = py::none(),
-            "mirror"_a = nullptr, "mirror_influence"_a = py::none())
+            "mirror"_a = nullptr, "mirror_influence"_a = py::none(),
+            "influence is one of a SkinTable's or a list of them, painted as\n"
+            "one: see weightStroke.h.")
         .def(
             "replay",
             [](WeightStroke &s, const std::string &text,
@@ -909,6 +953,22 @@ BindStrokes(py::module_ &m)
 void
 BindWeights(py::module_ &m)
 {
+    py::class_<RigExecInfluenceClip>(m, "InfluenceClip",
+                                     "Weights copied out of a SkinTable.")
+        .def_property_readonly(
+            "influences",
+            [](const RigExecInfluenceClip &c) { return c.influences; })
+        .def_property_readonly(
+            "points",
+            [](const RigExecInfluenceClip &c) { return Array(c.points); },
+            "The points any of them holds.")
+        .def_property_readonly(
+            "weights",
+            [](const RigExecInfluenceClip &c) {
+                return Table(c.weights.data(), c.points.size(),
+                             c.influences.size());
+            },
+            "A row a point, a column an influence.");
     py::class_<SkinTable, std::shared_ptr<SkinTable>>(
         m, "SkinTable",
         "jointIndices and jointWeights as UsdSkel stores them. Every edit\n"
@@ -1060,7 +1120,118 @@ BindWeights(py::module_ &m)
                 return ToDict(report);
             },
             "topology"_a, "points"_a,
-            "Refills the points from the ones around them.");
+            "Refills the points from the ones around them.")
+        // Of a group of influences.
+        .def(
+            "remove_influences",
+            [](SkinTable &t, const RigExecSculptTopology &topology,
+               const py::object &influences) {
+                RigExecGroupReport report;
+                Need(RigExecRemoveInfluences(topology, t.Edit(),
+                                             ToInfluences(influences), &report),
+                     kBadTable);
+                return ToDict(report);
+            },
+            "topology"_a, "influences"_a,
+            "Gives all their weight to the unlocked others. They stay in the\n"
+            "table. This and the four below return the rows that changed, now\n"
+            "and before, what became of each influence, and the points that\n"
+            "were stuck; see weightOps.h.")
+        .def(
+            "prune_influences",
+            [](SkinTable &t, const py::object &influences, float threshold) {
+                RigExecGroupReport report;
+                Need(RigExecPruneInfluences(t.Edit(), ToInfluences(influences),
+                                            threshold, &report),
+                     kBadTable);
+                return ToDict(report);
+            },
+            "influences"_a, "threshold"_a)
+        .def(
+            "smooth_influences",
+            [](SkinTable &t, const RigExecSculptTopology &topology,
+               const py::object &influences, float strength, int iterations,
+               const py::object &amounts) {
+                RigExecGroupReport report;
+                Floats values;
+                if (!amounts.is_none()) {
+                    values = amounts.cast<Floats>();
+                    ToValues(values, topology.PointCount(), "amounts");
+                }
+                Need(RigExecSmoothInfluences(
+                         topology, t.Edit(), ToInfluences(influences), strength,
+                         iterations,
+                         amounts.is_none() ? nullptr : values.data(), &report),
+                     kBadTable);
+                return ToDict(report);
+            },
+            "topology"_a, "influences"_a, "strength"_a = 1.0f,
+            "iterations"_a = 1, "amounts"_a = py::none())
+        .def(
+            "mirror_influences",
+            [](SkinTable &t, const RigExecSculptMirrorMap &map,
+               const Floats &rest, const std::string &side,
+               const std::vector<int> &mirrorInfluence,
+               const py::object &influences) {
+                RigExecGroupReport report;
+                Need(RigExecMirrorInfluences(
+                         map, ToPoints(rest, map.partner.size(), "rest_points"),
+                         Side(side), mirrorInfluence, ToInfluences(influences),
+                         t.Edit(), &report),
+                     kBadTable);
+                return ToDict(report);
+            },
+            "map"_a, "rest_points"_a, "side"_a, "mirror_influence"_a,
+            "influences"_a,
+            "side decides only for a pair that is all in the group and for an\n"
+            "influence that is its own partner.")
+        .def(
+            "copy_influences",
+            [](const SkinTable &t, const py::object &influences) {
+                RigExecInfluenceClip clip;
+                Need(RigExecCopyInfluences(t, ToInfluences(influences), &clip),
+                     kBadTable);
+                return clip;
+            },
+            "influences"_a)
+        .def(
+            "paste_influences",
+            [](SkinTable &t, const RigExecInfluenceClip &clip,
+               const py::object &influences) {
+                RigExecGroupReport report;
+                Need(RigExecPasteInfluences(clip, t.Edit(),
+                                            ToInfluences(influences), &report),
+                     kBadTable);
+                return ToDict(report);
+            },
+            "clip"_a, "influences"_a)
+        .def(
+            "group_weights",
+            [](const SkinTable &t, const py::object &influences) {
+                std::vector<float> out(t.PointCount());
+                Need(RigExecGroupWeights(t, ToInfluences(influences),
+                                         out.data()),
+                     kBadTable);
+                return Array(out);
+            },
+            "influences"_a, "Their total weight at every point.")
+        .def(
+            "influences_at",
+            [](const SkinTable &t, const Ints &points) {
+                return ToList(RigExecInfluencesAt(t, points.data(),
+                                                  size_t(points.size())));
+            },
+            "points"_a,
+            "The influences that hold any of the points, heaviest first.")
+        .def(
+            "influences_beside",
+            [](const SkinTable &t, const py::object &influences,
+               float threshold) {
+                return ToList(RigExecInfluencesBeside(
+                    t, ToInfluences(influences), threshold));
+            },
+            "influences"_a, "threshold"_a = 0.01f,
+            "The others that share a point with them, heaviest first.");
 
     // The same over one weight a point. Each returns a new array.
     const auto copy = [](const Floats &values) {

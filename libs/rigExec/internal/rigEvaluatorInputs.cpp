@@ -423,6 +423,7 @@ RigExecRigEvaluator::SetInteractiveOverrides(
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, &overrides);
     });
+    _generationStands = false;
     _interactiveOverrides = std::move(overrides);
     _RebuildValueInputs();
     // The static-input cache is NOT dropped here. A manipulator calls this on
@@ -457,6 +458,7 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, nullptr);
     });
+    _generationStands = false;
     _interactiveOverrides.clear();
     _RebuildValueInputs();
     // Both halves of a drag treat the caches the same way. The static-input
@@ -502,6 +504,7 @@ RigExecRigEvaluator::SetUpstreamInputs(std::vector<RigExecValueOverride> inputs)
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.UpstreamInputsChanging(*this, inputs);
     });
+    _generationStands = false;
     _upstreamRequested = std::move(inputs);
     _AdmitUpstreamInputs();
 }

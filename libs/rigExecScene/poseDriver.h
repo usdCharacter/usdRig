@@ -50,14 +50,21 @@ struct RigExecPoseReach {
 
 /// The weight of the RigExecPose \p pose with controls at \p values. Where it
 /// is not 1, as after a change to the rig since the pose recorded them, up to
-/// \p maxSteps steps turn them until the driver stands as the pose has it: the
-/// rotation avars among them, and the translation ones where the pose measures
-/// that, within the hard limits of their custom data and within about half a turn of
-/// 0. The others stay as given. Unless a weight within 0.1 of 1 is found, the
-/// values come back as given, and the weight says what they reach. A pose that no single
-/// joint or control drives is only read. \p at has the time and what else is
-/// overridden. The overrides of \p evaluator are put back. Authors nothing;
-/// RigExecSetControls takes the values in one edit.
+/// \p maxSteps steps from each of a few starts turn them until the driver
+/// stands as the pose has it: the rotation avars among them, and the
+/// translation ones where the pose measures that, within the hard limits of
+/// their custom data and within about half a turn of 0. The others stay as
+/// given. Unless a weight within 0.1 of 1 is found, the values come back as
+/// given, and the weight says what they reach. Of values that reach as much,
+/// those come back whose largest turn from 0 is least, then those nearest the
+/// given: a turn is written the short way around, the given ones too, wherever
+/// nothing but the control itself reads it, so that going there from another
+/// pose does not spin. A pose that no single joint or
+/// control drives is only read. An evaluation is only of what the weight and
+/// the driver depend on (RigExecPartialEvaluation), not of the whole rig.
+/// \p at has the time and what else is overridden. The overrides of
+/// \p evaluator are put back. Authors nothing; RigExecSetControls takes the
+/// values in one edit.
 RigExecPoseReach
 RigExecReachPose(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,
                  const SdfPath &pose,

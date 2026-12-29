@@ -227,10 +227,22 @@ public:
 
     /// The deformed mesh at the measured pose with every offset of the samples
     /// multiplied by \p factor: how it would look, with nothing authored. One
-    /// evaluation. False, with \p reason, when nothing is measured or the rig
-    /// does not evaluate.
+    /// evaluation, or none after PrepareScaled where that found the points to
+    /// move in a line. False, with \p reason, when nothing is measured or the
+    /// rig does not evaluate.
     bool EvaluateScaled(float factor, std::vector<GfVec3f> *points,
                         std::string *reason = nullptr);
+
+    /// Evaluates the offsets at none and twice their length. If every point
+    /// stands halfway between the two as it is now, to 1e-5 of the mesh's
+    /// size, EvaluateScaled places it on that line for a factor from 0 to 2,
+    /// and evaluates only beyond. A rig that bends the way of a point, such as
+    /// one with a delta mush, is evaluated for each. Lasts until the source
+    /// stage is edited or the pose is measured or updated. False when nothing
+    /// is measured or the rig does not evaluate.
+    bool PrepareScaled();
+    /// Whether PrepareScaled has nothing more to do, also after it failed.
+    bool IsScaledPrepared() const;
 
     /// Solves \p posedDeltas, evaluates the sample with the result added and
     /// corrects it. The offsets are for each of the samples alike. Nothing is

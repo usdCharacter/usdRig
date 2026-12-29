@@ -564,6 +564,7 @@ private:
     friend struct RigExecBakedProgramTesting;
     friend struct RigExecBakedProgramAccess;
     friend class RigExecRigEvaluator;
+    friend class RigExecPartialEvaluation;
     /// Project the common compiler's exact SCC members to authored operation
     /// owners for the evaluator's public compile report. Neutral Build is unchanged.
     std::map<SdfPath, std::string>

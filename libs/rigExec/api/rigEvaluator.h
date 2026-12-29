@@ -1141,15 +1141,20 @@ private:
         /// the hash of them all.
         std::map<SdfPath, std::string> connected;
         size_t connectedAt = 0;
+        /// What the pose interpolators contributed, apart from the above, and
+        /// where the text holds the hash of it.
+        std::shared_ptr<_DigestFootprint> drives;
+        size_t drivesAt = 0;
     };
     /// The committed footprint of the digest in _structureDigest, in the
     /// form the notice gate asks it: \c read as recorded, and \c covered,
     /// every recorded prim of either kind plus every ancestor of one, so
     /// "on or above a recorded prim" is one lookup of the notice's prim.
     /// \c certain is each segment's certain footprint, as recorded, then
-    /// that of each blend shape mover's shapes, in the order of \c blends.
-    /// Last in \c certain is what the property movers' blocks hashed, all
-    /// together; \c chainCertain has it mover by mover.
+    /// that of each blend shape mover's shapes, in the order of \c blends,
+    /// then what the property movers' blocks hashed, all together
+    /// (\c chainCertain has it mover by mover), and last that of the pose
+    /// interpolators.
     /// \c text is the digest itself, by segment.
     struct _DigestGate {
         bool valid = false;
@@ -1165,6 +1170,11 @@ private:
         void AddChainCertain(const _CertainFootprint &wrote);
         std::map<SdfPath, std::string> connected;
         size_t connectedAt = 0;
+        size_t drivesAt = 0;
+        /// Where in \c certain the property movers' and the pose
+        /// interpolators' footprints are.
+        size_t chainsCertain = 0;
+        size_t drivesCertain = 0;
         std::string text[_DigestSegmentCount];
         /// Adds the prims \p part read to \c read and \c covered.
         void Cover(const _DigestFootprint &part);
@@ -1173,11 +1183,11 @@ private:
     /// With \p footprint, also the prims outside the rig the segments read,
     /// and what they provably hashed. With \p blendMover, only what that
     /// mover's shapes contribute or, with _DigestOneMover, what that mover
-    /// does.
-    std::string
-    _ComputeStructureDigest(unsigned segments,
-                            _DigestFootprint *footprint = nullptr,
-                            const SdfPath &blendMover = SdfPath()) const;
+    /// does; with \p drives, only what the pose interpolators do.
+    std::string _ComputeStructureDigest(unsigned segments,
+                                        _DigestFootprint *footprint = nullptr,
+                                        const SdfPath &blendMover = SdfPath(),
+                                        bool drives = false) const;
     /// What the digest writes for each connected input the prims at and
     /// under \p prim lead to (_ForEachConnectedInput), by its path, and the
     /// hash it writes for them all.
@@ -1483,6 +1493,10 @@ private:
     RigExecStaticInputCache _staticInputs;
     /// Uncommitted manipulation values; see SetInteractiveOverrides.
     std::vector<RigExecValueOverride> _interactiveOverrides;
+    /// Whether the last generation completed with the overrides and upstream
+    /// values that stand, and the stage edit serial it ran at.
+    bool _generationStands = false;
+    uint64_t _generationSerial = 0;
     /// SetUpstreamInputs' list as given, the admitted part of it (sorted by
     /// path, one entry per attribute) and the drop lines each generation
     /// reports.
@@ -1867,10 +1881,15 @@ private:
         std::set<SdfPath> renewed;
         /// Blend inputs whose own weight was set.
         std::set<SdfPath> weighed;
+        /// Pose interpolators of which, or of whose poses, a property changed.
+        std::set<SdfPath> drives;
         bool staleOwed = false;
         bool bumpOwed = false;
     };
     _PendingSplice _pendingSplice;
+    /// What a compile would have remarked on what was spliced, for the next
+    /// settle's diagnostics.
+    std::vector<std::string> _splicedNotes;
     /// Holds a suspect notice of \p disposition back when all it names is
     /// shapes of blend shape movers. False: the notice takes the full way,
     /// and so does whatever was held back.
@@ -1878,6 +1897,13 @@ private:
                         RigExecNoticeDisposition disposition);
     /// Gives the standing program what is owed: the settle compiles.
     void _ReleaseSplice();
+    /// The pose interpolators the edits held back may have changed, those
+    /// gone and those come, in \p drives. False when one is not for a splice.
+    struct _DriveSplice;
+    bool _GatherDrives(const std::set<SdfPath> &resynced, _DriveSplice *drives);
+    /// Has the program solve \p drives as they are now. \p touched as
+    /// RigExecBakedSpliceDrives'.
+    bool _SpliceDrives(_DriveSplice *drives, bool *touched);
     /// Splices what was held back into the program, the graph and the
     /// digest. False when that takes a compile.
     bool _SpliceCompiledRig();
@@ -2024,6 +2050,7 @@ private:
     size_t GetHistoryTickCountForTesting() const;
 
     friend class RigExecBakedProgram;
+    friend class RigExecPartialEvaluation;
     friend class RigExecInputReplayHeldProgram;
     friend struct RigExecEvaluatorTesting;
 };

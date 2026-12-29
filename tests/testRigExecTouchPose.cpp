@@ -3,6 +3,7 @@
 //   1. THE CAST. The BVH answer must equal the brute-force answer for every
 //      ray -- at rest, after a pose that only refits, after a pose so large
 //      it forces a rebuild, and through a non-identity mesh transform.
+//      Casts that run in parallel right after a pose hit too.
 //   2. MARQUEE and BRUSH on a cube whose answers are known by hand.
 //   3. THE C SURFACE composes the highlight table in the documented order
 //      (edit < selected < lead < hover) and reports no change for a state
@@ -25,6 +26,7 @@
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/tf/token.h"
+#include "pxr/base/work/loops.h"
 #include "pxr/imaging/hd/materialBindingSchema.h"
 #include "pxr/imaging/hd/materialBindingsSchema.h"
 #include "pxr/imaging/hd/materialConnectionSchema.h"
@@ -42,6 +44,7 @@
 #include "pxr/usd/sdr/registry.h"
 #include "pxr/usd/sdr/shaderNode.h"
 
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -591,9 +594,58 @@ void TestSceneIndex()
 
 }  // namespace
 
+// The first cast after a pose brings the tree up to date, on a mesh this size
+// in parallel. Casts that are tasks themselves must not run inside that one.
+void TestParallelCasts()
+{
+    std::mt19937 rng(7);
+    const Sphere s = _MakeSphere(160, 160, &rng);
+    RigExecTouchPoseMesh mesh;
+    _Check(mesh.SetTopology(s.counts, s.indices, s.points.size()),
+           "parallel casts: topology");
+    std::string thrown;
+    std::atomic<int> missed{0};
+    for (int pose = 0; pose < 1500 && thrown.empty(); ++pose) {
+        VtVec3fArray posed = s.points;
+        for (GfVec3f &point : posed) {
+            point *= 1.0f + 0.0001f * float(pose);
+        }
+        mesh.SetPoints(posed);
+        try {
+            WorkParallelForN(
+                256,
+                [&](size_t begin, size_t end) {
+                    for (size_t i = begin; i < end; ++i) {
+                        // Most come a little later, so that some threads are
+                        // free to take a part of the first one's work.
+                        if (i % 4) {
+                            const auto until =
+                                std::chrono::steady_clock::now() +
+                                std::chrono::microseconds(20 * (i % 4));
+                            while (std::chrono::steady_clock::now() < until) {
+                            }
+                        }
+                        const double angle = 0.01 * double(i);
+                        const GfVec3d from(5.0 * std::cos(angle), 0.0,
+                                           5.0 * std::sin(angle));
+                        if (mesh.Cast(from, -from) < 0) {
+                            ++missed;
+                        }
+                    }
+                },
+                1);
+        } catch (const std::exception &error) {
+            thrown = error.what();
+        }
+    }
+    _Check(thrown.empty(), "parallel casts threw: " + thrown);
+    _Check(missed == 0, "parallel casts hit");
+}
+
 int main(int, char **)
 {
     TestCast();
+    TestParallelCasts();
     TestMarqueeAndBrush();
     TestCApi();
     TestShader();

@@ -363,6 +363,19 @@ RigExecBakedRead(const RigExecBakedInput<T> &input,
     return value;
 }
 
+/// What a RigExecPartialEvaluation runs: some of the canonical ops, closed
+/// under predecessors, and what of the program's state they read. The rest is
+/// neither compared nor published, and holds what the last generation left.
+struct RigExecBakedPart {
+    std::vector<char> ops;
+    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, the path leaves one of
+    /// them keys. The others hold what the stage says at the time, as do the
+    /// operation values without a writer, but for the provider leaves.
+    std::vector<uint32_t> sourceEntries;
+    /// Whether one of them resolves a weight object.
+    bool weights = false;
+};
+
 // Sampled leaves.
 // One leaf per binding frozenDetail::_ForEachPatchableInput visits, numbered
 // in its order. RigExecBakedSampleLeaves fills them on the owning thread
@@ -1640,6 +1653,11 @@ struct RigExecBakedProgramImpl {
     /// Set for a history tick: the masked graph runs, windowed bodies
     /// capture, and nothing is published.
     bool historyTick = false;
+    /// The op of opGraph that writes each operation value, or -1. Built by the
+    /// first RigExecPartialEvaluation of a compile, which empties it.
+    std::vector<int32_t> valueWriters;
+    /// Set while a RigExecPartialEvaluation runs. Nothing is published.
+    const RigExecBakedPart *part = nullptr;
     /// Per windowed op, written only by that op's body: the packet captured
     /// at this run's tick.
     std::vector<RigExecWindowPacketPtr> windowCaptures;
@@ -2587,6 +2605,9 @@ bool RigExecRevisionLeafHopsComplete(const RigExecRevisionLeafKey &key);
 /// Fills `overridePathsSorted` from `*interactiveOverrides`. Owner thread,
 /// first thing in Run's prologue. (bakedGeometry.cpp)
 void RigExecBakedPrepareOverridePaths(RigExecBakedProgramImpl *program);
+/// Whether a reader of resolved inputs reaches \p path through connections.
+bool RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                                   const SdfPath &path);
 
 /// Numbers one leaf per binding _ForEachPatchableInput visits, in its order,
 /// seeded with the binding's constant, and files each under every path

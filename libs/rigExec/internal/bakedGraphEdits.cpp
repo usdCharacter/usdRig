@@ -95,6 +95,8 @@ RigExecBakedReadsFit(const Baked &B,
     // order: the executor goes by the edges.
     std::set<uint32_t> from, to;
     for (const RigExecBakedStepRead &read : reads) {
+        if (Follows(B, read.writer, read.reader))
+            continue;
         // A history tick runs an op only beside all it depends on.
         if (read.writer < B.historyMask.size() && B.historyMask[read.reader] &&
             !B.historyMask[read.writer])
@@ -136,6 +138,9 @@ RigExecBakedAddReads(Baked *program,
             [&](const auto &a, const auto &b) { return key(a) < key(b); });
         if (at == reader.reads.end() || key(*at) != key(range))
             reader.reads.insert(at, range);
+        if (Follows(B, read.writer, read.reader) &&
+            graph.opClusters[read.writer] == graph.opClusters[read.reader])
+            continue;
         InsertSorted(&graph.ops[read.reader].predecessors, read.writer);
         InsertSorted(&graph.ops[read.reader].descriptor.predecessors,
                      read.writer);

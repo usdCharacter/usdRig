@@ -18,9 +18,9 @@ moves, and authors the outcome in its own way when the stroke ends.
 | `sculptMirrorMap.h` | Which point answers which across a plane, from rest points |
 | `sculptBrush.h` | The brush tip, pointer samples and the stroke report |
 | `pointStroke.h` | Brushes that move points |
-| `weightStroke.h` | Brushes that paint a field or one influence of a skin |
+| `weightStroke.h` | Brushes that paint a field, or one or several influences of a skin |
 | `skinTable.h` | Skin weights as UsdSkel lays them out, and the rules every edit keeps |
-| `weightOps.h` | Flood, mirror, prune, normalise, limit, hammer and set, over a whole mesh |
+| `weightOps.h` | Flood, mirror, prune, normalise, limit, hammer and set, over a whole mesh; remove, copy, paste and more for a group of influences |
 | `strokeRecord.h` | A stroke as text, to replay |
 
 ## A stroke
@@ -90,6 +90,41 @@ rows instead.
 A stroke is one even coat however often it crosses itself, unless
 `accumulate` is set. `End` also gives the old weights, for undo.
 
+## Several influences
+
+`Begin` takes a list of influences and paints them as one. Add, Subtract,
+Replace, Scale and Gradient change the total they have on a point. The
+members share it as they stood there when the stroke began, and evenly where
+none had any; the influences outside the group give or take the rest. A locked
+member counts toward the total and keeps its weight. In a row with too few
+pairs for an even share, the first in the list get in. Smooth, Sharpen and
+Average act on each member once `allInfluences` is off; by default they act on
+every unlocked influence, whichever are painted.
+
+`weightOps.h` has whole-mesh operations for such a group:
+
+| Operation | What it does |
+| --- | --- |
+| `RigExecRemoveInfluences` | Gives their weight to the unlocked others on each point, or takes in what the points around it hold |
+| `RigExecPruneInfluences` | Drops their weights below a threshold |
+| `RigExecSmoothInfluences` | Evens out each |
+| `RigExecMirrorInfluences` | Copies each to its partner, from the side it is on |
+| `RigExecCopyInfluences`, `RigExecPasteInfluences` | Carry weights to the same or other influences; onto a different number, the total is shared |
+| `RigExecInfluencesAt`, `RigExecInfluencesBeside` | Which influences hold some points, and which share points with the group |
+
+Each does what it can. `RigExecGroupReport` says what became of every
+influence (changed, unchanged, locked, or no other side), gives the changed
+rows as they are and as they were, and lists the points that were stuck.
+
+Removing takes the weights only. The joint stays in the mover's
+`rigExec:influences` and holds nothing, so the edit is one change of values and
+the rig is not built again; dropping the joint would renumber every index.
+`RigExecReadSkinTable` and `RigExecWriteSkinTable` (`weightAuthoring.h`) carry
+a table from and to the stage.
+
+An operation keeps nothing between calls, so any thread may run one, one at a
+time for a table. None changes `elementSize`.
+
 ## Symmetry
 
 The mirror map pairs points by where they rest, so it holds in any pose or
@@ -99,7 +134,9 @@ shape. Points on the seam take the mean of the two sides. A skin stroke needs
 names that differ only in l and r or left and right where several rest in one
 place. It marks an influence without a partner with -1. Both a skin stroke and
 `RigExecMirrorWeights` refuse that: decide what such an influence mirrors to,
-itself for example, before passing the list on.
+itself for example, before passing the list on. With several influences, one
+without a partner paints its own side only, and `RigExecMirrorInfluences`
+passes over it and says so.
 
 ## Threads, memory and time
 

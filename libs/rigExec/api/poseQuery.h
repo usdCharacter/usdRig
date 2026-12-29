@@ -9,6 +9,8 @@
 
 #include "rigExec/api/posedShape.h"
 
+#include <map>
+
 namespace rigExec {
 
 struct RigExecRigPose;
@@ -37,11 +39,32 @@ struct RigExecFiringShape {
     float offset = 0.0f;
 };
 
+/// Which shapes a rig has for a mesh, and what multiplies their weights. It
+/// is all of RigExecListFiringShapes that takes reading the whole rig, and
+/// holds until an edit adds, removes or connects something.
+struct RigExecShapeWiring {
+    SdfPath mesh;
+    SdfPathVector shapes;
+    /// The shapes a weight is combined from, by the weight.
+    std::map<SdfPath, SdfPathVector> combined;
+};
+
+/// Reads it.
+RigExecShapeWiring RigExecReadShapeWiring(const UsdStagePtr &stage,
+                                          const SdfPath &rig,
+                                          const SdfPath &mesh);
+
 /// The shapes that are on for \p mesh, heaviest first, at \p pose: what
 /// \p result was evaluated with. With \p points, only the shapes that move
 /// one of them. A weight below \p minimumWeight counts as off.
 std::vector<RigExecFiringShape> RigExecListFiringShapes(
     const UsdStagePtr &stage, const SdfPath &rig, const SdfPath &mesh,
+    const RigExecRigPose &result, const RigExecSculptPose &pose = {},
+    const std::vector<int> &points = {}, float minimumWeight = 1e-3f);
+
+/// The same, with what RigExecReadShapeWiring read of the mesh.
+std::vector<RigExecFiringShape> RigExecListFiringShapes(
+    const UsdStagePtr &stage, const RigExecShapeWiring &wiring,
     const RigExecRigPose &result, const RigExecSculptPose &pose = {},
     const std::vector<int> &points = {}, float minimumWeight = 1e-3f);
 
@@ -65,8 +88,9 @@ std::vector<std::pair<SdfPath, VtValue>> RigExecPreviewShapesOff(
     const RigExecSculptPose &pose, const SdfPathVector &shapes);
 
 /// The value of \p property, a pose's outputs:weight or a shape's
-/// inputs:weight, at each of \p poses. One evaluation each; the overrides of
-/// \p evaluator are put back. Throws std::invalid_argument where the rig does
+/// inputs:weight, at each of \p poses. One evaluation each, for a pose's weight
+/// at one time only of what it depends on (RigExecPartialEvaluation); the
+/// overrides of \p evaluator are put back. Throws std::invalid_argument where the rig does
 /// not evaluate it to a number.
 std::vector<float>
 RigExecEvaluateAlong(RigExecRigEvaluator &evaluator, const UsdStagePtr &stage,

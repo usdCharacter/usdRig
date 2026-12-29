@@ -883,6 +883,11 @@ RigExecRigEvaluator::_SettleCompiledRig(std::vector<std::string> *diagnostics)
             }
         }
     }
+    if (diagnostics && !digestMoved) {
+        diagnostics->insert(diagnostics->end(), _splicedNotes.begin(),
+                            _splicedNotes.end());
+    }
+    _splicedNotes.clear();
     if (digestMoved) {
         const size_t digestBefore = _structureDigest;
         _CertainStructuralCounts *const counts =

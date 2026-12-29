@@ -175,6 +175,44 @@ def main():
     del gone
     surface.points = points
 
+    # Several influences as one, and a group's operations.
+    skin.locked = [False, True, False, False]
+    whole = sculpt.WeightBrush("replace", 2.0, value=0.4, strength=1.0)
+    paint.begin(surface, skin, whole, influence=np.array([2, 3]))
+    paint.dab(path((0, 0, 0), (0.2, 0, 0)))
+    text = paint.record()
+    paint.end()
+    assert "influences 2 2 3" in text
+    total = skin.group_weights([2, 3])
+    assert abs(total[count // 2] - 0.4) < 1e-5
+    assert np.allclose(skin.weights.sum(axis=1), 1, atol=1e-5)
+    assert np.array_equal(skin.influence_weights(1), weights[:, 1])
+    painted = skin.weights
+    assert raises(ValueError, paint.begin, surface, skin, whole, influence=[])
+    clip = skin.copy_influences([2, 3])
+    assert clip.influences == [2, 3]
+    assert clip.weights.shape == (len(clip.points), 2)
+    report = skin.remove_influences(topology, [2, 1, 3])
+    assert [r["outcome"] for r in report["influences"]] == [
+        "changed", "locked", "changed"]
+    assert report["changed"] == len(report["points"])
+    assert np.array_equal(report["old_weights"], painted[report["points"]])
+    assert np.array_equal(report["weights"], skin.weights[report["points"]])
+    assert set(np.flatnonzero(skin.group_weights([2, 3]))) == set(
+        report["stuck"])
+    skin.paste_influences(clip, [2, 3])
+    assert abs(skin.group_weights([2, 3])[count // 2] - 0.4) < 1e-4
+    skin.smooth_influences(topology, 2, strength=0.5, iterations=2)
+    skin.prune_influences([2, 3], 0.05)
+    report = skin.mirror_influences(mirror, points, "positiveToNegative",
+                                    [0, 1, 3, -1], [2, 3])
+    assert report["influences"][1]["outcome"] == "noOtherSide"
+    shares = skin.influences_at([count // 2, count // 2 + 1])
+    assert abs(sum(s["mean"] for s in shares) - 1) < 1e-5
+    assert shares == sorted(shares, key=lambda s: -s["mean"])
+    assert 1 in [s["influence"] for s in skin.influences_beside([0, 2])]
+    assert raises(ValueError, skin.prune_influences, [7], 0.1)
+
     # Whole-mesh operations say what they did.
     skin.locked = []
     assert skin.limit(2)["unnormalized"] == 0

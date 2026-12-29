@@ -6,6 +6,9 @@
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/usd/attribute.h"
 
+#include <unordered_map>
+#include <utility>
+
 namespace rigExec {
 
 namespace {
@@ -19,12 +22,20 @@ const TfToken _tRestTx(SchemaAttrText::restTx),
 const TfToken _tRestSpace(SchemaAttrText::restSpace);
 const GfVec3d _restAxes[3] = {GfVec3d(1, 0, 0), GfVec3d(0, 1, 0),
                               GfVec3d(0, 0, 1)};
-} // namespace
+
+// The rests of the prims asked about and passed on the way up, and whether
+// each is rigid.
+using _Kept =
+    std::unordered_map<SdfPath, std::pair<GfMatrix4d, bool>, SdfPath::Hash>;
 
 GfMatrix4d
-RigExecAuthoredGuideRestSpace(const UsdPrim &prim, UsdTimeCode time,
-                              bool *rigid)
+_RestSpace(const UsdPrim &prim, UsdTimeCode time, bool *rigid, _Kept *kept)
 {
+    const auto found = kept->find(prim.GetPath());
+    if (found != kept->end()) {
+        *rigid = found->second.second;
+        return found->second.first;
+    }
     auto scalar = [&prim, &time](const TfToken &name) {
         double value = 0.0;
         if (const UsdAttribute a = prim.GetAttribute(name)) {
@@ -54,6 +65,7 @@ RigExecAuthoredGuideRestSpace(const UsdPrim &prim, UsdTimeCode time,
     GfMatrix4d rest = local * space;
     *rigid = rest.Orthonormalize(/* issueWarning = */ false);
     if (!*rigid) {
+        kept->emplace(prim.GetPath(), std::make_pair(rest, false));
         return rest;
     }
     // USD row vectors: the local rest precedes the nearest provider rest.
@@ -65,13 +77,40 @@ RigExecAuthoredGuideRestSpace(const UsdPrim &prim, UsdTimeCode time,
         }
         bool parentRigid = false;
         const GfMatrix4d parentRest =
-            RigExecAuthoredGuideRestSpace(parent, time, &parentRigid);
+            _RestSpace(parent, time, &parentRigid, kept);
         if (parentRigid) {
             rest = rest * parentRest;
         }
         break;
     }
+    kept->emplace(prim.GetPath(), std::make_pair(rest, true));
     return rest;
+}
+} // namespace
+
+GfMatrix4d
+RigExecAuthoredGuideRestSpace(const UsdPrim &prim, UsdTimeCode time,
+                              bool *rigid)
+{
+    _Kept kept;
+    return _RestSpace(prim, time, rigid, &kept);
+}
+
+std::vector<GfMatrix4d>
+RigExecAuthoredGuideRestSpaces(const std::vector<UsdPrim> &prims,
+                               UsdTimeCode time, std::vector<bool> *rigid)
+{
+    std::vector<GfMatrix4d> rests(prims.size(), GfMatrix4d(1.0));
+    rigid->assign(prims.size(), false);
+    _Kept kept;
+    for (size_t i = 0; i < prims.size(); ++i) {
+        if (prims[i]) {
+            bool stands = false;
+            rests[i] = _RestSpace(prims[i], time, &stands, &kept);
+            (*rigid)[i] = stands;
+        }
+    }
+    return rests;
 }
 
 } // namespace rigExec

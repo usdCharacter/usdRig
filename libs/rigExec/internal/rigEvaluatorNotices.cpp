@@ -263,8 +263,17 @@ RigExecRigEvaluator::_MakeDigestGate(
             gate.movers.push_back(std::move(block));
         }
     }
+    gate.chainsCertain = gate.certain.size();
     gate.certain.emplace_back();
     gate.JoinChainCertain();
+    gate.drivesAt = parts[0].drivesAt;
+    _CertainFootprint drives;
+    if (parts[0].drives) {
+        gate.Cover(*parts[0].drives);
+        drives = std::move(parts[0].drives->certain);
+    }
+    gate.drivesCertain = gate.certain.size();
+    gate.certain.push_back(std::move(drives));
     return gate;
 }
 
@@ -272,7 +281,7 @@ void
 RigExecRigEvaluator::_DigestGate::AddChainCertain(
     const _CertainFootprint &wrote)
 {
-    _CertainFootprint &all = certain.back();
+    _CertainFootprint &all = certain[chainsCertain];
     all.prims.insert(wrote.prims.begin(), wrote.prims.end());
     for (const auto &[key, targets] : wrote.targets) {
         const auto held = all.targets.emplace(key, targets);
@@ -294,7 +303,7 @@ RigExecRigEvaluator::_DigestGate::AddChainCertain(
 void
 RigExecRigEvaluator::_DigestGate::JoinChainCertain()
 {
-    certain.back() = _CertainFootprint();
+    certain[chainsCertain] = _CertainFootprint();
     for (const auto &[mover, wrote] : chainCertain)
         AddChainCertain(wrote);
 }

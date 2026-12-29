@@ -405,7 +405,8 @@ RigExecRigEvaluator::_HashConnectedInputs(
 std::string
 RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                                              _DigestFootprint *footprint,
-                                             const SdfPath &blendMover) const
+                                             const SdfPath &blendMover,
+                                             bool drives) const
 {
     // Compiled rig identity: canonical mover paths, schema
     // types, targets, mover execution ordinals, and the structural dependency
@@ -715,6 +716,85 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         digest.resize(begin);
         digest += hash;
     };
+    const auto appendInterpolators = [&]() {
+        const size_t begin = digest.size();
+        for (const SdfPath &interpolatorPath :
+             _DiscoverPoseInterpolators(_stage, _rigPath)) {
+            const UsdPrim interpolator =
+                _stage->GetPrimAtPath(interpolatorPath);
+            notePrim(interpolatorPath, interpolator
+                                           ? interpolator.GetTypeName()
+                                           : _tokens->rigExecPoseInterpolator);
+            digest += pathText(interpolatorPath);
+            digest += '|';
+            appendRelTargets(interpolator, _tokens->rigExecDriver, false);
+            appendRelTargets(interpolator, _tokens->rigExecDriverAttributes,
+                             false);
+            for (const TfToken &name :
+                 {_scalarTokens->rigExecKernel,
+                  _scalarTokens->rigExecTwistAxis,
+                  _scalarTokens->rigExecRegularization,
+                  _scalarTokens->rigExecNormalize,
+                  _scalarTokens->rigExecAngleMetric,
+                  _scalarTokens->rigExecConstantTerm,
+                  _scalarTokens->rigExecEnableRotation,
+                  _scalarTokens->rigExecEnableTranslation,
+                  _scalarTokens->rigExecAllowNegativeWeights,
+                  _scalarTokens->rigExecSolver,
+                  _scalarTokens->rigExecDistanceMethod,
+                  _scalarTokens->rigExecNormalizeMethod,
+                  _scalarTokens->rigExecAutomaticRadius,
+                  _scalarTokens->rigExecRadius,
+                  _scalarTokens->rigExecWeightThreshold,
+                  _scalarTokens->rigExecLayerSizes,
+                  _scalarTokens->rigExecLayerActivations,
+                  _scalarTokens->rigExecLayerAlphas,
+                  _scalarTokens->rigExecWeights,
+                  _scalarTokens->rigExecBiases,
+                  _scalarTokens->rigExecInputMean,
+                  _scalarTokens->rigExecInputScale,
+                  _scalarTokens->rigExecOutputDefaults}) {
+                appendScalar(interpolator, name);
+            }
+            appendRelTargets(interpolator, _tokens->rigExecMeshes, false);
+            for (const UsdPrim &pose : interpolator.GetChildren()) {
+                digest += pose.GetName().GetString();
+                digest += '=';
+                // An ML mover's outputs are its children of that type.
+                digest += pose.GetTypeName().GetString();
+                digest += '/';
+                for (const TfToken &name :
+                     {_scalarTokens->rigExecPoseType,
+                      _scalarTokens->rigExecRotation,
+                      _scalarTokens->rigExecTranslation,
+                      _scalarTokens->rigExecRotationRadius,
+                      _scalarTokens->rigExecTranslationRadius,
+                      _scalarTokens->rigExecRotations,
+                      _scalarTokens->rigExecScale,
+                      _scalarTokens->rigExecRowInputs,
+                      _scalarTokens->rigExecRowFrom,
+                      _scalarTokens->rigExecRowTo,
+                      _scalarTokens->rigExecRowSlope,
+                      _scalarTokens->rigExecRowCut,
+                      _scalarTokens->rigExecPrimvarName,
+                      // An animated map's clamp: a flip
+                      // changes the compiled table.
+                      _scalarTokens->rigExecClampOutput,
+                      _scalarTokens->inputsEnabled}) {
+                    appendScalar(pose, name);
+                }
+                digest += ';';
+            }
+            digest += '|';
+        }
+        const std::string hash = _DigestHash(digest.substr(begin));
+        digest.resize(begin);
+        digest += hash;
+    };
+    if (drives) {
+        appendInterpolators();
+        return digest;
+    }
     if (!blendMover.IsEmpty() && !(segments & _DigestOneMover)) {
         if (const UsdPrim prim = _stage->GetPrimAtPath(blendMover))
             appendBlendInputs(prim);
@@ -874,7 +954,6 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // the compiled rig.
         const TfToken &kJointType = _tokens->rigExecJoint;
         const TfToken &kControlType = _tokens->rigExecControl;
-        const TfToken &kInterpolatorType = _tokens->rigExecPoseInterpolator;
         for (const SdfPath &jointPath :
              _DiscoverJointOutputs(_stage, _rigPath)) {
             notePrim(jointPath, kJointType);
@@ -926,73 +1005,17 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
         // keep it in every other pose's matrix row, so switching one off would
         // quietly change all the others), while a disabled interpolator just
         // publishes zeros and needs no recompile to do it.
-        for (const SdfPath &interpolatorPath :
-             _DiscoverPoseInterpolators(_stage, _rigPath)) {
-            const UsdPrim interpolator =
-                _stage->GetPrimAtPath(interpolatorPath);
-            notePrim(interpolatorPath, interpolator ? interpolator.GetTypeName()
-                                                    : kInterpolatorType);
-            digest += pathText(interpolatorPath);
-            digest += '|';
-            appendRelTargets(interpolator, _tokens->rigExecDriver, false);
-            appendRelTargets(interpolator, _tokens->rigExecDriverAttributes,
-                             false);
-            for (const TfToken &name :
-                 {_scalarTokens->rigExecKernel,
-                  _scalarTokens->rigExecTwistAxis,
-                  _scalarTokens->rigExecRegularization,
-                  _scalarTokens->rigExecNormalize,
-                  _scalarTokens->rigExecAngleMetric,
-                  _scalarTokens->rigExecConstantTerm,
-                  _scalarTokens->rigExecEnableRotation,
-                  _scalarTokens->rigExecEnableTranslation,
-                  _scalarTokens->rigExecAllowNegativeWeights,
-                  _scalarTokens->rigExecSolver,
-                  _scalarTokens->rigExecDistanceMethod,
-                  _scalarTokens->rigExecNormalizeMethod,
-                  _scalarTokens->rigExecAutomaticRadius,
-                  _scalarTokens->rigExecRadius,
-                  _scalarTokens->rigExecWeightThreshold,
-                  _scalarTokens->rigExecLayerSizes,
-                  _scalarTokens->rigExecLayerActivations,
-                  _scalarTokens->rigExecLayerAlphas,
-                  _scalarTokens->rigExecWeights,
-                  _scalarTokens->rigExecBiases,
-                  _scalarTokens->rigExecInputMean,
-                  _scalarTokens->rigExecInputScale,
-                  _scalarTokens->rigExecOutputDefaults}) {
-                appendScalar(interpolator, name);
-            }
-            appendRelTargets(interpolator, _tokens->rigExecMeshes, false);
-            for (const UsdPrim &pose : interpolator.GetChildren()) {
-                digest += pose.GetName().GetString();
-                digest += '=';
-                // An ML mover's outputs are its children of that type.
-                digest += pose.GetTypeName().GetString();
-                digest += '/';
-                for (const TfToken &name :
-                     {_scalarTokens->rigExecPoseType,
-                      _scalarTokens->rigExecRotation,
-                      _scalarTokens->rigExecTranslation,
-                      _scalarTokens->rigExecRotationRadius,
-                      _scalarTokens->rigExecTranslationRadius,
-                      _scalarTokens->rigExecRotations,
-                      _scalarTokens->rigExecScale,
-                      _scalarTokens->rigExecRowInputs,
-                      _scalarTokens->rigExecRowFrom,
-                      _scalarTokens->rigExecRowTo,
-                      _scalarTokens->rigExecRowSlope,
-                      _scalarTokens->rigExecRowCut,
-                      _scalarTokens->rigExecPrimvarName,
-                      // An animated map's clamp: a flip
-                      // changes the compiled table.
-                      _scalarTokens->rigExecClampOutput,
-                      _scalarTokens->inputsEnabled}) {
-                    appendScalar(pose, name);
-                }
-                digest += ';';
-            }
-            digest += '|';
+        // As the hash of it all: a splice writes only this again.
+        if (footprint) {
+            _DigestFootprint beside;
+            std::swap(beside, *footprint);
+            beside.drivesAt = digest.size();
+            appendInterpolators();
+            beside.drives =
+                std::make_shared<_DigestFootprint>(std::move(*footprint));
+            *footprint = std::move(beside);
+        } else {
+            appendInterpolators();
         }
         digest += '|';
 

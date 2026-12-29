@@ -305,6 +305,7 @@ add_library(rigExec SHARED
     libs/rigExec/internal/rigEvaluator.cpp
     libs/rigExec/internal/rigEvaluatorNotices.cpp
     libs/rigExec/internal/posedShape.cpp
+    libs/rigExec/internal/partialEvaluation.cpp
     libs/rigExec/internal/poseQuery.cpp
 )
 target_include_directories(rigExec PUBLIC
@@ -946,6 +947,13 @@ rigexec_add_test(NAME testRigExecSceneMetadata COMMAND testRigExecSceneMetadata
 set_tests_properties(testRigExecSceneMetadata PROPERTIES ENVIRONMENT
     "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 
+add_executable(testRigExecAuthoredRests tests/testRigExecAuthoredRests.cpp)
+target_link_libraries(testRigExecAuthoredRests PRIVATE rigExecScene usd sdf)
+rigexec_add_test(NAME testRigExecAuthoredRests COMMAND testRigExecAuthoredRests
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/biped/Biped_stack.usda")
+set_tests_properties(testRigExecAuthoredRests PROPERTIES ENVIRONMENT
+    "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+
 endif()  # RIGEXEC_WITH_USD
 # The mover schema generator must work without USD Python (CI's OpenUSD
 # has none): the text reader is golden-tested on its own, and checked
@@ -1136,12 +1144,13 @@ rigexec_add_test(NAME testRigExecHarmonicsKernel COMMAND testRigExecHarmonicsKer
 # The sculpt and weight brushes are USD-free; the op core lends its thread
 # pool and the allocation counter.
 foreach(_brushes testRigExecSculptBrushes testRigExecWeightBrushes
-        benchSculptBrushes)
+        testRigExecWeightGroups benchSculptBrushes)
     add_executable(${_brushes} tests/${_brushes}.cpp)
     target_link_libraries(${_brushes} PRIVATE rigExecMathKernels rigExecOpCore)
 endforeach()
 rigexec_add_test(NAME testRigExecSculptBrushes COMMAND testRigExecSculptBrushes)
 rigexec_add_test(NAME testRigExecWeightBrushes COMMAND testRigExecWeightBrushes)
+rigexec_add_test(NAME testRigExecWeightGroups COMMAND testRigExecWeightGroups)
 add_executable(testRigExecClothKernel tests/testRigExecClothKernel.cpp)
 target_link_libraries(testRigExecClothKernel PRIVATE rigExecGraph)
 rigexec_add_test(NAME testRigExecClothKernel COMMAND testRigExecClothKernel)
@@ -2829,6 +2838,11 @@ target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(benchShapeEdits PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchReachPose tests/benchReachPose.cpp)
+target_link_libraries(benchReachPose PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchReachPose PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecDeterminism tests/testRigExecDeterminism.cpp)
 target_link_libraries(testRigExecDeterminism PRIVATE
     rigExec rigExecBake rigExecRuntime rigExecSampler)
@@ -2971,7 +2985,7 @@ rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
 
 add_executable(testRigExecWeightAuthoring tests/testRigExecWeightAuthoring.cpp)
 target_link_libraries(testRigExecWeightAuthoring PRIVATE
-    rigExec rigExecAuthoring)
+    rigExec rigExecAuthoring rigExecMathKernels)
 target_compile_definitions(testRigExecWeightAuthoring PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecWeightAuthoring
@@ -2981,8 +2995,20 @@ add_executable(testRigExecPoseAuthoring tests/testRigExecPoseAuthoring.cpp)
 target_link_libraries(testRigExecPoseAuthoring PRIVATE
     rigExecAuthoring rigExec rigExecScene)
 target_compile_definitions(testRigExecPoseAuthoring PRIVATE
-    ${_rigexec_schema_resource_define})
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
 rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
+
+add_executable(testRigExecPartialEvaluation
+    tests/testRigExecPartialEvaluation.cpp)
+target_link_libraries(testRigExecPartialEvaluation PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecPartialEvaluation PRIVATE
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples"
+    RIGEXEC_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+rigexec_add_test(NAME testRigExecPartialEvaluation
+    COMMAND testRigExecPartialEvaluation)
 
 add_executable(testRigExecOneEdit tests/testRigExecOneEdit.cpp)
 target_link_libraries(testRigExecOneEdit PRIVATE rigExecAuthoring rigExec)
@@ -3009,7 +3035,10 @@ target_link_libraries(testRigExecCompileSplice PRIVATE
 target_compile_definitions(testRigExecCompileSplice PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecCompileSplice COMMAND testRigExecCompileSplice)
-set_property(TEST testRigExecCompileSplice APPEND PROPERTY ENVIRONMENT
+rigexec_add_test(NAME testRigExecCompileSpliceRandom
+    COMMAND testRigExecCompileSplice random)
+set_property(TEST testRigExecCompileSplice testRigExecCompileSpliceRandom
+    APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
 
 add_executable(testRigExecCompileSpliceCombos
@@ -3875,7 +3904,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchRigSpeed benchShapeEdits
+    benchEditLatency benchFrameCache benchFrameCacheWarm benchReachPose benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
@@ -3893,7 +3922,8 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
     testRigExecPaintedEdits testRigExecPaintedEditsCache
-    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
+    testRigExecPartialEvaluation testRigExecPatchMover testRigExecPhaseBindings
+    testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
     testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
     testRigExecSolverBake

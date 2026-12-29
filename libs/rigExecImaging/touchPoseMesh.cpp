@@ -2,6 +2,7 @@
 #include "touchPoseMesh.h"
 
 #include "pxr/base/work/loops.h"
+#include "pxr/base/work/withScopedParallelism.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,12 +57,17 @@ inline void _Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
     }
 }
 
+// Callers hold the mesh's mutex. A thread that waits here must take nothing but
+// this loop's own work: another task may be a cast on the same mesh, which
+// would lock that mutex twice.
 void _ParallelFor(size_t n, const std::function<void(size_t, size_t)> &body)
 {
     if (n < _kParallelGrain) {
         body(0, n);
     } else {
-        WorkParallelForN(n, body, _kParallelGrain);
+        WorkWithScopedParallelism(
+            [&] { WorkParallelForN(n, body, _kParallelGrain); },
+            /* dropPythonGIL = */ false);
     }
 }
 

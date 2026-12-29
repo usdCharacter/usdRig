@@ -26,17 +26,21 @@ struct RigExecBakedBlendSplice {
 };
 
 /// Whether \p program holds something at or under \p prim beside what the
-/// shapes at or under it are read through: another reader of theirs, which
-/// a splice of the shapes would leave behind. What only the property chains
+/// shapes at or under one of \p replaced are read through and what pose
+/// interpolators hold of themselves: another reader of theirs, which a
+/// splice would leave behind. A reader of one of \p standing, pose weights
+/// the edit left what they were, reads on. What only the property chains
 /// writing \p gone read there, and the shapes through them, does not count:
 /// those chains go first (bakedSpliceChains.h).
 bool RigExecBakedReadBesideShapes(const RigExecBakedProgramImpl &program,
                                   const pxr::SdfPath &prim,
+                                  const std::set<pxr::SdfPath> &replaced,
+                                  const std::set<pxr::SdfPath> &standing,
                                   const std::set<pxr::SdfPath> &gone = {});
 
 /// Gives each revision its shapes and has the next run rerun its chain.
-/// False, with \p why, when an edit asks for more: \p touched then says
-/// whether \p program holds part of it and must be rebuilt.
+/// False, with \p why, when an edit asks for more: \p touched is then set
+/// when \p program holds part of it and must be rebuilt.
 bool
 RigExecBakedSpliceBlends(RigExecBakedProgramImpl *program,
                          const std::vector<RigExecBakedBlendSplice> &splices,

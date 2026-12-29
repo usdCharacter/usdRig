@@ -30,6 +30,7 @@ add_library(rigExecEval OBJECT
     libs/rigExec/internal/bakedRepins.cpp
     libs/rigExec/internal/bakedSplice.cpp
     libs/rigExec/internal/bakedSpliceChains.cpp
+    libs/rigExec/internal/bakedSpliceDrives.cpp
     libs/rigExec/internal/bakedCommitOps.cpp
     libs/rigExec/internal/bakedConstraintOps.cpp
     libs/rigExec/internal/bakedComposeOps.cpp

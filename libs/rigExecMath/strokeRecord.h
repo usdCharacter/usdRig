@@ -18,8 +18,10 @@ struct RigExecStrokeRecord {
     bool paintsWeights = false;
     RigExecPointBrush pointBrush;
     RigExecWeightBrush weightBrush;
-    /// The painted influence, -1 for a field.
+    /// The painted influence, the first of several, -1 for a field.
     int influence = -1;
+    /// All of them when a stroke paints several, else empty.
+    std::vector<int> influences;
     std::vector<RigExecSculptSample> samples;
 };
 

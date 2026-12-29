@@ -1,4 +1,4 @@
-// Brushes that paint weights: one field, or an influence of a skin table.
+// Brushes that paint weights: one field, or influences of a skin table.
 #ifndef RIGEXEC_MATH_WEIGHT_STROKE_H
 #define RIGEXEC_MATH_WEIGHT_STROKE_H
 
@@ -55,7 +55,7 @@ struct RigExecWeightBrush {
     /// Passes per dab of Smooth.
     int iterations = 1;
     /// Skin tables: Smooth, Sharpen and Average act on every unlocked
-    /// influence at once, not only the painted one.
+    /// influence at once, not only on each painted one.
     bool allInfluences = true;
 };
 
@@ -112,6 +112,26 @@ public:
     /// with allInfluences, which act on the unlocked ones.
     bool Begin(RigExecSculptSurface *surface, RigExecSkinTable *skin,
                int influence, const RigExecWeightBrush &brush,
+               const RigExecWeightStrokeInputs &inputs = {},
+               std::string *error = nullptr);
+    /// Paints several influences as one; a repeated one counts once.
+    ///
+    /// Add, Subtract, Replace, Scale and Gradient change the total the group
+    /// has on a point, locked members included. The unlocked members share it
+    /// as they stood there at Begin, evenly where none had any, and the
+    /// influences outside the group give or take the rest as for one. Where a
+    /// row has too few pairs for an even share, the first of \p influences
+    /// get in. Smooth, Sharpen and Average act on each member, or on every
+    /// unlocked influence with allInfluences.
+    ///
+    /// Under symmetry the far side paints the members' mirrored influences.
+    /// A member without one paints its own side only; Begin refuses when none
+    /// has one. An influence painted from both sides takes the larger change.
+    ///
+    /// One influence paints to the same bits as the Begin above.
+    bool Begin(RigExecSculptSurface *surface, RigExecSkinTable *skin,
+               const std::vector<int> &influences,
+               const RigExecWeightBrush &brush,
                const RigExecWeightStrokeInputs &inputs = {},
                std::string *error = nullptr);
     bool IsActive() const;

@@ -692,6 +692,38 @@ RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
     return true;
 }
 bool
+RigExecCaptureScenePrims(const RigExecSceneAccess &source, const SdfPath &root,
+                         const std::vector<UsdTimeCode> &identities,
+                         const std::set<SdfPath> &prims,
+                         RigExecSceneDescriptors *output, std::string *error)
+{
+    if (!output || identities.empty())
+        return Fail(error,
+                    "scene capture needs an output and exact identities");
+    std::set<SdfPath> read{SdfPath::AbsoluteRootPath()};
+    for (const SdfPath &prim : prims)
+        for (SdfPath path = prim; !path.IsEmpty() && read.insert(path).second;)
+            path = path.GetParentPath();
+    RigExecSceneDescriptors scene;
+    const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
+    if (!CaptureHeader(source, root, identities, &scene, error) ||
+        !CaptureRows(source, usd, SdfPathVector(read.begin(), read.end()),
+                     false, &scene, error))
+        return false;
+    for (auto &[path, node] : scene.nodes) {
+        auto &children = node.fact.children;
+        children.erase(std::remove_if(children.begin(), children.end(),
+                                      [&read](const SdfPath &child) {
+                                          return !read.count(child);
+                                      }),
+                       children.end());
+    }
+    if (!DeriveRows(source, false, nullptr, &scene, error))
+        return false;
+    *output = std::move(scene);
+    return true;
+}
+bool
 RigExecRecaptureSceneDescriptors(const RigExecSceneAccess &source,
                                  const SdfPath &root,
                                  const std::vector<UsdTimeCode> &identities,

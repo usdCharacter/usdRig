@@ -7,8 +7,11 @@
 #include "rigExecShapeStage.h"
 
 #include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/weakBase.h"
 #include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/usd/notice.h"
 #include "pxr/usd/usd/relationship.h"
 
 #include <cstdio>
@@ -42,6 +45,29 @@ Text(const SdfLayerHandle &layer)
     layer->ExportToString(&text);
     return text;
 }
+
+// The changes of one stage, and those of all the others, while it lives.
+class Heard : public TfWeakBase {
+public:
+    explicit Heard(const UsdStageRefPtr &stage)
+        : _stage(stage),
+          _key(TfNotice::Register(TfCreateWeakPtr(this), &Heard::_Hear))
+    {
+    }
+    ~Heard()
+    {
+        TfNotice::Revoke(_key);
+    }
+    int here = 0, elsewhere = 0;
+
+private:
+    void _Hear(const UsdNotice::ObjectsChanged &notice)
+    {
+        ++(notice.GetStage() == UsdStageWeakPtr(_stage) ? here : elsewhere);
+    }
+    UsdStageRefPtr _stage;
+    TfNotice::Key _key;
+};
 
 // \p edit throws with \p words in its reason and leaves every layer alone.
 void
@@ -251,12 +277,30 @@ TestDeltas()
     // A stronger layer's offsets would hide the edit.
     const RigExecShapeDeltas held = read();
     {
+        // The first offsets of a layer over the one that has them: what
+        // stands is plain, and tried on no other stage.
         const UsdEditContext context(stage, stage->GetSessionLayer());
-        RigExecScaleShapeDeltas(stage, sample, 3.0f);
+        const Heard heard(stage);
+        const std::string root = Text(stage->GetRootLayer());
+        CHECK(RigExecScaleShapeDeltas(stage, SdfPathVector{sample}, 3.0f)
+                  .front()
+                  .IsDone());
+        CHECK(heard.here == 1 && heard.elsewhere == 0);
+        CHECK(Text(stage->GetRootLayer()) == root);
+        CHECK(read().offsets[0] == held.offsets[0] * 3.0f);
     }
     CheckRefused(stage, "a stronger layer", [&] {
         RigExecAddShapeDeltas(stage, sample, {{1}, {GfVec3f(1)}});
     });
+    {
+        // Under it they would not show, which each of several is told.
+        const std::string root = Text(stage->GetRootLayer());
+        const auto told =
+            RigExecScaleShapeDeltas(stage, SdfPathVector{sample}, 2.0f);
+        CHECK(told.front().reason.find("a stronger layer") !=
+              std::string::npos);
+        CHECK(Text(stage->GetRootLayer()) == root);
+    }
     stage->GetSessionLayer()->Clear();
     CHECK(read().offsets == held.offsets);
     blendShape.GetAttribute(TfToken("offsets"))

@@ -556,7 +556,8 @@ WatchSourceLeaves(RigExecBakedProgramImpl *program, bool full)
         if (B.avarConstantSerial != watch.avarSerial)
             for (const uint32_t w : index->avarEntries)
                 visit(w);
-        for (const uint32_t w : index->alwaysEntries)
+        for (const uint32_t w :
+             B.part ? B.part->sourceEntries : index->alwaysEntries)
             visit(w);
         std::sort(watch.dirtyList.begin(), watch.dirtyList.end());
     }
@@ -636,10 +637,12 @@ PublishLeaves(RigExecBakedProgramImpl *program, bool all)
     // A chain input keys its sampled base by a content version, moved here,
     // before it publishes, exactly when the bytes differ from the base it
     // last published (held by handle, so immutable).
+    const bool part = B.part && !all;
     for (auto &chain : B.chains)
-        if (!RigExecBakedSamePoints(
-                chain.sampledBase.cdata(), chain.sampledBase.size(),
-                chain.publishedInput.cdata(), chain.publishedInput.size())) {
+        if (!part && !RigExecBakedSamePoints(chain.sampledBase.cdata(),
+                                             chain.sampledBase.size(),
+                                             chain.publishedInput.cdata(),
+                                             chain.publishedInput.size())) {
             ++chain.inputVersion;
             chain.publishedInput = chain.sampledBase;
         }
@@ -710,8 +713,10 @@ PublishLeaves(RigExecBakedProgramImpl *program, bool all)
                        : 0;
         ++keyed;
     };
-    for (const auto id : index->before)
-        publish(id);
+    // Of these only the provider leaves can hold an override's value.
+    if (!part)
+        for (const auto id : index->before)
+            publish(id);
     const size_t count = rekey.size();
     if (all)
         for (size_t k = 0; k < count; ++k)
@@ -746,8 +751,9 @@ PublishLeaves(RigExecBakedProgramImpl *program, bool all)
                 publishSpace(k);
             ++k;
         }
-    for (const auto id : index->after)
-        publish(id);
+    if (!part)
+        for (const auto id : index->after)
+            publish(id);
     B.spaceLeafKeys = keyed;
 }
 } // namespace
@@ -804,6 +810,7 @@ RigExecBakedCompileOpGraph(RigExecBakedProgramImpl *B, std::string *error)
             &B->cycleExclusionProof))
         return false;
     RigExecBakedBindWeightCycleState(B);
+    B->valueWriters.clear();
     B->excludedSteps.clear();
     for (size_t i = 0; i < B->steps.size(); ++i)
         if (B->opGraph->canonicalIndex[i] < 0)
@@ -1040,11 +1047,15 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
     B.sourceKeysBuilt = 0;
     size_t keptMoved = 0;
     uint32_t firstKeptMoved = 0;
+    const std::vector<char> *const mask =
+        B.part ? &B.part->ops
+        : B.historyTick && B.historyMask.size() == B.opGraph->ops.size()
+            ? &B.historyMask
+            : nullptr;
     const auto source = [&](uint32_t c) {
-        // A history tick leaves an op outside its mask untouched, keys
-        // included, so a later full run still sees what moved for it.
-        if (B.historyTick && B.historyMask.size() == B.opGraph->ops.size() &&
-            !B.historyMask[c])
+        // A history tick or a part leaves an op outside its mask untouched,
+        // keys included, so a later full run still sees what moved for it.
+        if (mask && !(*mask)[c])
             return;
         const auto &step = B.steps[B.opGraph->ops[c].originalIndex];
         bool seed = (first && (c >= state.retainedFirst.size() ||
@@ -1153,7 +1164,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         if (at == state.seeds.end() || *at != c)
             state.seeds.insert(at, c);
     }
-    if (!B.historyTick)
+    if (!mask)
         B.repinSeeds.clear();
     // Owner thread, before dispatch: one report for the run.
     if (keptMoved) {
@@ -1313,8 +1324,7 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
         RigExecBakedFinishHeadOp(&B, step);
     };
     callbacks.skipEffects = &state.skipEffects;
-    if (B.historyTick && B.historyMask.size() == opCount)
-        callbacks.active = &B.historyMask;
+    callbacks.active = mask;
     bool ok = false;
     const auto execute = [&] {
         ok = RigExecExecuteOpGraph(*B.opGraph, state.changedLeaves, state.seeds,
@@ -1428,7 +1438,8 @@ RigExecBakedExecuteOpGraph(RigExecBakedProgramImpl *program, UsdTimeCode time,
                 step.measuredPublishUs +=
                     double(step.publishEndNs - step.bodyEndNs) / 1000.0;
         });
-    RigExecBakedPublishPropertyChains(&B);
+    if (!B.part)
+        RigExecBakedPublishPropertyChains(&B);
     RigExecBakedNoteReaderWalks(&B);
     B.closed.Clear();
     B.closedSteps.Clear();

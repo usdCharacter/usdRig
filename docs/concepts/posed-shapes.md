@@ -119,7 +119,7 @@ again. The edits of offsets do not.
 | Call | Use |
 | --- | --- |
 | `go_to_pose(stage, pose, amount)` | Authors the values of `rigExec:poseControls` that reach a [pose](../nodes/pose_interpolator.md), or part of the way there. Refuses, with the reason, a pose with no values and a control that is animated, connected or missing. `read_pose_goal` returns the values and the reasons and authors nothing. |
-| `RigWatcher.go_to_pose(pose)` | The same, evaluated: returns the weight the pose reaches and, where the recorded values fall short of 1, turns the controls that the pose names until it reads 1. When it finds no such values it sets the recorded ones. `reach_pose` authors nothing. |
+| `RigWatcher.go_to_pose(pose)` | The same, evaluated: returns the weight the pose reaches and, where the recorded values fall short of 1, turns the controls that the pose names until it reads 1. When it finds no such values it sets the recorded ones. Of values that reach as much it takes the ones that turn least from neutral, and it writes a turn recorded the long way around, such as (180, 60, 180), as the same turn the short way, (0, 120, 0), so that going there does not spin the limb; an avar that something besides its own control reads keeps its number. `reach_pose` authors nothing. The search evaluates only what the pose's weight and its driver depend on, so it takes milliseconds; to spare a press even that, call `reach_pose` when the pose is offered and set its values when it is chosen. |
 | `RigWatcher.add_pose_here(controls, mover)` | Adds a pose where the controls have put the rig, to the interpolator of the joint they turn, and a shape it drives. Its width stays within half the distance to the nearest pose, and `largest_change` says how much another pose's weight changes. A pose within a degree of another is refused. `propose=True` says what it would add. |
 | `RigWatcher.firing(mesh, points)` | The shapes that are on at a pose, heaviest first, with the pose and the samples behind each. |
 | `RigWatcher.weight_along_pose(pose)` | The pose's weight from the rest to the pose. |
@@ -185,8 +185,17 @@ the undo and redo of each, joins the compiled program in place: the next
 evaluation takes tens of milliseconds on a character whose compile takes
 seconds. This holds for a mesh of more than about two thousand points whose
 mover keeps at least one shape. A shape driven by a pose may be copied, removed
-or turned on and off this way; making the pose itself compiles the rig, and so
-does an edit that reaches beyond the mover's shapes.
+or turned on and off this way; an edit that reaches beyond the mover's shapes,
+their poses and their combinations compiles the rig.
+
+Making a pose, with or without the shape it drives, changing one, turning it off
+or removing it joins the program too, when the evaluator was told to keep room:
+`RigExecRigEvaluator::SetEditRoom(true)`. A sculpt session always does. There is
+room for sixteen more poses in each interpolator and for eight more
+interpolators; the edit that finds none left compiles, and has it all again.
+Interpolators driven by values rather than a joint or control, those a RigLogic
+solve feeds from several, and any whose attributes are connected or animated
+compile as before.
 
 A combination joins the program in place too, when it is made, given other
 shapes, cleared, removed, turned off or on, undone or redone, in an evaluator

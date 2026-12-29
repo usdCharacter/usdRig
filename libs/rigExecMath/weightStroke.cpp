@@ -22,6 +22,18 @@ Relaxes(Kind kind)
     return kind == Kind::Smooth || kind == Kind::Sharpen ||
            kind == Kind::Average;
 }
+
+/// What a thread works on for more than two influences.
+struct RelaxScratch {
+    std::vector<double> goals;
+    std::vector<float> averages;
+};
+RelaxScratch &
+Scratch()
+{
+    thread_local RelaxScratch scratch;
+    return scratch;
+}
 } // namespace
 
 struct RigExecWeightStroke::_Impl {
@@ -30,7 +42,7 @@ struct RigExecWeightStroke::_Impl {
     RigExecSkinTable *skin = nullptr;
     /// Weights per point: 1, or the table's elementSize.
     size_t size = 1;
-    int influence = -1, otherInfluence = -1;
+    RigExecPaintedInfluences painted;
     RigExecWeightBrush brush;
     RigExecWeightStrokeInputs inputs;
     Kind kind = Kind::Add;
@@ -86,10 +98,10 @@ struct RigExecWeightStroke::_Impl {
             return inputs.mask;
         return surface->Mask().empty() ? nullptr : surface->Mask().data();
     }
-    /// Whether the far side paints an influence of its own.
-    bool TwoInfluences() const
+    /// Whether the far side paints influences of its own.
+    bool TwoSided() const
     {
-        return inputs.mirror && skin && otherInfluence != influence;
+        return skin && painted.twoSided;
     }
 
     void Touch()
@@ -213,7 +225,7 @@ struct RigExecWeightStroke::_Impl {
         };
         for (size_t i = 0; i < region.points.size(); ++i) {
             const size_t place = size_t(places[i]);
-            if (TwoInfluences()) {
+            if (TwoSided()) {
                 lay(strength * region.own[i], &coat[place]);
                 lay(strength * region.across[i], &coatAcross[place]);
             } else {
@@ -265,34 +277,18 @@ struct RigExecWeightStroke::_Impl {
             return;
         }
         const float amounts[2] = {amount, coatAcross[size_t(place)]};
-        double goals[2];
-        const RigExecPaintedInfluences painted = Painted();
-        for (int k = 0; k < painted.count; ++k)
-            goals[k] = amounts[k] > 0.0f
-                           ? double(RigExecPaintedWeight(
-                                 kind, StartWeight(place, painted.influence[k]),
-                                 brush.value, amounts[k]))
-                           : -1.0;
-        nextFlags[i] = painter.Paint(StartIndices(place), start, painted, goals,
-                                     outIndices_, outWeights_);
-    }
-    RigExecPaintedInfluences Painted() const
-    {
-        RigExecPaintedInfluences painted;
-        painted.influence[painted.count++] = influence;
-        if (TwoInfluences())
-            painted.influence[painted.count++] = otherInfluence;
-        return painted;
-    }
-    float StartWeight(int place, int k) const
-    {
-        const int *const indices = StartIndices(place);
-        const float *const weights = StartWeights(place);
-        float sum = 0.0f;
-        for (size_t s = 0; s < size; ++s)
-            if (indices[s] == k && weights[s] > 0.0f)
-                sum += weights[s];
-        return sum;
+        float now[2] = {}, goals[2] = {-1.0f, -1.0f};
+        for (int side = 0; side < (painted.twoSided ? 2 : 1); ++side) {
+            if (!(amounts[side] > 0.0f))
+                continue;
+            now[side] =
+                painter.Total(StartIndices(place), start, painted, side);
+            goals[side] = RigExecPaintedWeight(kind, now[side], brush.value,
+                                               amounts[side]);
+        }
+        nextFlags[i] =
+            painter.PaintTotals(StartIndices(place), start, painted, now, goals,
+                                outIndices_, outWeights_);
     }
 
     /// Two goals, each with its side's influence, as one.
@@ -365,7 +361,6 @@ struct RigExecWeightStroke::_Impl {
             if (inputs.mirror)
                 mean(region.across, &meanRowAcross);
         }
-        const RigExecPaintedInfluences painted = Painted();
         Each(region.points.size(), [&](size_t i) {
             const int p = region.points[i];
             const int *const indices = IndicesOf(p);
@@ -407,18 +402,21 @@ struct RigExecWeightStroke::_Impl {
                                   toIndices, toWeights);
                 return;
             }
-            double goals[2];
-            for (int k = 0; k < painted.count; ++k) {
-                const float side = painted.count == 1 ? region.Influence(i)
-                                   : k == 0           ? region.own[i]
-                                                      : region.across[i];
+            const size_t count = painted.influence.size();
+            const auto goalOf = [&](size_t k, const float *averages) {
+                const bool both = !painted.twoSided || painted.sides[k] == 3;
+                const bool near = painted.sides[k] == 1;
+                const float side = both   ? region.Influence(i)
+                                   : near ? region.own[i]
+                                          : region.across[i];
                 const int which = painted.influence[k];
                 const float now = skin->Weight(size_t(p), which);
                 float average;
                 if (kind != Kind::Average)
-                    average =
-                        painter.NeighborAverage(surface->Topology(), p, which);
-                else if (painted.count == 1)
+                    average = averages ? averages[k]
+                                       : painter.NeighborAverage(
+                                             surface->Topology(), p, which);
+                else if (both)
                     average =
                         Meet(RigExecSkinRowWeightKernel(meanRow, which),
                              region.own[i],
@@ -426,13 +424,30 @@ struct RigExecWeightStroke::_Impl {
                              region.across[i]);
                 else
                     average = RigExecSkinRowWeightKernel(
-                        k == 0 ? meanRow : meanRowAcross, which);
-                goals[k] = side > 0.0f ? double(RigExecRelaxedWeight(
-                                             kind, now, average, rate * side))
-                                       : -1.0;
+                        near ? meanRow : meanRowAcross, which);
+                return side > 0.0f ? double(RigExecRelaxedWeight(
+                                         kind, now, average, rate * side))
+                                   : -1.0;
+            };
+            if (count <= 2) {
+                double goals[2];
+                for (size_t k = 0; k < count; ++k)
+                    goals[k] = goalOf(k, nullptr);
+                nextFlags[i] = painter.Paint(indices, weights, painted, goals,
+                                             toIndices, toWeights);
+                return;
             }
-            nextFlags[i] = painter.Paint(indices, weights, painted, goals,
-                                         toIndices, toWeights);
+            RelaxScratch &scratch = Scratch();
+            scratch.goals.resize(count);
+            scratch.averages.resize(count);
+            if (kind != Kind::Average)
+                painter.NeighborAverages(surface->Topology(), p, painted,
+                                         scratch.averages.data());
+            for (size_t k = 0; k < count; ++k)
+                scratch.goals[k] = goalOf(k, scratch.averages.data());
+            nextFlags[i] =
+                painter.Paint(indices, weights, painted, scratch.goals.data(),
+                              toIndices, toWeights);
         });
     }
 
@@ -467,7 +482,6 @@ struct RigExecWeightStroke::_Impl {
             along[i] = brush.value +
                        (brush.endValue - brush.value) * RigExecSculptUnit(t);
         }
-        const RigExecPaintedInfluences painted = Painted();
         Each(region.points.size(), [&](size_t i) {
             const int p = region.points[i], place = places[i];
             const float ownGoal = i < region.ownCount ? along[i] : 0.0f;
@@ -488,23 +502,23 @@ struct RigExecWeightStroke::_Impl {
                     strength * region.Influence(i));
                 return;
             }
-            double goals[2];
-            for (int k = 0; k < painted.count; ++k) {
-                const float side = painted.count == 1 ? region.Influence(i)
-                                   : k == 0           ? region.own[i]
-                                                      : region.across[i];
-                const float goal = painted.count == 1 ? one
-                                   : k == 0           ? ownGoal
-                                                      : acrossGoal;
-                goals[k] = side > 0.0f
-                               ? double(RigExecPaintedWeight(
-                                     Kind::Replace,
-                                     StartWeight(place, painted.influence[k]),
-                                     goal, strength * side))
-                               : -1.0;
+            const RigExecSkinPainter painter(*skin);
+            const bool two = painted.twoSided;
+            const float amounts[2] = {two ? region.own[i] : region.Influence(i),
+                                      region.across[i]};
+            const float aims[2] = {two ? ownGoal : one, acrossGoal};
+            float now[2] = {}, goals[2] = {-1.0f, -1.0f};
+            for (int side = 0; side < (two ? 2 : 1); ++side) {
+                if (!(amounts[side] > 0.0f))
+                    continue;
+                now[side] =
+                    painter.Total(StartIndices(place), start, painted, side);
+                goals[side] =
+                    RigExecPaintedWeight(Kind::Replace, now[side], aims[side],
+                                         strength * amounts[side]);
             }
-            nextFlags[i] = RigExecSkinPainter(*skin).Paint(
-                StartIndices(place), start, painted, goals,
+            nextFlags[i] = painter.PaintTotals(
+                StartIndices(place), start, painted, now, goals,
                 nextIndices.data() + i * size, nextWeights.data() + i * size);
         });
         Commit();
@@ -581,8 +595,8 @@ struct RigExecWeightStroke::_Impl {
     }
 
     const char *Begin(RigExecSculptSurface *over, float *field,
-                      RigExecSkinTable *table, int which,
-                      const RigExecWeightBrush &with,
+                      RigExecSkinTable *table, const int *influences,
+                      size_t influenceCount, const RigExecWeightBrush &with,
                       const RigExecWeightStrokeInputs &reads)
     {
         if (surface)
@@ -596,22 +610,15 @@ struct RigExecWeightStroke::_Impl {
         if (reads.mirror && reads.mirror->partner.size() != over->PointCount())
             return "the mirror map is for another mesh";
         const Kind effective = RigExecEffectiveWeightKind(with);
-        int across = which;
         if (table) {
             if (!table->IsValid())
                 return "the skin table is not valid";
             if (table->PointCount() != over->PointCount())
                 return "the skin table is for another mesh";
-            if (which < 0 || which >= table->influenceCount)
-                return "the skin table has no such influence";
-            if (reads.mirror && reads.mirrorInfluence) {
-                if (reads.mirrorInfluence->size() !=
-                    size_t(table->influenceCount))
-                    return "the mirrored influences do not match the table's";
-                across = (*reads.mirrorInfluence)[size_t(which)];
-                if (across < 0 || across >= table->influenceCount)
-                    return "the influence has none on the other side";
-            }
+            if (const char *why =
+                    painted.Set(*table, influences, influenceCount,
+                                reads.mirror ? reads.mirrorInfluence : nullptr))
+                return why;
             if (effective == Kind::Clone &&
                 (!reads.sourceSkin || !reads.sourceSkin->IsValid() ||
                  reads.sourceSkin->PointCount() != over->PointCount() ||
@@ -627,8 +634,6 @@ struct RigExecWeightStroke::_Impl {
         values = field;
         skin = table;
         size = table ? size_t(table->elementSize) : 1;
-        influence = which;
-        otherInfluence = across;
         brush = with;
         kind = effective;
         inputs = reads;
@@ -641,7 +646,12 @@ struct RigExecWeightStroke::_Impl {
             *inputs.record = RigExecStrokeRecord();
             inputs.record->paintsWeights = true;
             inputs.record->weightBrush = with;
-            inputs.record->influence = table ? which : -1;
+            if (table) {
+                inputs.record->influence = influences[0];
+                if (influenceCount > 1)
+                    inputs.record->influences.assign(
+                        influences, influences + influenceCount);
+            }
         }
         return nullptr;
     }
@@ -660,7 +670,7 @@ RigExecWeightStroke::Begin(RigExecSculptSurface *surface, float *values,
                            std::string *error)
 {
     const char *const why =
-        _impl->Begin(surface, values, nullptr, -1, brush, inputs);
+        _impl->Begin(surface, values, nullptr, nullptr, 0, brush, inputs);
     if (why && error)
         *error = why;
     return !why;
@@ -673,8 +683,25 @@ RigExecWeightStroke::Begin(RigExecSculptSurface *surface,
                            const RigExecWeightStrokeInputs &inputs,
                            std::string *error)
 {
+    const char *const why = skin ? _impl->Begin(surface, nullptr, skin,
+                                                &influence, 1, brush, inputs)
+                                 : "there is no skin table";
+    if (why && error)
+        *error = why;
+    return !why;
+}
+
+bool
+RigExecWeightStroke::Begin(RigExecSculptSurface *surface,
+                           RigExecSkinTable *skin,
+                           const std::vector<int> &influences,
+                           const RigExecWeightBrush &brush,
+                           const RigExecWeightStrokeInputs &inputs,
+                           std::string *error)
+{
     const char *const why =
-        skin ? _impl->Begin(surface, nullptr, skin, influence, brush, inputs)
+        skin ? _impl->Begin(surface, nullptr, skin, influences.data(),
+                            influences.size(), brush, inputs)
              : "there is no skin table";
     if (why && error)
         *error = why;
@@ -771,12 +798,13 @@ RigExecWeightStroke::Bytes() const
 {
     const _Impl &s = *_impl;
     return s.region.Bytes() + s.masked.Bytes() +
-           RigExecSculptBytes(s.falloff, s.placeOf, s.touched, s.startWeights,
-                              s.startIndices, s.coat, s.coatAcross, s.flags,
-                              s.changed, s.changes, s.places, s.nextIndices,
-                              s.nextWeights, s.along, s.nextFlags, s.meanRow,
-                              s.meanRowAcross, s.outIndices, s.outSkin,
-                              s.oldSkin, s.outWeights, s.oldWeights);
+           RigExecSculptBytes(
+               s.falloff, s.placeOf, s.touched, s.startWeights, s.startIndices,
+               s.coat, s.coatAcross, s.flags, s.changed, s.changes, s.places,
+               s.nextIndices, s.nextWeights, s.along, s.nextFlags, s.meanRow,
+               s.painted.influence, s.painted.sides, s.painted.placeOf,
+               s.painted.order[0], s.painted.order[1], s.meanRowAcross,
+               s.outIndices, s.outSkin, s.oldSkin, s.outWeights, s.oldWeights);
 }
 
 } // namespace rigExec

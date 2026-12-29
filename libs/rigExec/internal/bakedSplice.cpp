@@ -1,5 +1,7 @@
 #include "rigExec/internal/bakedSplice.h"
 
+#include "rigExec/internal/bakedSpliceDrives.h"
+
 #include "rigExec/internal/bakedGeometryShared.h"
 #include "rigExec/internal/bakedGraphEdits.h"
 #include "rigExec/internal/bakedRepins.h"
@@ -716,18 +718,23 @@ Apply(Baked *program, const RigExecBakedWriters &writers, Plan *plan,
 
 bool
 RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim,
+                             const std::set<SdfPath> &replaced,
+                             const std::set<SdfPath> &standing,
                              const std::set<SdfPath> &gone)
 {
-    const auto beside = [&prim](const auto &index, const auto &owned) {
+    const auto beside = [&](const auto &index, const auto &owned) {
         for (auto at = index.lower_bound(prim);
              at != index.end() && at->HasPrefix(prim); ++at)
-            if (!owned.count(*at))
+            if (!owned.count(*at) && !RigExecBakedIsDrivePath(B, *at))
                 return true;
         return false;
     };
-    const auto any = [&prim](const auto &index) {
-        const auto at = index.lower_bound(prim);
-        return at != index.end() && at->first.HasPrefix(prim);
+    const auto any = [&](const auto &index) {
+        for (auto at = index.lower_bound(prim);
+             at != index.end() && at->first.HasPrefix(prim); ++at)
+            if (!RigExecBakedIsDrivePath(B, at->first))
+                return true;
+        return false;
     };
     const RigExecBakedOwnedPaths &owned = B.channelPaths;
     static const std::set<SdfPath> none;
@@ -798,6 +805,9 @@ RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim,
     for (auto at = B.leafByPath.lower_bound(prim);
          at != B.leafByPath.end() && at->first.HasPrefix(prim); ++at)
         for (const uint32_t id : at->second) {
+            if (standing.count(at->first) ||
+                (id < first && RigExecBakedIsDrivePath(B, at->first)))
+                continue;
             if (id >= first + B.pathLeafRefs.size() && !gone.empty() &&
                 goes(uint32_t(id - first - B.pathLeafRefs.size())))
                 continue;
@@ -808,7 +818,10 @@ RigExecBakedReadBesideShapes(const Baked &B, const SdfPath &prim,
                 RigExecBakedPathLeavesOf(B, ref);
             // A leaf of a shape elsewhere that a connection leads here.
             if (ref.owner != RigExecBakedPathLeafOwner::Revision || !leaves ||
-                !leaves->decl.keys[ref.key].path.HasPrefix(prim))
+                std::none_of(
+                    replaced.begin(), replaced.end(), [&](const SdfPath &one) {
+                        return leaves->decl.keys[ref.key].path.HasPrefix(one);
+                    }))
                 return true;
         }
     return false;
@@ -820,7 +833,6 @@ RigExecBakedSpliceBlends(Baked *program,
                          bool *touched, std::string *why)
 {
     Baked &B = *program;
-    *touched = false;
     const std::set<SdfPath> produced = ProducedPaths(B);
     std::vector<Plan> plans(splices.size());
     for (size_t i = 0; i < splices.size(); ++i)
