@@ -654,6 +654,7 @@ RigExecRigEvaluator::TakeUpEdits()
             return false;
         }
         _rigState.Transition(_CompiledRigState::Edge::Settled);
+        _PlaceHeldEdits();
     }
     return _bakedProgram && !_programState.Stale();
 }
@@ -669,6 +670,7 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
 {
     _spliceUnverified = false;
     RigExecRigEvaluator fresh(_stage, _rigPath);
+    fresh.SetHeldEdits(_heldEdits);
     std::string differs;
     if (!fresh.Compile(nullptr) || !fresh._bakedProgram)
         differs = "a compile of the stage fails\n";

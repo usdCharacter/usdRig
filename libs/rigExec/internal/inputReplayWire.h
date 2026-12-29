@@ -32,7 +32,8 @@ enum class Event : uint8_t {
     CompileObserved,
     StageRetire,
     LayerRetire,
-    ArrayAdmission
+    ArrayAdmission,
+    HeldEdits
 };
 enum class Op : uint8_t {
     Field = 1,

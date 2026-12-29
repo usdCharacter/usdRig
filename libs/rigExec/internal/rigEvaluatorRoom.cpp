@@ -114,6 +114,8 @@ RigExecRigEvaluator::TakeProgramOf(RigExecRigEvaluator *fresh)
         outgoing->ReleaseSceneDescriptors();
     outgoing->ReleaseStageReferences();
     _generationStands = false;
+    // Those held now, over the stage as this evaluator counts its edits.
+    _PlaceHeldEdits();
     ++_takenPrograms;
     _spliceUnverified = _verifySplice;
     // The evaluator it came from takes the outgoing one with it.
@@ -237,7 +239,7 @@ RigExecRoomRefill::Begin(UsdTimeCode time)
     E._AssertOwnerThread();
     {
         const std::lock_guard<std::mutex> lock(I.mutex);
-        if (!I.idle || I.failed == E._stageEditSerial)
+        if (!I.idle || I.failed == E._StageNotices())
             return false;
     }
     if (E.cpuReference || E._acceptsGpuDeformPublications || !E.IsEditRoomLow())
@@ -253,8 +255,9 @@ RigExecRoomRefill::Begin(UsdTimeCode time)
     F.SetSolverGuidesEnabled(E._solverGuidesEnabled);
     F.SetUpstreamInputs(E._upstreamRequested);
     F.SetInteractiveOverrides(E._interactiveOverrides);
+    F.SetHeldEdits(E._heldEdits);
     I.reading = std::make_shared<RigExecStageReading>();
-    I.serial = E._stageEditSerial;
+    I.serial = E._StageNotices();
     I.state = _Impl::State::Making;
     I.idle = false;
     try {
@@ -303,10 +306,10 @@ RigExecRoomRefill::Take()
     _Impl &I = *_impl;
     if (!IsReady())
         return false;
-    const bool taken = I.serial == I.evaluator._stageEditSerial &&
-                       I.fresh->_stageEditSerial == 0 &&
+    const bool taken = I.serial == I.evaluator._StageNotices() &&
+                       I.fresh->_StageNotices() == 0 &&
                        I.evaluator.TakeProgramOf(I.fresh.get());
-    if (!taken && I.serial == I.evaluator._stageEditSerial) {
+    if (!taken && I.serial == I.evaluator._StageNotices()) {
         const std::lock_guard<std::mutex> lock(I.mutex);
         I.failed = I.serial;
     }

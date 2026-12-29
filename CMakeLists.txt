@@ -3073,6 +3073,18 @@ target_compile_definitions(testRigExecPaintedEdits PRIVATE
 rigexec_add_test(NAME testRigExecPaintedEdits COMMAND testRigExecPaintedEdits)
 rigexec_add_graph_test(testRigExecPaintedEdits CONE_VERIFY)
 
+# Edits an evaluator holds without authoring them.
+add_executable(testRigExecHeldEdits tests/testRigExecHeldEdits.cpp)
+target_link_libraries(testRigExecHeldEdits PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecHeldEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecHeldEdits COMMAND testRigExecHeldEdits)
+rigexec_add_graph_test(testRigExecHeldEdits CONE_VERIFY)
+rigexec_add_test(NAME testRigExecHeldEditsVerified
+    COMMAND testRigExecHeldEdits)
+set_property(TEST testRigExecHeldEditsVerified APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_FROZEN_STATIC=1;RIGEXEC_VERIFY_SCOPED_CLEARS=1;RIGEXEC_VERIFY_LEAF_VERSIONS=1;RIGEXEC_VERIFY_PATH_LEAF_GATING=1;RIGEXEC_VERIFY_CHAIN_VERSIONS=1;RIGEXEC_VERIFY_SOURCE_KEYS=1")
+
 add_executable(testRigExecPaintedEditsCache tests/testRigExecPaintedEditsCache.cpp)
 target_link_libraries(testRigExecPaintedEditsCache PRIVATE
     rigExecAuthoring rigExecImaging rigExecBake)
@@ -3931,7 +3943,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecFrameCacheCones_Verify testRigExecFrameCacheSparsity
     testRigExecFrozenContext testRigExecGeometryOpsBakedParity
     testRigExecGraphBindings
-    testRigExecGroupForwarding testRigExecInputActions testRigExecInputReplayHosting
+    testRigExecGroupForwarding testRigExecHeldEdits testRigExecInputActions testRigExecInputReplayHosting
     testRigExecOpSteps
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
@@ -3962,7 +3974,8 @@ foreach(_rigexec_oracle_exe IN ITEMS
     testRigExecBakedOpParity
     testRigExecGeometryOpsBakedParity testRigExecGoldenPose
     testRigExecGoldenSuiteObserver testRigExecInputActions testRigExecInteractive
-    testRigExecOpTrace testRigExecOracleInputs testRigExecPaintedEdits
+    testRigExecHeldEdits testRigExecOpTrace testRigExecOracleInputs
+    testRigExecPaintedEdits
     testRigExecPatchMover testRigExecPhaseBindings
     testRigExecPropertyOps testRigExecRestOps testRigExecSkinTopology
     testRigExecSolverStacking testRigExecVolumeWeights testRigExecWrinkle)

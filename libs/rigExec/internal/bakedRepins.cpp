@@ -35,21 +35,6 @@ RevisionOf(const Baked &B, const Pinned &owner)
     return B.chains[size_t(owner.chain)].revisions[size_t(owner.revision)];
 }
 
-/// The op sample holding sample \p sample of channel \p channel, authored
-/// numbers: Build orders a channel's samples by activation.
-int
-OpSampleOf(const Revision &revision, int channel, int sample)
-{
-    int flat = sample;
-    for (int c = 0; c < channel; ++c)
-        flat += int(revision.blendChannels[size_t(c)].samples.size());
-    const auto &samples = revision.opBlendSamples[size_t(channel)];
-    for (size_t s = 0; s < samples.size(); ++s)
-        if (samples[s].flat == flat)
-            return int(s);
-    return -1;
-}
-
 SdfPath
 LeafPath(const Revision &revision, int k)
 {
@@ -395,16 +380,6 @@ SeedOp(Baked *B, uint32_t op)
         B->repinSeeds.insert(at, op);
 }
 
-/// Has every leaf reading \p path sample it again.
-void
-MarkPath(Baked *B, const SdfPath &path)
-{
-    const auto found = B->leafByPath.find(path);
-    if (found != B->leafByPath.end())
-        for (const uint32_t id : found->second)
-            RigExecBakedMarkLeaf(B, id);
-}
-
 bool
 ApplySkin(Baked *B, const RigExecBakedRepin &repin,
           RigExecBakedReplacedValues *replaced)
@@ -457,9 +432,9 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
     // compares; it describes the replaced arrays no more.
     revision.partitionTopology.reset();
     const auto &decl = revision.leaves.decl;
-    MarkPath(B, LeafPath(revision, decl.Role(Role::JointWeights)));
-    MarkPath(B, LeafPath(revision, decl.Role(Role::JointIndices)));
-    MarkPath(B, LeafPath(revision, decl.Role(Role::ElementSize)));
+    RigExecBakedMarkPath(B, LeafPath(revision, decl.Role(Role::JointWeights)));
+    RigExecBakedMarkPath(B, LeafPath(revision, decl.Role(Role::JointIndices)));
+    RigExecBakedMarkPath(B, LeafPath(revision, decl.Role(Role::ElementSize)));
     replaced->nodes.insert(node);
     RigExecBakedSeedChain(B, layout.chainOf[node]);
     return true;
@@ -472,7 +447,7 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
     Baked::GeomChain &chain = B->chains[size_t(repin.owner.chain)];
     Revision &revision = chain.revisions[size_t(repin.owner.revision)];
     const size_t c = size_t(repin.owner.channel);
-    const int s = OpSampleOf(revision, int(c), repin.owner.sample);
+    const int s = RigExecBakedOpSampleOf(revision, int(c), repin.owner.sample);
     const int id =
         B->chainRevisionBegin[size_t(repin.owner.chain)] + repin.owner.revision;
     const RigExecNodeId node = NodeOf(*B, id, rigExecOps::BlendShape());
@@ -496,7 +471,7 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
         replaced->blends[node] = std::move(payload);
         replaced->nodes.insert(node);
         standing = repin.points;
-        MarkPath(B, LeafPath(revision, sample.pointsLeaf));
+        RigExecBakedMarkPath(B, LeafPath(revision, sample.pointsLeaf));
         RigExecBakedSeedChain(B, B->opProgram->layout.chainOf[node]);
         return true;
     }
@@ -512,8 +487,8 @@ ApplyBlend(Baked *B, const RigExecBakedRepin &repin,
              replaced);
     revision.opBlendSamples[c][size_t(s)].layout = repin.layout;
     sample.layout = repin.layout;
-    MarkPath(B, LeafPath(revision, sample.offsetsLeaf));
-    MarkPath(B, LeafPath(revision, sample.indicesLeaf));
+    RigExecBakedMarkPath(B, LeafPath(revision, sample.offsetsLeaf));
+    RigExecBakedMarkPath(B, LeafPath(revision, sample.indicesLeaf));
     // The vertex groups the channel's weight reruns, and each group's key.
     if (!revision.opWhole) {
         const std::vector<int> &bounds = chain.groupBounds;
@@ -577,6 +552,28 @@ ApplyWeight(Baked *B, const RigExecBakedRepin &repin,
 }
 
 } // namespace
+
+int
+RigExecBakedOpSampleOf(const Revision &revision, int channel, int sample)
+{
+    int flat = sample;
+    for (int c = 0; c < channel; ++c)
+        flat += int(revision.blendChannels[size_t(c)].samples.size());
+    const auto &samples = revision.opBlendSamples[size_t(channel)];
+    for (size_t s = 0; s < samples.size(); ++s)
+        if (samples[s].flat == flat)
+            return int(s);
+    return -1;
+}
+
+void
+RigExecBakedMarkPath(Baked *B, const SdfPath &path)
+{
+    const auto found = B->leafByPath.find(path);
+    if (found != B->leafByPath.end())
+        for (const uint32_t id : found->second)
+            RigExecBakedMarkLeaf(B, id);
+}
 
 std::vector<int32_t>
 RigExecBakedSkinGroupTable(const Revision &revision)
@@ -716,7 +713,8 @@ RigExecBakedIndexPinnedValues(Baked *program)
             for (size_t h = 0; h < revision.blendChannels.size(); ++h)
                 for (size_t s = 0; s < revision.blendChannels[h].samples.size();
                      ++s) {
-                    const int at = OpSampleOf(revision, int(h), int(s));
+                    const int at =
+                        RigExecBakedOpSampleOf(revision, int(h), int(s));
                     if (at < 0)
                         continue;
                     const auto &op = revision.opBlendSamples[h][size_t(at)];
@@ -817,6 +815,7 @@ RigExecBakedApplyRepins(Baked *program,
                     : repin.owner.kind == Pinned::Kind::BlendSample
                         ? ApplyBlend(&B, repin, replaced.get())
                         : ApplyWeight(&B, repin, replaced.get()));
+    B.heldOwed = B.held != nullptr;
     const auto before = B.replacedValues;
     B.replacedValues = replaced;
     // A frozen snapshot taken before now owes the edit.

@@ -1,6 +1,7 @@
 // Stage-side frame sampling and burst sample caches.
 
 #include "rigExecSchema/schemaNames.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/frozenContextInternal.h"
@@ -1679,6 +1680,8 @@ _SampleRevisionLeaves(const RigExecBakedProgramImpl &B,
     const auto sampleLeaf = [&](const RigExecBakedPathLeaves &leaves,
                                 size_t k) {
         const auto &key = leaves.decl.keys[k];
+        if (const VtValue *held = RigExecBakedHeldArray(B, key, layer))
+            return *held;
         if (key.flavour != RigExecRevisionLeafFlavour::Raw ||
             key.type == RigExecRevisionLeafType::Dial ||
             !key.fallback.IsEmpty()) {
@@ -2762,6 +2765,7 @@ _SampleOracleReference(const RigExecRigEvaluator &evaluator,
     auto scene = RigExecDispatchCaptureOracleInputs(
         B.stage, original, time, 0, roots, upstream,
         RigExecOracleCaptureMode::PublicationFacts);
+    RigExecBakedHoldInOracle(B, &scene);
     out->oraclePublications.emplace();
     out->oraclePublications->Begin(0, std::move(scene), B.propertyChains.size(),
                                    produced, protectedPaths);

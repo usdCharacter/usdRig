@@ -307,6 +307,13 @@ TestBake()
               RigExecNoticeDisposition::Edited);
         CHECK(edited.Evaluate(UsdTimeCode(2.0)).valid);
     }
+    // One held and not authored is refused, as a drag is.
+    edited.SetHeldEdits({{rig.sample, {600}, {GfVec3f(0, 1, 0)}}});
+    RigExecBakeResult refused;
+    std::string why;
+    CHECK(!RigExecBakeToBinary(edited, RigExecBakeOpts(), &refused, &why));
+    CHECK(why.find("held edits") != std::string::npos);
+    edited.SetHeldEdits({});
     const auto after = bake(edited);
     RigExecRigEvaluator fresh(rig.stage, kShapeRig);
     CHECK(fresh.Compile());

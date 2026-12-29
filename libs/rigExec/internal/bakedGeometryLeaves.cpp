@@ -4,6 +4,7 @@
 #include "rigExecMath/blendRangeKernel.h"
 #include "rigExec/internal/weightField.h"
 #include "rigExec/internal/gpuCloth.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedOpValues.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedSlotDomains.h"
@@ -1327,6 +1328,8 @@ RigExecBakedSamplePathLeaves(RigExecBakedProgramImpl *program,
     };
     // Key \p k's value as a sample reads it now.
     const auto read = [&](const RigExecRevisionLeafKey &key, size_t k) {
+        if (const VtValue *held = RigExecBakedHeldArray(B, key, &B.upstream))
+            return *held;
         VtValue value = RigExecSampleRevisionLeaf(key, leaves->attributes[k],
                                                   overlay(), time, &B.upstream);
         if (key.flavour == RigExecRevisionLeafFlavour::Present) {
