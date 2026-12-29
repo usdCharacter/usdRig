@@ -603,8 +603,14 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         const TfToken *type = nullptr;
         const SdfPathVector *sources = nullptr;
         if (listed(path, &type, &sources)) {
-            if (!type || *type != attribute.GetTypeName().GetAsToken()) {
-                return false; // appeared on, or retyped on, a listed prim
+            // Retyped, or one the listing would hold now and did not. The
+            // listing holds a prim's pose-input seeds, so one that is none,
+            // a dial of the rig's own that nothing is connected into, was
+            // not in it and is not: its first opinion in a layer, and the
+            // last one going, leave the digest where it was.
+            if (type ? *type != attribute.GetTypeName().GetAsToken()
+                     : _IsPoseInputSeed(attribute)) {
+                return false;
             }
             // And connected as the listing has it.
             if (_AuthoredConnections(attribute) !=

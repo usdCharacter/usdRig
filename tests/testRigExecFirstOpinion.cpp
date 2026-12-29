@@ -101,6 +101,10 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
     };
     // What the weaker layer holds.
     s.stage->SetEditTarget(weak);
+    const bool had = bool(weak->GetAttributeAtPath(avar.GetPath()));
+    VtValue held;
+    if (had)
+        held = weak->GetAttributeAtPath(avar.GetPath())->GetDefaultValue();
     if (under == Under::Samples) {
         for (const double time : {1.0, 5.0, 9.0})
             avar.Set(Value(avar, float(0.08 * time)), UsdTimeCode(time));
@@ -143,14 +147,14 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
     }
     // The weaker layer as it was.
     s.stage->SetEditTarget(weak);
-    if (under == Under::Samples) {
-        for (const double time : {1.0, 5.0, 9.0})
-            avar.ClearAtTime(UsdTimeCode(time));
-    } else if (under == Under::Spline) {
-        if (const SdfAttributeSpecHandle spec =
-                weak->GetAttributeAtPath(avar.GetPath()))
-            spec->ClearField(TfToken("spline"));
-        avar.Set(Value(avar, 0.5f));
+    if (const SdfAttributeSpecHandle spec =
+            weak->GetAttributeAtPath(avar.GetPath())) {
+        spec->ClearField(TfToken("spline"));
+        spec->ClearField(TfToken("timeSamples"));
+        if (!had)
+            weak->GetPrimAtPath(avar.GetPrimPath())->RemoveProperty(spec);
+        else if (!held.IsEmpty())
+            spec->SetDefaultValue(held);
     }
     s.stage->SetEditTarget(strong);
     step("the weaker layer's as before", false);
@@ -203,7 +207,7 @@ TestOpinions(Under under)
     for (const auto &[what, avar, read] :
          std::vector<std::tuple<const char *, UsdAttribute, bool>>{
              {"a control's channel", rig.channel, true},
-             {"a dial a weight reads", rig.dial, false},
+             {"a dial a weight reads", rig.dial, true},
              {"a dial a chain's mover reads", rig.pin, false},
              {"a dial nothing reads", rig.idle, false}}) {
         // A channel with time samples is another test's (KeyEdits).
@@ -284,15 +288,65 @@ TestStructure(bool solved)
     living.Step("a dial retyped in the stronger layer");
 }
 
+/// A character of a file: each of \p avars, over the three. One named with
+/// a `?` before it may be left to the digest or compile; the others are
+/// values.
+void
+TestFile(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
+         const SdfPath &bent, const std::vector<std::string> &avars)
+{
+    Scene s(file, rig, mesh, bent);
+    Living living(&s);
+    Snapshot snapshot(&living);
+    living.samePrograms = false;
+    for (const Under under : {Under::Default, Under::Samples, Under::Spline}) {
+        for (const std::string &name : avars) {
+            const bool read = name[0] != '?';
+            const UsdAttribute avar =
+                s.stage->GetAttributeAtPath(SdfPath(name.substr(read ? 0 : 1)));
+            CHECK(avar);
+            if (!avar)
+                continue;
+            Counts counts;
+            Opinions(s, living, snapshot, avar, under, avar.GetPath().GetText(),
+                     read, &counts);
+            std::printf("%s, over %s: %zu of %zu steps compiled, %zu left to "
+                        "the digest\n",
+                        avar.GetPath().GetText(), Name(under), counts.compiled,
+                        counts.steps, counts.suspect);
+        }
+    }
+    std::printf("the snapshot: kept %zu, patched %zu, frozen %zu; warmed "
+                "frames served %zu\n",
+                snapshot.kept, snapshot.renewed, snapshot.frozen,
+                snapshot.served);
+}
+
 } // namespace
 
+/// With no argument, the character made here; else `file rig mesh bent
+/// avar...`: a character of a file, an avar to pose it by and the ones to
+/// give opinions.
 int
-main(int, char **)
+main(int argc, char **argv)
 {
     // A verify hook that aborts leaves the steps before it to be read.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     PlugRegistry::GetInstance().RegisterPlugins(
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
+    if (argc > 5) {
+        try {
+            TestFile(argv[1], SdfPath(argv[2]), SdfPath(argv[3]),
+                     SdfPath(argv[4]),
+                     std::vector<std::string>(argv + 5, argv + argc));
+        } catch (const std::exception &error) {
+            ++failures;
+            std::printf("FAIL after %s: %s\n", Living::last.c_str(),
+                        error.what());
+        }
+        std::printf(failures ? "%d failure(s)\n" : "OK\n", failures);
+        return failures ? 1 : 0;
+    }
     const std::vector<std::function<void()>> tests = {
         [] { TestOpinions(Under::Default); },
         [] { TestOpinions(Under::Samples); },
