@@ -1118,36 +1118,11 @@ private:
         /// anywhere else cannot move the digest
         /// (_NoticeIsDigestValueNeutral).
         std::unordered_set<SdfPath, SdfPath::Hash> valueReads;
-        /// What the digest wrote of one attribute's time samples.
-        struct SampleRead {
-            /// The digest wrote how many there are: any sample moves it.
-            static constexpr int kCounted = -1;
-            /// The type it wrote, empty where it wrote "missing".
-            TfToken type;
-            /// kCounted, or the class it wrote (SampleClass).
-            int samples = kCounted;
-            bool operator==(const SampleRead &other) const
-            {
-                return type == other.type && samples == other.samples;
-            }
-        };
-        using SampleReads =
-            std::unordered_map<SdfPath, SampleRead, SdfPath::Hash>;
-        /// Whether \p attribute has no time sample (0), one (1) or more
-        /// (2), which is all a compile reads of their number: with none the
-        /// value is a constant, with one it is read at a time and cannot
-        /// vary, with more it can. Which samples, and how many beyond two,
-        /// only the values read each frame tell.
-        static int SampleClass(const UsdAttribute &attribute);
-        /// Every attribute whose type and time samples the digest writes,
-        /// never its value: on a connection walk the class of their number,
-        /// so only a sample that moves the class, a retype or the attribute
-        /// appearing moves the digest; elsewhere their number.
-        SampleReads sampleCountReads;
-        /// Notes one of them. The number, once written of an attribute,
-        /// stands over its class.
-        static void NoteSamples(SampleReads *reads, const SdfPath &path,
-                                const SampleRead &read);
+        /// Every attribute on a connection walk the digest writes, with the
+        /// type it wrote (empty where it wrote "missing"): the walk writes
+        /// each one's type and time-sample count, never its value, so only
+        /// a sample, a retype or the attribute appearing moves the digest.
+        std::unordered_map<SdfPath, TfToken, SdfPath::Hash> sampleCountReads;
         /// Adds what another part of the digest wrote.
         void Add(const _CertainFootprint &wrote);
     };
