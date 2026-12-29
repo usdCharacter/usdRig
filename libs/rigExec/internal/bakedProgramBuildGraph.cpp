@@ -13,6 +13,7 @@
 #include "rigExec/internal/oracleDispatch.h"
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/bakedSplice.h"
 #include "rigExec/internal/bakedSpliceChains.h"
 #include "rigExec/internal/bakedOpGraph.h"
 #include "rigExec/internal/crossDomainInputs.h"
@@ -1090,6 +1091,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     }
 
     RigExecPollStageReading();
+    if (B.editRoom)
+        RigExecBakedKeepSpareOps(&B);
     // Last, so what else asked about a channel's paths holds them already.
     for (auto &chain : B.propertyChains) {
         const auto paths = build.propertyChainPaths.find(chain.target);

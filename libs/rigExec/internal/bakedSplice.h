@@ -38,6 +38,9 @@ bool RigExecBakedReadBesideShapes(const RigExecBakedProgramImpl &program,
                                   const std::set<pxr::SdfPath> &standing,
                                   const std::set<pxr::SdfPath> &gone = {});
 
+/// Fills \p program's spareOps, so an edit copies no op program.
+void RigExecBakedKeepSpareOps(RigExecBakedProgramImpl *program);
+
 /// Gives each revision its shapes and has the next run rerun its chain.
 /// False, with \p why, when an edit asks for more: \p touched is then set
 /// when \p program holds part of it and must be rebuilt.
