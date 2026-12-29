@@ -86,9 +86,9 @@ RigExecRigEvaluator::_GatherDrives(const std::set<SdfPath> &resynced,
         return true;
     RigExecProfilePhases phases(&_profiler, "compile");
     phases.Next("Settle.Splice.Scene");
-    // All a pose interpolator is translated from: itself, its poses and the
-    // providers its driver stands under.
-    std::set<SdfPath> read;
+    // All a pose interpolator is translated from: itself, its poses, and what
+    // its driver and the prims that stands under are.
+    std::set<SdfPath> read, providers;
     for (const SdfPath &path : changed) {
         const UsdPrim prim = _stage->GetPrimAtPath(path);
         if (!prim || !prim.IsActive())
@@ -100,13 +100,13 @@ RigExecRigEvaluator::_GatherDrives(const std::set<SdfPath> &resynced,
         if (const UsdRelationship rel = prim.GetRelationship(_driver))
             rel.GetForwardedTargets(&joints);
         for (const SdfPath &joint : joints)
-            read.insert(joint.GetPrimPath());
+            providers.insert(joint.GetPrimPath());
     }
     std::string error;
     RigExecSceneDescriptors scene;
-    if (!read.empty() &&
-        !RigExecDispatchCaptureScenePrims(
-            _stage, _rigPath, {UsdTimeCode::Default()}, read, &scene, &error))
+    if (!read.empty() && !RigExecDispatchCaptureScenePrims(
+                             _stage, _rigPath, {UsdTimeCode::Default()}, read,
+                             providers, &scene, &error))
         return false;
     phases.Next("Settle.Splice.Poses");
     for (const SdfPath &path : changed) {

@@ -265,7 +265,7 @@ HoldsFile(const VtDictionary &metadata)
 void
 CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             const SdfPath &path, const std::vector<UsdTimeCode> &identities,
-            PrimCapture *capture)
+            bool properties, PrimCapture *capture)
 {
     RigExecSceneNodeDescriptor &node = capture->node;
     if (!source.Prim(path, &node.fact)) {
@@ -273,8 +273,10 @@ CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
         return;
     }
     node.domain = Domain(node.fact.type);
-    node.attributes = source.Attributes(path);
-    node.relationships = source.Relationships(path);
+    if (properties) {
+        node.attributes = source.Attributes(path);
+        node.relationships = source.Relationships(path);
+    }
     const auto schemaType =
         UsdSchemaRegistry::GetTypeFromSchemaTypeName(node.fact.type);
     node.transformProvider = node.domain == RigExecSceneDomain::Provider ||
@@ -364,15 +366,18 @@ CaptureHeader(const RigExecSceneAccess &source, const SdfPath &root,
     return true;
 }
 /// Files the rows of \p prims, which \p scene has none of. Only each prim's
-/// own facts are read, which a USD stage answers on any thread.
+/// own facts are read, which a USD stage answers on any thread. \p whole,
+/// when given, names the prims whose properties are read too, not all.
 bool
 CaptureRows(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             const SdfPathVector &prims, bool parallel,
-            RigExecSceneDescriptors *scene, std::string *error)
+            RigExecSceneDescriptors *scene, std::string *error,
+            const std::set<SdfPath> *whole = nullptr)
 {
     std::vector<PrimCapture> captures(prims.size());
     ForEachIndex(prims.size(), parallel, [&](size_t i) {
-        CapturePrim(source, usd, prims[i], scene->identities, &captures[i]);
+        CapturePrim(source, usd, prims[i], scene->identities,
+                    !whole || whole->count(prims[i]), &captures[i]);
     });
     // Prims are in path order and each one's properties sort right after it,
     // so each row belongs right after the one before it, or, in a scene that
@@ -706,20 +711,24 @@ bool
 RigExecCaptureScenePrims(const RigExecSceneAccess &source, const SdfPath &root,
                          const std::vector<UsdTimeCode> &identities,
                          const std::set<SdfPath> &prims,
+                         const std::set<SdfPath> &nodes,
                          RigExecSceneDescriptors *output, std::string *error)
 {
     if (!output || identities.empty())
         return Fail(error,
                     "scene capture needs an output and exact identities");
     std::set<SdfPath> read{SdfPath::AbsoluteRootPath()};
-    for (const SdfPath &prim : prims)
-        for (SdfPath path = prim; !path.IsEmpty() && read.insert(path).second;)
-            path = path.GetParentPath();
+    for (const auto *some : {&prims, &nodes})
+        for (const SdfPath &prim : *some)
+            for (SdfPath path = prim;
+                 !path.IsEmpty() && read.insert(path).second;)
+                path = path.GetParentPath();
     RigExecSceneDescriptors scene;
     const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
+    const bool parallel = usd && RigExecParallelEvaluationEnabled();
     if (!CaptureHeader(source, root, identities, &scene, error) ||
         !CaptureRows(source, usd, SdfPathVector(read.begin(), read.end()),
-                     false, &scene, error))
+                     parallel, &scene, error, &prims))
         return false;
     for (auto &[path, node] : scene.nodes) {
         auto &children = node.fact.children;
@@ -729,7 +738,7 @@ RigExecCaptureScenePrims(const RigExecSceneAccess &source, const SdfPath &root,
                                       }),
                        children.end());
     }
-    if (!DeriveRows(source, false, nullptr, &scene, error))
+    if (!DeriveRows(source, parallel, nullptr, &scene, error))
         return false;
     *output = std::move(scene);
     return true;
