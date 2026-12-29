@@ -64,7 +64,9 @@ struct RigExecPointOffsets {
 struct RigExecSculptPose {
     UsdTimeCode time = UsdTimeCode::Default();
     /// Unauthored attribute values standing on the rig: a control being
-    /// dragged, a shape weight held on while sculpting.
+    /// dragged, a shape weight held on while sculpting. The weight of a shape
+    /// that is sculpted is held at its value whatever revises it, as that of a
+    /// combination is (RigExecRigEvaluator::GetHoldOverrides).
     std::vector<std::pair<SdfPath, VtValue>> overrides;
 };
 

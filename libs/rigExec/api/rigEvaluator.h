@@ -479,6 +479,15 @@ public:
     /// Setting them does not evaluate; the caller decides when to publish.
     void SetInteractiveOverrides(std::vector<RigExecValueOverride> overrides);
 
+    /// The overrides that hold \p property at \p value whatever revises it:
+    /// one on itself, and one that turns off each math mover of its chain, for
+    /// which it would be the base alone. A shape that combines others is held
+    /// on this way where they are off. Good until the rig is edited. Never
+    /// compiles: where an edit has yet to be, the movers are read off the
+    /// stage.
+    std::vector<RigExecValueOverride> GetHoldOverrides(const SdfPath &property,
+                                                       const VtValue &value);
+
     /// Drops every interactive override. The next Evaluate is the authored
     /// rig again -- which is what a released or aborted drag wants, and the
     /// reason the manipulator never has to undo a preview.

@@ -797,7 +797,20 @@ void
 RigExecPosedShape::_Impl::SetOverrides(const Held *full)
 {
     std::vector<RigExecValueOverride> overrides;
+    const auto hold = [&](const SdfPath &shape, const VtValue &weight) {
+        for (RigExecValueOverride &value : session.evaluator->GetHoldOverrides(
+                 shape.AppendProperty(_tWeight), weight)) {
+            overrides.push_back(std::move(value));
+        }
+    };
     for (const auto &entry : pose.overrides) {
+        if (entry.first.GetNameToken() == _tWeight &&
+            std::any_of(held.begin(), held.end(), [&](const Held &sample) {
+                return sample.shape == entry.first.GetPrimPath();
+            })) {
+            hold(entry.first.GetPrimPath(), entry.second);
+            continue;
+        }
         RigExecValueOverride value;
         value.prim = entry.first.GetPrimPath();
         value.attribute = entry.first.GetNameToken();
@@ -809,12 +822,8 @@ RigExecPosedShape::_Impl::SetOverrides(const Held *full)
         if (!shapes.insert(held[k].shape).second) {
             continue;
         }
-        RigExecValueOverride value;
-        value.prim = held[k].shape;
-        value.attribute = _tWeight;
-        value.value =
-            VtValue(held[k].shape == full->shape ? full->activation : 0.0f);
-        overrides.push_back(std::move(value));
+        hold(held[k].shape,
+             VtValue(held[k].shape == full->shape ? full->activation : 0.0f));
     }
     session.evaluator->SetInteractiveOverrides(std::move(overrides));
     session.standing = this;
