@@ -3073,6 +3073,12 @@ target_compile_definitions(testRigExecPaintedEdits PRIVATE
 rigexec_add_test(NAME testRigExecPaintedEdits COMMAND testRigExecPaintedEdits)
 rigexec_add_graph_test(testRigExecPaintedEdits CONE_VERIFY)
 
+add_executable(testRigExecReleaseStage tests/testRigExecReleaseStage.cpp)
+target_link_libraries(testRigExecReleaseStage PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecReleaseStage PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecReleaseStage COMMAND testRigExecReleaseStage)
+
 # Edits an evaluator holds without authoring them.
 add_executable(testRigExecHeldEdits tests/testRigExecHeldEdits.cpp)
 target_link_libraries(testRigExecHeldEdits PRIVATE rigExecAuthoring rigExec)
@@ -3950,7 +3956,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecPaintedEdits testRigExecPaintedEditsCache
     testRigExecPartialEvaluation testRigExecPatchMover testRigExecPhaseBindings
     testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
-    testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
+    testRigExecPropertyOps testRigExecReleaseStage testRigExecRestOps testRigExecRuntimeInputs
     testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
     testRigExecSolverBake
     testRigExecSolverStacking testRigExecSurfaceBinding testRigExecSurfaceProjector

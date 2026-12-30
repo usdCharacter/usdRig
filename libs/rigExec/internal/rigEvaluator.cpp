@@ -77,6 +77,22 @@ RigExecRigEvaluator::~RigExecRigEvaluator()
 }
 
 void
+RigExecRigEvaluator::ReleaseStage()
+{
+    if (_released)
+        return;
+    _AssertOwnerThread();
+    // They may listen to the stage and hold its layers.
+    _observers.clear();
+    TfNotice::Revoke(_noticeKey);
+    if (_bakedProgram)
+        _bakedProgram->ReleaseStageReferences();
+    _compileMemo->ReleaseStage();
+    _stage.Reset();
+    _released = true;
+}
+
+void
 RigExecSetEvaluationObserverFactory(RigExecEvaluationObserverFactory factory)
 {
     gObserverFactory = factory;

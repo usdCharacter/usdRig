@@ -58,6 +58,12 @@ public:
                     const std::set<SdfPath> &selected,
                     RigExecProviderProgram *program, std::string *error);
 
+    /// Forgets which stage it recorded. It captures nothing after.
+    void ReleaseStage()
+    {
+        _stage.Reset();
+    }
+
     const Counts &GetCounts() const
     {
         return _counts;
