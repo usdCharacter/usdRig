@@ -2571,7 +2571,7 @@ TestGeometryFixtureInputs(const std::string &examples)
     CHECK(selectedFixtures == representatives.size());
 }
 
-// Build's settings reach a frozen clone (frozenDetail::_CloneImpl): the
+// Build's settings reach a frozen clone (frozenDetail::_CloneForLane): the
 // clone's partition settings and the worker's kernels are the live
 // program's choices, and its bodies count into their own audit counter.
 // The stamps the prologue's flags answer to travel with them, and the
@@ -2618,7 +2618,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     source->verifyPathLeafGating = true;
     source->sparseSampling = false;
     source->verifySparseSampling = true;
-    source->verifyCloneKeys = true;
     source->opWorkspace.verifyReset = true;
     source->leafFlagCompiledRig = 11;
     source->avarConstantSerial = 13;
@@ -2629,7 +2628,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     source->providerPruneViolations = 23;
     source->pathLeafGateMismatches = 3;
     source->sparseSamplingMismatches = 5;
-    source->cloneVerdictMismatches = 7;
     source->leafVisits = 29;
     source->sourceWatchVisits = 31;
     auto clone = std::make_unique<RigExecBakedProgramImpl>();
@@ -2642,7 +2640,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     clone->verifyPathLeafGating = false;
     clone->sparseSampling = true;
     clone->verifySparseSampling = false;
-    clone->verifyCloneKeys = false;
     clone->opWorkspace.verifyReset = false;
     clone->leafFlagCompiledRig = 1;
     clone->avarConstantSerial = 1;
@@ -2652,10 +2649,9 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     clone->providerPruneViolations = 1;
     clone->pathLeafGateMismatches = 1;
     clone->sparseSamplingMismatches = 1;
-    clone->cloneVerdictMismatches = 1;
     clone->leafVisits = 1;
     clone->sourceWatchVisits = 1;
-    frozenDetail::_CloneImpl(*B, clone.get());
+    frozenDetail::_CloneForLane(*B, clone.get());
     CHECK(clone->groupVertexTarget == B->groupVertexTarget);
     CHECK(clone->groupCap == B->groupCap);
     CHECK(clone->useSimd == B->useSimd);
@@ -2665,7 +2661,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     CHECK(clone->verifyPathLeafGating);
     CHECK(!clone->sparseSampling);
     CHECK(clone->verifySparseSampling);
-    CHECK(clone->verifyCloneKeys);
     CHECK(clone->opWorkspace.verifyReset);
     CHECK(clone->leafFlagCompiledRig == 11);
     CHECK(clone->avarConstantSerial == 13);
@@ -2675,7 +2670,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     CHECK(clone->providerPruneViolations == 23);
     CHECK(clone->pathLeafGateMismatches == 0);
     CHECK(clone->sparseSamplingMismatches == 0);
-    CHECK(clone->cloneVerdictMismatches == 0);
     CHECK(clone->leafVisits == 0);
     CHECK(clone->sourceWatchVisits == 0);
 }
@@ -3982,9 +3976,8 @@ TestSparseSourceKeys(const std::string &examples)
     CHECK(mark.IsClean());
 }
 
-// A frozen clone copies the source watch with the keys (_CloneImpl), so its
-// worker runs sparse from its first job: a held job builds fewer keys than
-// a full pass. Under RIGEXEC_VERIFY_SOURCE_KEYS, which the clone inherits,
+// A frozen clone runs sparse once its first job has built every key: a held
+// job builds fewer keys than a full pass. Under RIGEXEC_VERIFY_SOURCE_KEYS, which the clone inherits,
 // no job may keep a key a rebuild would change: held, at a moved time, and
 // on a snapshot patched after an avar value edit
 // (RigExecPatchFrozenAvarConstants), whose new constants the copied watch
@@ -4068,6 +4061,7 @@ TestAFrozenCloneKeepsSparseSourceKeys(const std::string &examples)
     if (!workspace) {
         return;
     }
+    job(frozen, workspace.get(), 1, "frozen, first");
     const size_t held = job(frozen, workspace.get(), 1, "frozen, held");
     std::printf("frozen source keys: %zu keyed, built held %zu\n", keyed, held);
     CHECK(held < keyed);
@@ -5171,7 +5165,7 @@ TestTheChangedListsClearTheFlags(const std::string &examples)
     const auto filed = B->leafByPath.find(control);
     CHECK(filed != B->leafByPath.end());
     auto lane = std::make_unique<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*B, lane.get());
+    frozenDetail::_CloneForLane(*B, lane.get());
     RigExecResolvedInputs laneResolved;
     lane->resolvedInputs = &laneResolved;
     for (int job = 0; job < 3; ++job) {

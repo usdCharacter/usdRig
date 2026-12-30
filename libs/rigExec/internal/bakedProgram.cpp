@@ -118,6 +118,7 @@ RigExecBakedProgram::GetWindowedOpCount() const
 void
 RigExecBakedProgram::SetWindowRings(const std::vector<RigExecWindowRing> &rings)
 {
+    ++_impl->runSerial;
     RigExecBakedPlaceWindowRings(_impl.get(), rings);
 }
 std::vector<RigExecWindowPacketPtr>

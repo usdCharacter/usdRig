@@ -1914,6 +1914,29 @@ RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program)
     B.readerWalkChanged.assign(B.readerWalks.size(), 0);
 }
 
+bool
+RigExecBakedReadByHeadLeaves(const RigExecBakedProgramImpl &B,
+                             const SdfPath &path)
+{
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end()) {
+        return false;
+    }
+    const size_t first = B.leafRefs.size() + B.pathLeafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.headLeaves.size()) {
+            return false;
+        }
+        const RigExecBakedHeadLeaf &leaf = B.headLeaves[id - first];
+        if (!leaf.attribute || leaf.path != path ||
+            leaf.typeMatches !=
+                (leaf.attribute.GetTypeName().GetType() == TypeOf(leaf.type))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The prologue.
 
 void

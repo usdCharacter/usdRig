@@ -184,6 +184,9 @@ struct Session {
     std::shared_ptr<const RigExecFrozenProgram> base;
     uint64_t baseRig = 0;
     size_t patched = 0;
+    // See Warm, and how often it ran.
+    RigExecProgramFreezer freezer;
+    size_t warmed = 0;
 
     explicit Session(bool dualQuaternion = false, int columns = kColumns)
     {
@@ -268,15 +271,29 @@ struct Session {
             .GetAttribute(TfToken("offsets"));
     }
 
+    // A frozen copy made in steps, and so is what its samples share. Both go
+    // on from where the last call left the next ones.
     RigExecRigPose Warm(UsdTimeCode time)
     {
+        using State = RigExecProgramFreezer::State;
         std::shared_ptr<const RigExecFrozenProgram> frozen;
         std::string error;
-        CHECK(RigExecFreezeProgram(*evaluator, &frozen, &error));
+        while (!RigExecPrepareFrameSampling(*evaluator, time, 0.05))
+            ;
+        State state = State::Working;
+        while (state == State::Working)
+            state = freezer.Step(*evaluator, 0.05, &frozen, &error);
+        CHECK(state == State::Done && frozen);
         RigExecFrameInputs inputs;
         CHECK(
             RigExecSampleFrameInputs(*evaluator, time, drag, &inputs, &error));
-        return Run(*frozen, nullptr, inputs);
+        const RigExecRigPose pose = Run(*frozen, nullptr, inputs);
+        for (size_t step = 0; step < warmed % 40; ++step)
+            if (freezer.Step(*evaluator, 0.05, &frozen, &error) !=
+                State::Working)
+                break;
+        ++warmed;
+        return pose;
     }
 
     // The same from the snapshot of an earlier call where the program can

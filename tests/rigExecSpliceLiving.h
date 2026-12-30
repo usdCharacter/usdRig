@@ -14,6 +14,7 @@
 #include "rigExec/internal/bakedProgramCompare.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/evaluatorTesting.h"
+#include "rigExecBackgroundFrames.h"
 #include "rigExecShapeStage.h"
 
 #include "pxr/base/plug/registry.h"
@@ -239,6 +240,10 @@ public:
         at("at a time", UsdTimeCode(5), {});
         at("at another", UsdTimeCode(8), {});
         at("back", rest, {});
+        const std::string behind = _background.Step(_evaluator);
+        if (!behind.empty())
+            _Fail(name + ", in the background", behind);
+        _Evaluate(name, "back from the background", fresh, rest, {}, false);
         const std::vector<RigExecShapeInfo> shapes = _scene->Shapes();
         // The newest of many: a few of a character's shapes stand for all.
         for (size_t i = shapes.size() > 12 ? shapes.size() - 12 : 0;
@@ -276,6 +281,12 @@ public:
     }
 
     const RigExecRigEvaluator &Evaluator() const
+    {
+        return _evaluator;
+    }
+
+    /// The same, to evaluate and to freeze.
+    RigExecRigEvaluator &Live()
     {
         return _evaluator;
     }
@@ -408,6 +419,7 @@ private:
     RigExecRigEvaluator _evaluator;
     std::shared_ptr<RigExecSculptSession> _session;
     size_t _steps = 0;
+    BackgroundFrames _background;
 };
 
 inline std::string Living::last;

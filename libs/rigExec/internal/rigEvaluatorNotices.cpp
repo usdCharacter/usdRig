@@ -181,6 +181,35 @@ _CertainStructuralVerifyCounts()
 
 } // namespace evaluatorDetail
 
+// A channel's spec that goes names no field, and may have held a connection:
+// the undo of a wire drawn into the channel. Whether a resynced property is
+// connected now, or was when the digest was written.
+bool
+RigExecRigEvaluator::_NoticeRewiresChannel(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    const _DigestGate &gate = _rigState.digestGate;
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        if (!path.IsPropertyPath()) {
+            continue;
+        }
+        if (gate.connected.count(path)) {
+            return true;
+        }
+        for (const _CertainFootprint &certain : gate.certain) {
+            if (certain.closureConnections.count(path)) {
+                return true;
+            }
+        }
+        const UsdAttribute attribute =
+            _stage ? _stage->GetAttributeAtPath(path) : UsdAttribute();
+        if (attribute && attribute.HasAuthoredConnections()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 RigExecNoticeDisposition
 RigExecRigEvaluator::ClassifyNoticeDisposition(
     const UsdNotice::ObjectsChanged &notice,
@@ -197,7 +226,7 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         return RigExecNoticeDisposition::Edited;
     }
     std::vector<SdfPath> paths;
-    if (_NoticeIsAvarValuesOnly(notice) &&
+    if (_NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice) &&
         _bakedProgram->DryRunAvarValueEdits(notice, &paths)) {
         if (patchedPaths) {
             *patchedPaths = std::move(paths);
@@ -524,9 +553,16 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
                 fields.end()) {
                 return true;
             }
-            const TfToken now =
-                attribute ? attribute.GetTypeName().GetAsToken() : TfToken();
-            if (now != found->second) {
+            // A default given over samples in a weaker layer, or taken
+            // away from over them, names no sample and moves the count.
+            _CertainFootprint::SampleRead now;
+            if (attribute) {
+                now.type = attribute.GetTypeName().GetAsToken();
+                now.samples = attribute.GetNumTimeSamples();
+                if (found->second.state >= 0)
+                    now.state = _SampleState(attribute);
+            }
+            if (!(now == found->second)) {
                 return true;
             }
         }
@@ -534,8 +570,10 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     };
     // What the digest wrote about this attribute's prim: whether it listed
     // the prim's attributes, and the type it wrote for this one if so.
-    const auto listed = [this](const SdfPath &path, const TfToken **type) {
+    const auto listed = [this](const SdfPath &path, const TfToken **type,
+                               const SdfPathVector **sources) {
         *type = nullptr;
+        *sources = nullptr;
         bool prim = false;
         for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
             prim = prim || certain.closurePrims.count(path.GetPrimPath()) > 0;
@@ -543,8 +581,37 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             if (found != certain.closureAttributes.end()) {
                 *type = &found->second;
             }
+            const auto connected = certain.closureConnections.find(path);
+            if (connected != certain.closureConnections.end()) {
+                *sources = &connected->second;
+            }
         }
         return prim;
+    };
+    // A spec that goes names no field, and may have held a connection. What
+    // the digest wrote of every connected input that is this attribute, or
+    // is led through it to its source, is written again and must read the
+    // same; and it may not be a connected input the digest has not seen.
+    const auto rewired = [this](const UsdAttribute &attribute) {
+        const std::map<SdfPath, std::string> &connected =
+            _rigState.digestGate.connected;
+        const SdfPath path = attribute.GetPath();
+        if (attribute.HasAuthoredConnections() && !connected.count(path)) {
+            return true;
+        }
+        const std::string &name = path.GetString();
+        for (const auto &[input, text] : connected) {
+            if (text.find(name) == std::string::npos) {
+                continue;
+            }
+            const auto now = _DigestConnectedInputs(
+                _stage->GetPrimAtPath(input.GetPrimPath()), nullptr);
+            const auto found = now.find(input);
+            if (found == now.end() || found->second != text) {
+                return true;
+            }
+        }
+        return false;
     };
     bool sawValue = false;
     // A property resync is a spec appearing or going away under a value --
@@ -568,13 +635,27 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         }
         const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
         if (!attribute ||
-            samplesMoved(path, notice.GetChangedFields(path), attribute)) {
+            samplesMoved(path, notice.GetChangedFields(path), attribute) ||
+            rewired(attribute)) {
             return false;
         }
         const TfToken *type = nullptr;
-        if (listed(path, &type) &&
-            (!type || *type != attribute.GetTypeName().GetAsToken())) {
-            return false; // appeared on, or retyped on, a listed prim
+        const SdfPathVector *sources = nullptr;
+        if (listed(path, &type, &sources)) {
+            // Retyped, or one the listing would hold now and did not. The
+            // listing holds a prim's pose-input seeds, so one that is none,
+            // a dial of the rig's own that nothing is connected into, was
+            // not in it and is not: its first opinion in a layer, and the
+            // last one going, leave the digest where it was.
+            if (type ? *type != attribute.GetTypeName().GetAsToken()
+                     : _IsPoseInputSeed(attribute)) {
+                return false;
+            }
+            // And connected as the listing has it.
+            if (_AuthoredConnections(attribute) !=
+                (sources ? *sources : SdfPathVector())) {
+                return false;
+            }
         }
         sawValue = true;
     }
@@ -925,7 +1006,8 @@ RigExecRigEvaluator::_ClassifyNotice(
                 RigExecProjectorMeshCaptureAffected(notice,
                                                     revision.binding.base))
                 verdict.captureMoved = true;
-    verdict.avarValuesOnly = _NoticeIsAvarValuesOnly(notice);
+    verdict.avarValuesOnly =
+        _NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice);
     // ... unless the avar the notice names is one a property chain READS.
     //
     // A chain's inputs:value may be connected to a control's avar -- that is

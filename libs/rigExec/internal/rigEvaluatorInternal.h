@@ -257,6 +257,10 @@ bool _IsFrameProvider(const UsdPrim &prim);
 
 // Own roots only: explicitly named connection sources are never filtered.
 bool _IsPoseInputSeed(const UsdAttribute &attribute);
+/// What the digest writes of an attribute a chain's binding names as
+/// structure, beside its type and sample count: whether a value is authored,
+/// whether it is blocked, and its variability.
+int _SampleState(const UsdAttribute &attribute);
 
 bool _IsWeightObjectType(const TfToken &typeName);
 

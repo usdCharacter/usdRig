@@ -27,6 +27,7 @@
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/stage.h"
 
 #include <algorithm>
@@ -219,6 +220,101 @@ Writes(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &avar,
 
 } // namespace
 
+/// The first opinion the session layer gives each avar under \p under, as
+/// a first key writes it, a spline of one knot, and the clearing of it: what
+/// the next evaluation costs, against a value over the first.
+int
+Firsts(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &under,
+       bool room)
+{
+    RigExecRigEvaluator evaluator(stage, rig);
+    evaluator.SetEditRoom(room);
+    const UsdTimeCode rest = UsdTimeCode::Default();
+    if (!evaluator.Compile() || !evaluator.Evaluate(rest).valid) {
+        return 1;
+    }
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const SdfLayerHandle session = stage->GetSessionLayer();
+    std::vector<UsdAttribute> avars;
+    for (const UsdPrim &prim : UsdPrimRange(stage->GetPrimAtPath(under))) {
+        for (const UsdAttribute &a : prim.GetAttributes()) {
+            const TfType type = a.GetTypeName().GetType();
+            if (TfStringStartsWith(a.GetName().GetString(), "avars:") &&
+                (type == TfType::Find<float>() ||
+                 type == TfType::Find<double>()) &&
+                !session->GetAttributeAtPath(a.GetPath())) {
+                avars.push_back(a);
+            }
+        }
+    }
+    const auto spline = [](const UsdAttribute &a, double shift) {
+        VtValue held;
+        a.Get(&held);
+        const double value =
+            (held.IsHolding<float>()    ? double(held.UncheckedGet<float>())
+             : held.IsHolding<double>() ? held.UncheckedGet<double>()
+                                        : 0.0) +
+            shift;
+        const TfType type = a.GetTypeName().GetType();
+        TsSpline curve(type);
+        TsKnot knot(type);
+        knot.SetTime(1.0);
+        if (type == TfType::Find<float>())
+            knot.SetValue(float(value));
+        else
+            knot.SetValue(value);
+        curve.SetKnot(knot);
+        return curve;
+    };
+    size_t slow = 0, compiled = 0;
+    std::vector<double> firsts, seconds, clears;
+    for (UsdAttribute a : avars) {
+        const auto step = [&](const std::function<void()> &edit,
+                              std::string *said) {
+            const size_t builds = evaluator.GetBakedProgramBuildCount();
+            edit();
+            *said = Name(evaluator.GetLastNoticeDisposition());
+            const double ms = Milliseconds([&] { evaluator.Evaluate(rest); });
+            if (evaluator.GetBakedProgramBuildCount() != builds) {
+                *said += " COMPILED";
+                ++compiled;
+            }
+            return ms;
+        };
+        std::string f, s, c;
+        const TsSpline same = spline(a, 0.0), moved = spline(a, 0.01);
+        const double first = step([&] { a.SetSpline(same); }, &f);
+        const double second = step([&] { a.SetSpline(moved); }, &s);
+        const double clear = step(
+            [&] {
+                session->GetPrimAtPath(a.GetPrimPath())
+                    ->RemoveProperty(session->GetAttributeAtPath(a.GetPath()));
+            },
+            &c);
+        firsts.push_back(first);
+        seconds.push_back(second);
+        clears.push_back(clear);
+        if (first > 3.0 * second + 5.0 || clear > 3.0 * second + 5.0) {
+            ++slow;
+            std::printf("%-70s first %7.1f ms %-12s over %6.1f ms %-8s clear "
+                        "%7.1f ms %s\n",
+                        a.GetPath().GetText(), first, f.c_str(), second,
+                        s.c_str(), clear, c.c_str());
+        }
+    }
+    const auto median = [](std::vector<double> v) {
+        if (v.empty())
+            return 0.0;
+        std::sort(v.begin(), v.end());
+        return v[v.size() / 2];
+    };
+    std::printf("%zu avars under %s: %zu slow, %zu compiles; medians: first "
+                "%.1f ms, a value over it %.1f ms, cleared %.1f ms\n",
+                avars.size(), under.GetText(), slow, compiled, median(firsts),
+                median(seconds), median(clears));
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -226,7 +322,7 @@ main(int argc, char **argv)
         TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR));
     std::string file, rig, mesh, avar;
     int rounds = 200, threads = 0;
-    bool room = false, writes = false, knotsOnly = false;
+    bool room = false, writes = false, knotsOnly = false, firsts = false;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string flag = argv[i], value = argv[i + 1];
         if (flag == "--stage") {
@@ -242,6 +338,7 @@ main(int argc, char **argv)
         } else if (flag == "--writes") {
             writes = value != "0";
             knotsOnly = value == "knots";
+            firsts = value == "firsts";
         } else if (flag == "--rounds") {
             rounds = std::max(1, std::atoi(value.c_str()));
         } else if (flag == "--threads") {
@@ -255,6 +352,10 @@ main(int argc, char **argv)
     }
     if (threads > 0) {
         WorkSetConcurrencyLimit(unsigned(threads));
+    }
+    if (firsts) {
+        const UsdStageRefPtr each = UsdStage::Open(file);
+        return each ? Firsts(each, SdfPath(rig), SdfPath(avar), room) : 1;
     }
     if (writes) {
         for (int where = 3; where >= (knotsOnly ? 3 : 0); --where) {

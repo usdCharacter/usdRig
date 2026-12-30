@@ -212,6 +212,19 @@ _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
     return attribute && !attribute.ValueMightBeTimeVarying();
 }
 
+// Whether only head leaves read \p path, and no one who asks for it by
+// name: the source a chain's mover is connected to, a dial of the rig's own.
+// What reaches it through a connection besides reads the resolved inputs,
+// which every run makes anew.
+bool
+_ReadByHeadLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    return !B.named.count(path) && !B.rebuild.count(path) &&
+           !B.sourceBackedPaths.count(path) &&
+           !B.overridableInputs.count(path) &&
+           RigExecBakedReadByHeadLeaves(B, path);
+}
+
 // A value spec appearing on the walk of an input the router can place: one
 // read the long way, or a per-frame input whose pinned query ApplyValueEdits
 // re-selects (_RequeryResynced) -- a query keeps the spec it resolved, and a
@@ -221,7 +234,7 @@ _RoutableResync(const RigExecBakedProgramImpl &B,
                 const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
 {
     return (B.liveInputPaths.count(path) || B.overridableInputs.count(path) ||
-            _ReadByMoverLeaves(B, path)) &&
+            _ReadByMoverLeaves(B, path) || _ReadByHeadLeaves(B, path)) &&
            _ValueSpecResync(B, notice, path);
 }
 
@@ -259,7 +272,8 @@ bool
 RigExecBakedProgram::ReadsLive(const SdfPath &property) const
 {
     return _impl->liveInputPaths.count(property) > 0 ||
-           _ReadByMoverLeaves(*_impl, property);
+           _ReadByMoverLeaves(*_impl, property) ||
+           _ReadByHeadLeaves(*_impl, property);
 }
 
 namespace {
@@ -1194,6 +1208,7 @@ RigExecBakedProgram::ApplyAvarValuesBesideOthers(
 void
 RigExecBakedProgram::SetPublishWeightFields(bool publish)
 {
+    ++_impl->runSerial;
     _impl->publishWeightFields = publish;
 }
 
@@ -1202,6 +1217,7 @@ RigExecBakedProgram::SetOverrides(
     const std::vector<RigExecValueOverride> &overrides)
 {
     RigExecBakedProgramImpl &B = *_impl;
+    ++B.runSerial;
     B.routedOverrides.clear();
     if (overrides.empty()) {
         if (B.anyOverridden) {

@@ -230,6 +230,16 @@ _IsPoseInputSeed(const UsdAttribute &attribute)
            bool(definition.GetAttributeDefinition(attribute.GetName()));
 }
 
+int
+_SampleState(const UsdAttribute &attribute)
+{
+    return (attribute.HasAuthoredValue() ? 1 : 0) |
+           (attribute.GetResolveInfo(UsdTimeCode::Default()).ValueIsBlocked()
+                ? 2
+                : 0) |
+           (int(attribute.GetVariability()) << 2);
+}
+
 /// True for every schema that publishes computeWeightPacket.
 ///
 /// The volumetric types are NOT RigExecWeightObject subclasses -- a typed

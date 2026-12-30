@@ -819,11 +819,12 @@ TestAConnectedChainSourceIsReported(const std::string &examplesDir)
 }
 
 // A stored pose applied in one change: the session layer's first value for a
-// standard channel the bake captured, and for a property the router cannot
-// place because a connection reads it and its spec is new. Each alone stands
-// without a rebuild, so both at once do too, with one whole run.
+// standard channel the bake captured, and for the source a chain's mover is
+// connected to, whose spec is new. A head leaf reads that source from the
+// attribute itself, so the router places the new spec as it places a value:
+// each alone stands without a rebuild or a whole run, and so do both at once.
 void
-TestAFirstPoseOnTwoKindsOfChannelBumpsTheStamp(const std::string &examplesDir)
+TestAFirstPoseOnTwoKindsOfChannelIsPlaced(const std::string &examplesDir)
 {
     const SdfPath rootCtl("/PropMathAsset/Rig/Controls/RootCtl");
     const SdfPath maxGain = kSettings.AppendProperty(TfToken("maxGain"));
@@ -846,9 +847,8 @@ TestAFirstPoseOnTwoKindsOfChannelBumpsTheStamp(const std::string &examplesDir)
     c.edit = channel;
     c.expect = RigExecNoticeDisposition::Patched;
     RunCase(c);
-    c.expect = RigExecNoticeDisposition::StampBumped;
+    c.expect = RigExecNoticeDisposition::Edited;
     c.expectCone = false;
-    c.expectWhole = true;
     c.name = "first value of a connected source";
     c.edit = source;
     RunCase(c);
@@ -880,7 +880,7 @@ TestAFirstPoseOnTwoKindsOfChannelBumpsTheStamp(const std::string &examplesDir)
     };
     RunCase(c);
     // A rest channel in the same change reads through a query the bake
-    // resolved on the weaker layer, which a bump does not resolve again.
+    // resolved on the weaker layer, which the same edit pins again.
     const auto rest = [rootCtl](const UsdStageRefPtr &stage) {
         UsdEditContext session(stage, stage->GetSessionLayer());
         CHECK(Attr(stage, rootCtl, "rest:tx").Set(0.75));
@@ -896,8 +896,6 @@ TestAFirstPoseOnTwoKindsOfChannelBumpsTheStamp(const std::string &examplesDir)
         source(stage);
         rest(stage);
     };
-    c.expect = RigExecNoticeDisposition::Stale;
-    c.expectWhole = false;
     RunCase(c);
 }
 
@@ -936,7 +934,7 @@ main(int argc, char **argv)
         TestANamedInputNoStepDeclaresBumpsTheStamp(examplesDir);
         TestAConnectedChainSourceIsReported(examplesDir);
         TestAKeyedRestSampleReachesItsSolver(examplesDir);
-        TestAFirstPoseOnTwoKindsOfChannelBumpsTheStamp(examplesDir);
+        TestAFirstPoseOnTwoKindsOfChannelIsPlaced(examplesDir);
 
     } catch (const std::exception &error) {
         std::printf("FAIL: threw: %s\n", error.what());

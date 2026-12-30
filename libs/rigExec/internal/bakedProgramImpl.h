@@ -857,10 +857,10 @@ struct RigExecBakedGeomRevision {
     uint64_t deltasVersion = 0;
 };
 
-struct RigExecBakedGeomChain {
+/// What a geometry chain holds besides its revisions and derived targets.
+struct RigExecBakedGeomChainFacts {
     SdfPath target;
     UsdAttributeQuery baseQuery;
-    std::vector<RigExecBakedGeomRevision> revisions;
     VtVec3fArray sampledBase;
     bool sampledHaveBase = false;
     VtVec3fArray lastBase;
@@ -895,34 +895,6 @@ struct RigExecBakedGeomChain {
     std::vector<RigExecGroupState<GfVec3f>> baseGroups;
     /// ChainStatus: the group ids `result` and `spare` were gathered from.
     std::vector<RigExecGroupSource> resultIds, spareIds;
-    // Derived maintenance reads this chain's FINAL points.
-    struct Derived {
-        SdfPath target;
-        /// `target` spelled at Build, for the body's diagnostic.
-        std::string targetText;
-        UsdAttributeQuery baseQuery;
-        RigExecBakedGeomRevision revision;
-        VtVec3fArray sampledBase;
-        bool sampledHaveBase = false;
-        VtVec3fArray lastBase;
-        VtVec3fArray result;
-        /// The other half of the published double buffer; see the
-        /// chain's.
-        VtVec3fArray spare;
-        /// DerivedOut's content version of `result`, as the chain's.
-        uint64_t resultVersion = 0;
-        bool haveResult = false;
-        /// As the chain's, read by the prologue.
-        bool haveBase = false;
-        bool baseDirty = false;
-        /// A surface projector target (RigExecIsDerivedMatrixOp): no
-        /// authored base, and a MATRIX published in place of a vec3f
-        /// array -- when this run measured one or its ray missed.
-        bool matrixTarget = false;
-        RrMat4d matrix{1};
-        bool haveMatrix = false;
-    };
-    std::vector<Derived> derived;
     /// The first revision has no Revision-form weight field (Build state):
     /// the head of the op chain holding that revision samples the base;
     /// otherwise that field does.
@@ -1005,6 +977,39 @@ struct RigExecBakedGeomChain {
     std::vector<int32_t> gpuExtentSample;
     uint64_t gpuExtentSerial = 0;
     uint64_t gpuExtentBaseVersion = ~uint64_t(0);
+};
+
+/// A geometry chain: its facts, and what a freeze copies one by one.
+struct RigExecBakedGeomChain : RigExecBakedGeomChainFacts {
+    std::vector<RigExecBakedGeomRevision> revisions;
+    // Derived maintenance reads this chain's FINAL points.
+    struct Derived {
+        SdfPath target;
+        /// `target` spelled at Build, for the body's diagnostic.
+        std::string targetText;
+        UsdAttributeQuery baseQuery;
+        RigExecBakedGeomRevision revision;
+        VtVec3fArray sampledBase;
+        bool sampledHaveBase = false;
+        VtVec3fArray lastBase;
+        VtVec3fArray result;
+        /// The other half of the published double buffer; see the
+        /// chain's.
+        VtVec3fArray spare;
+        /// DerivedOut's content version of `result`, as the chain's.
+        uint64_t resultVersion = 0;
+        bool haveResult = false;
+        /// As the chain's, read by the prologue.
+        bool haveBase = false;
+        bool baseDirty = false;
+        /// A surface projector target (RigExecIsDerivedMatrixOp): no
+        /// authored base, and a MATRIX published in place of a vec3f
+        /// array -- when this run measured one or its ray missed.
+        bool matrixTarget = false;
+        RrMat4d matrix{1};
+        bool haveMatrix = false;
+    };
+    std::vector<Derived> derived;
 };
 
 struct RigExecBakedWeightObject {
@@ -1841,7 +1846,7 @@ struct RigExecBakedProgramImpl {
     /// Body reads counted under purityAudit. Relaxed, because nothing is
     /// published through it; the test thread reads it after the run joins.
     /// A copy or move starts at zero, so it does not make the program
-    /// immovable; _CloneImpl copies purityAudit and zeroes this, so a frozen
+    /// immovable; a clone copies purityAudit and zeroes this, so a frozen
     /// clone counts its own.
     struct PurityCounter {
         std::atomic<uint64_t> count{0};
@@ -1899,6 +1904,9 @@ struct RigExecBakedProgramImpl {
     std::vector<uint64_t> editSerial;
     /// RigExecBakedProgram::GetInstance. A clone has its own.
     const uint64_t instance = RigExecBakedNextInstance();
+    /// Moves with every run, a partial evaluation's included, and with what
+    /// is placed for one: where it stands, no run wrote the program.
+    uint64_t runSerial = 0;
     /// How many splices changed what the program reads (bakedSplice.h).
     uint64_t spliceSerial = 0;
     /// Whether each chain's base read at all last run.
@@ -2429,10 +2437,6 @@ struct RigExecBakedProgramImpl {
     /// every memoized leaf and check it, and the vector's digest, against
     /// the unmemoized answer.
     bool verifyFrozenStatic = false;
-    /// RIGEXEC_VERIFY_CLONE_KEYS, read by RigExecFreezeProgram: an inherited
-    /// clone verdict is also computed and a disagreement counted here.
-    bool verifyCloneKeys = false;
-    size_t cloneVerdictMismatches = 0;
     /// The reads after the head tier that a chain result or a record can
     /// answer (RigExecBakedReaderWalk), bound at Build; per walk, whether
     /// something it depends on moved this run (RigExecBakedNoteReaderWalks)
@@ -2875,6 +2879,12 @@ void RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program);
 /// A head leaf is a raw stage value, so overrides and chain results never
 /// move it: the walk resolver reads those beside it. Owning thread,
 /// prologue only.
+/// Whether only head leaves read \p path, each an attribute that stands
+/// there with the type it had when the leaf was bound: a head leaf keeps no
+/// query, and whether it varies is settled again when an edit marks it.
+bool RigExecBakedReadByHeadLeaves(const RigExecBakedProgramImpl &program,
+                                  const SdfPath &path);
+
 void RigExecBakedSampleHeadLeaves(RigExecBakedProgramImpl *program,
                                   UsdTimeCode time, bool all);
 
@@ -3658,10 +3668,10 @@ bool RigExecBakedRunOpBatchNodes(RigExecBakedProgramImpl *program,
                                  RigExecBakedStep *const *steps, size_t count);
 void RigExecBakedPublishOpOutputs(const RigExecBakedProgramImpl &program,
                                   RigExecRigPose *pose);
-/// A clone's own run of the source's op nodes, pointed at the clone.
-bool RigExecBakedCloneOpState(const RigExecBakedProgramImpl &source,
-                              RigExecBakedProgramImpl *clone,
-                              std::string *error);
+/// A new run of \p program's op nodes at the values edits left them, that has
+/// run none of them.
+bool RigExecBakedMakeOpState(RigExecBakedProgramImpl *program,
+                             std::string *error);
 /// Op value \p slot's version in \p domain (OpValue or OpGroupValue).
 bool RigExecBakedOpValueVersion(const RigExecBakedProgramImpl &program,
                                 RigExecBakedSlotDomain domain, uint32_t slot,

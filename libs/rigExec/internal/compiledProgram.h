@@ -50,6 +50,7 @@
 #include "pxr/usd/usd/timeCode.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -81,6 +82,8 @@ public:
     {
         if (_value.use_count() != 1)
             _value = std::make_shared<T>(*_value);
+        // A worker that let go last has finished reading before the write.
+        std::atomic_thread_fence(std::memory_order_acquire);
         return const_cast<T &>(*_value);
     }
     bool SharesWith(const RigExecSharedConst &other) const

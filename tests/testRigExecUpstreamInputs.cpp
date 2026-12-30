@@ -30,6 +30,7 @@
 #include "rigExecImaging/playback.h"
 #include "rigExecRuntime/stageArrayInputs.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecStandingLane.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3d.h"
@@ -323,7 +324,7 @@ RunSampled(const RigExecRigEvaluator &evaluator,
 
 // One warming job at \p time from \p snapshot, sampled from \p evaluator's
 // program with \p upstream as the frame's upstream values, through the
-// production runner.
+// production runner, on a lane that stands where the snapshot was frozen.
 FrozenJob
 RunJob(const RigExecRigEvaluator &evaluator,
        const std::shared_ptr<const RigExecFrozenProgram> &snapshot,
@@ -367,6 +368,9 @@ RunSampled(const RigExecRigEvaluator &evaluator,
         context.flags |= kRigExecFrozenSolverGuidesEnabled;
     }
     context.frozen = snapshot.get();
+    const auto lane = rigExecTest::StandingLane(evaluator, snapshot, context);
+    CHECK(lane);
+    context.workspace = lane.get();
     job.pose = RigExecEvaluateFrozen(context, job.inputs,
                                      RigExecMakeProductionStepRunner(),
                                      RigExecCancellationToken(), &job.report);

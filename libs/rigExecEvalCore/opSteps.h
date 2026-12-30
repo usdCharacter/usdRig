@@ -1890,26 +1890,6 @@ OpLookedUpMoved(const RigExecTypeDesc &type, void *value,
     return !same;
 }
 
-/// Gives \p to, bound by BindOpStepState, \p from's looked-up input values:
-/// a range step can run before its chain's head resolves them again.
-inline void
-CopyOpLookups(const OpStepState &from, OpStepState *to)
-{
-    for (size_t i = 0; i < to->lookedUp.size() && i < from.lookedUp.size();
-         ++i) {
-        if (!to->lookedUp[i] || !from.lookedUp[i])
-            continue;
-        const RigExecTypeDesc &type = to->lookedUp[i]->Type();
-        if (type.triviallyCopyable)
-            std::memcpy(to->lookedUp[i]->Value(), from.lookedUp[i]->Value(),
-                        type.size);
-        else if (type.copy)
-            type.copy(to->lookedUp[i]->Value(), from.lookedUp[i]->Value());
-    }
-    to->lookedUpBytes = from.lookedUpBytes;
-    to->valueBytes = from.valueBytes;
-}
-
 template <class TypeOf>
 void
 BindOpFreeInputs(OpStepLayout *layout, RigExecRigDescBuilder *builder,
