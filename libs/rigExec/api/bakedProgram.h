@@ -355,6 +355,12 @@ public:
     /// the structure digest counts the attribute's time samples.
     bool ReadsThroughQueries(const SdfPath &property) const;
 
+    /// Selects again the queries of the inputs \p notice reached by a spec
+    /// or a value coming or going, as ApplyValueEdits does, for a notice
+    /// that is answered by a whole run instead: the run reads through the
+    /// queries too.
+    void ReselectQueries(const UsdNotice::ObjectsChanged &notice);
+
     /// Absorbs \p notice without a rebuild when it is nothing but new
     /// DEFAULT VALUES on avars the bake captured as constants, and says
     /// whether it did.

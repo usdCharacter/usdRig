@@ -758,25 +758,15 @@ RigExecBakedProgram::DryRunPinnedValueEdits(
 
 namespace {
 
-bool
-_ApplyValueEdits(RigExecBakedProgramImpl &B,
+// A spec that appeared on a per-frame input's walk, or went from it: the
+// input's query is selected again over the walk as it stands now, as the
+// bake selected it. Without it the query stays with the spec it resolved,
+// whatever is run again.
+void
+_ReselectQueries(RigExecBakedProgramImpl &B,
                  const UsdNotice::ObjectsChanged &notice,
                  const std::set<SdfPath> *skip)
 {
-    std::vector<int> indices;
-    std::vector<SdfPath> read, leafOnly;
-    if (!_RouteValueEdits(B, notice, &indices, &read, &leafOnly, skip)) {
-        return false;
-    }
-    // UsdAttributeQuery caches resolve information. Refresh only named direct
-    // source bindings on this owning thread before sampling their exact leaves.
-    _ForEachFixedNumericSource(B, [&](auto &input) {
-        if (std::find(read.begin(), read.end(), input.head.GetPath()) !=
-            read.end())
-            input.query = UsdAttributeQuery(input.head);
-    });
-    // A spec that appeared on a per-frame input's walk: the input's query is
-    // re-selected over the walk as it stands now, as the bake selected it.
     std::set<int> requery;
     const auto reselect = [&](const SdfPath &path) {
         if (skip && skip->count(path))
@@ -816,6 +806,26 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
             }
         });
     }
+}
+
+bool
+_ApplyValueEdits(RigExecBakedProgramImpl &B,
+                 const UsdNotice::ObjectsChanged &notice,
+                 const std::set<SdfPath> *skip)
+{
+    std::vector<int> indices;
+    std::vector<SdfPath> read, leafOnly;
+    if (!_RouteValueEdits(B, notice, &indices, &read, &leafOnly, skip)) {
+        return false;
+    }
+    // UsdAttributeQuery caches resolve information. Refresh only named direct
+    // source bindings on this owning thread before sampling their exact leaves.
+    _ForEachFixedNumericSource(B, [&](auto &input) {
+        if (std::find(read.begin(), read.end(), input.head.GetPath()) !=
+            read.end())
+            input.query = UsdAttributeQuery(input.head);
+    });
+    _ReselectQueries(B, notice, skip);
     // The leaves the edit reached, re-read by the next sample: every leaf
     // filed under an edited path, and on a routed prim -- whose edits carry
     // no number -- every leaf with a path on that prim.
@@ -941,6 +951,12 @@ bool
 RigExecBakedProgram::ReadsThroughQueries(const SdfPath &property) const
 {
     return _ReadThroughQueries(*_impl, property);
+}
+
+void
+RigExecBakedProgram::ReselectQueries(const UsdNotice::ObjectsChanged &notice)
+{
+    _ReselectQueries(*_impl, notice, nullptr);
 }
 
 bool

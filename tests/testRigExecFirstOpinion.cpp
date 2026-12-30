@@ -534,6 +534,84 @@ TestBrought(Arc arc, bool held)
         strong->GetPrimAtPath(channel.GetPrimPath())->RemoveProperty(spec);
     living.Step("the channel's value gone");
     snapshot.Check("the channel's value gone");
+    // A first opinion in one change with something the program cannot
+    // route, a prim made or removed: the new opinion is read, not the
+    // samples under it. Apart from the rig the prim is nothing of the
+    // rig's, so no program is built for it; under the rig one may be.
+    // Each is then undone, in one change as well.
+    const auto removeSpec = [&](const UsdAttribute &avar) {
+        if (const SdfPropertySpecHandle spec =
+                strong->GetPropertyAtPath(avar.GetPath()))
+            strong->GetPrimAtPath(avar.GetPrimPath())->RemoveProperty(spec);
+    };
+    const auto makePrim = [&](const SdfPath &path) {
+        const SdfPrimSpecHandle made = SdfCreatePrimInLayer(strong, path);
+        made->SetSpecifier(SdfSpecifierDef);
+        made->SetTypeName("Scope");
+    };
+    const auto removePrim = [&](const SdfPath &path) {
+        const SdfPrimSpecHandle made = strong->GetPrimAtPath(path);
+        const SdfPrimSpecHandle parent =
+            path.IsRootPrimPath() ? strong->GetPseudoRoot()
+                                  : strong->GetPrimAtPath(path.GetParentPath());
+        CHECK(made && parent && parent->RemoveNameChild(made));
+    };
+    const auto beside = [&](const std::string &name, bool value,
+                            const std::function<void()> &edit) {
+        const size_t builds = living.Evaluator().GetBakedProgramBuildCount();
+        {
+            SdfChangeBlock block;
+            edit();
+        }
+        if (std::getenv("RIGEXEC_TEST_TRACE"))
+            std::printf("step %s: disposition %d\n", name.c_str(),
+                        int(living.Disposition()));
+        living.Step(name);
+        snapshot.Check(name);
+        if (value && living.Evaluator().GetBakedProgramBuildCount() != builds) {
+            ++failures;
+            std::printf("FAIL %s: compiled\n", name.c_str());
+        }
+    };
+    // The dials above hold a spec of another type by now; this one none.
+    const UsdAttribute second = here(rig.dial);
+    const SdfPath under = kShapeRig.AppendChild(TfToken("Other"));
+    const SdfPath apart("/Apart");
+    for (const SdfPath &prim : {under, apart}) {
+        const bool value = prim == apart;
+        const std::string where =
+            value ? " beside a prim apart" : " beside a prim under the rig";
+        beside("a first value" + where, value, [&] {
+            channel.Set(Value(channel, 0.3f));
+            makePrim(prim);
+        });
+        beside("undone: a first value" + where, value, [&] {
+            removeSpec(channel);
+            removePrim(prim);
+        });
+        beside("a first key" + where, value, [&] {
+            channel.SetSpline(Curve(channel, {{2.0, 0.4f}}));
+            makePrim(prim);
+        });
+        // The prim goes in the change that brings a first key on a second
+        // control, and the first control's key goes with it.
+        beside("a first key on another control" + where + " removed", value,
+               [&] {
+                   removeSpec(channel);
+                   second.SetSpline(Curve(second, {{2.0, 0.4f}}));
+                   removePrim(prim);
+               });
+        beside("first keys on two controls" + where, value, [&] {
+            channel.SetSpline(Curve(channel, {{2.0, 0.4f}}));
+            second.SetSpline(Curve(second, {{3.0, 0.6f}}));
+            makePrim(prim);
+        });
+        beside("undone: first keys on two controls" + where, value, [&] {
+            removeSpec(channel);
+            removeSpec(second);
+            removePrim(prim);
+        });
+    }
     // A spec that states another type for a channel of the schema's is
     // none of that: the schema's type stands, and the values with it.
     CHECK(SdfAttributeSpec::New(

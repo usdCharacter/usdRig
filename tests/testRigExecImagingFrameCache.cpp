@@ -1624,7 +1624,11 @@ TestFirstSessionCommitOfPreviewedPose()
     std::printf("progress: TestFirstSessionCommitOfPreviewedPose\n");
     SetEnv("RIGEXEC_FRAME_CACHE", "off");
     const SdfPath rig("/Asset/Rig");
-    for (int variant = 0; variant != 7; ++variant) {
+    // 6 to 8: the key comes in one change with a prim made, with a prim
+    // removed, and with a first key on a second control. The program does
+    // not route the prim, and the run that answers has to read the key and
+    // not the samples under it; and the samples again once it is undone.
+    for (int variant = 0; variant != 9; ++variant) {
         UsdStageRefPtr stage = MakeTinyRig();
         const RigExecImagingRegistry::Ptr registry =
             RigExecImagingRegistry::ForStage(stage, /* create = */ true);
@@ -1638,6 +1642,16 @@ TestFirstSessionCommitOfPreviewedPose()
                                  SdfValueTypeNames->Token);
         shape.Set(TfToken("cube"));
         stage->SetEditTarget(stage->GetSessionLayer());
+        const auto scope = [&](const char *name) {
+            const SdfPrimSpecHandle other = SdfCreatePrimInLayer(
+                stage->GetSessionLayer(), rig.AppendChild(TfToken(name)));
+            other->SetSpecifier(SdfSpecifierDef);
+            other->SetTypeName("Scope");
+            return other;
+        };
+        if (variant == 7) {
+            scope("Leaving");
+        }
         std::vector<std::string> errors;
         CHECK(registry->Activate(stage, rig, UsdTimeCode(2.0), &errors));
         const UsdAttribute tx =
@@ -1668,10 +1682,23 @@ TestFirstSessionCommitOfPreviewedPose()
             } else if (variant == 5) {
                 shape.Set(TfToken("sphere"));
             } else if (variant == 6) {
-                const SdfPrimSpecHandle other = SdfCreatePrimInLayer(
-                    stage->GetSessionLayer(), SdfPath("/Asset/Rig/Other"));
-                other->SetSpecifier(SdfSpecifierDef);
-                other->SetTypeName("Scope");
+                scope("Other");
+            } else if (variant == 7) {
+                const SdfPrimSpecHandle leaving =
+                    stage->GetSessionLayer()->GetPrimAtPath(
+                        rig.AppendChild(TfToken("Leaving")));
+                CHECK(leaving &&
+                      leaving->GetNameParent()->RemoveNameChild(leaving));
+            } else if (variant == 8) {
+                const UsdAttribute ty = stage->GetAttributeAtPath(
+                    SdfPath("/Asset/Rig/AlongY.avars:ty"));
+                TsSpline curve(ty.GetTypeName().GetType());
+                TsKnot at(ty.GetTypeName().GetType());
+                at.SetTime(2.0);
+                at.SetValue(25.0);
+                curve.SetKnot(at);
+                CHECK(ty.SetSpline(curve));
+                scope("Other");
             }
         }
         const size_t committedPulls = registry->GetSessionEvaluationCount(rig);
@@ -1736,6 +1763,21 @@ TestFirstSessionCommitOfPreviewedPose()
             RigExecImagingBridge restored(stage, rig);
             CHECK(restored.Compile());
             CHECK(restored.EvaluateAndPublishResult(UsdTimeCode(2.0)).ok);
+            CHECK(_SameGeometry(_CaptureGeometry(registry->GetStore()->Get()),
+                                _CaptureGeometry(restored.GetStore()->Get())));
+        }
+        if (variant >= 6) {
+            // The undo: the keys and the prim go in one change.
+            stage->GetSessionLayer()->Clear();
+            CHECK(tx.Get(&authoredValue, UsdTimeCode(2.0)));
+            CHECK(authoredValue == 10.2);
+            RigExecImagingBridge restored(stage, rig);
+            CHECK(restored.Compile());
+            CHECK(restored.EvaluateAndPublishResult(UsdTimeCode(2.0)).ok);
+            if (!_SameGeometry(_CaptureGeometry(registry->GetStore()->Get()),
+                               _CaptureGeometry(restored.GetStore()->Get()))) {
+                std::fprintf(stderr, "undo geometry variant %d\n", variant);
+            }
             CHECK(_SameGeometry(_CaptureGeometry(registry->GetStore()->Get()),
                                 _CaptureGeometry(restored.GetStore()->Get())));
         }

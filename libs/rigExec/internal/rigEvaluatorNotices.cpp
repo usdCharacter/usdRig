@@ -1181,6 +1181,11 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             // sources by value from then on. Avars the bake captured and the
             // notice also moved take their new values here.
             _bakedProgram->ApplyAvarValuesBesideOthers(notice);
+            // A first opinion over animation the file brought, beside
+            // something the program could not route (a prim made in the
+            // same change): the whole run reads through the queries, which
+            // must leave the spec they resolved.
+            _bakedProgram->ReselectQueries(notice);
             _bakedProgram->BumpProgramStamp();
         }
     }
