@@ -1,6 +1,7 @@
 // Exact frame-input and compiled rig constant fingerprints.
 
 #include "rigExec/internal/compiledProgram.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/pathText.h"
@@ -347,7 +348,10 @@ RigExecCompiledProgram::GetConstantDigest() const noexcept
     // The painted arrays edits replaced, which no sampled input holds.
     const uint64_t replaced =
         _compiled->replacedValues ? _compiled->replacedValues->digest : 0;
-    return _HashBytes(h, &replaced, sizeof(replaced));
+    h = _HashBytes(h, &replaced, sizeof(replaced));
+    // Nor the held ones it looks up each frame.
+    const uint64_t held = _compiled->held ? _compiled->held->lookedUp : 0;
+    return held ? _HashBytes(h, &held, sizeof(held)) : h;
 }
 
 uint64_t
