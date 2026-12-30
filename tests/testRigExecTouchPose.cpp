@@ -752,21 +752,22 @@ TestRebuildAside()
         _Check(mesh.GetBuildCount() == builds,
                "aside: a stretched pose built nothing in the query");
         _Check(mesh.IsRebuilding(), "aside: a better tree is on its way");
-        _Check(_CompareCasts(mesh, &rng, 50, &bvh, &brute) == 0,
-               "aside: the stretched tree == brute force");
-        // Poses go on while it is built.
+        // Poses go on while it is built, cast at in the stretched tree.
         for (int k = 1; k < 200 && !mesh.IsRebuilt(); ++k) {
             VtVec3fArray moved = pose;
             for (GfVec3f &point : moved) {
                 point += GfVec3f(0.001f * float(k), 0.0f, 0.0f);
             }
             mesh.SetPoints(moved);
-            const GfVec3d from(4.0, 0.3, 0.2);
+            const double angle = 0.7 * double(k);
+            const GfVec3d from(9.0 * std::cos(angle), 0.4,
+                               9.0 * std::sin(angle));
             double a = -1.0, b = -1.0;
             mesh.Cast(from, -from, &a);
+            during += mesh.IsRebuilding();
             mesh.CastBruteForce(from, -from, &b);
-            _Check(std::fabs(a - b) < 1e-6, "aside: a cast while it is built");
-            ++during;
+            _Check(a > 0.0 && std::fabs(a - b) < 1e-6,
+                   "aside: a cast while it is built");
         }
         _Check(
             _WaitFor([&] { return !mesh.IsRebuilding() || mesh.IsRebuilt(); }),
@@ -783,6 +784,7 @@ TestRebuildAside()
         _Check(!mesh.IsRebuilding(), "aside: and is good for the pose");
     }
     std::printf("cast: %d poses while a tree was built aside\n", during);
+    _Check(during > 0, "aside: poses came while a tree was built");
 
     // Taken by one of many casts at once, while others walk the old tree.
     for (int round = 0; round < 40; ++round) {
