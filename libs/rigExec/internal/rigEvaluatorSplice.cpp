@@ -766,8 +766,16 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
     // A program built under a drag pins what the drag leaves alone.
     if (fresh._bakedProgram && _interactiveOverrides.empty() &&
         _upstreamAdmitted.empty()) {
-        differs += RigExecBakedProgramDifference(*_bakedProgram->_impl,
-                                                 *fresh._bakedProgram->_impl);
+        // A promoted avar keeps the facts of the constant it was built
+        // with; the poses below are held against the compile's all the same.
+        const RigExecBakedProgramImpl &program = *_bakedProgram->_impl;
+        std::vector<SdfPath> promoted;
+        for (const size_t binding : program.promotedAvars)
+            promoted.push_back(
+                program.avarConstantBindings[binding].input.head.GetPath());
+        differs += RigExecBakedDifferenceBeyondPromotedAvars(
+            RigExecBakedProgramDifference(program, *fresh._bakedProgram->_impl),
+            promoted);
         // What a generation reports of its own work differs.
         RigExecRigPose ours = pose, compared;
         ours.diagnostics.clear();

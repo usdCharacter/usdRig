@@ -4,6 +4,8 @@
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/frozenContextInternal.h"
 
+#include "pxr/base/tf/stringUtils.h"
+
 #include <algorithm>
 #include <iterator>
 #include <map>
@@ -580,7 +582,16 @@ AddRoutes(const Baked &B, const Names &names, Facts *facts)
                 name += names.Override(entry.at);
             else if (entry.kind == K::Typed)
                 name += names.Typed(entry.type, entry.at);
-            else
+            else if (entry.kind == K::AvarConstant) {
+                // By the avar, not by where its binding stands in a table:
+                // one avar more in the other table renumbers the rest.
+                const auto &list =
+                    entry.type ? B.avarConstantBindings : B.avarBindings;
+                name += Num(entry.type) + "." +
+                        (entry.at < list.size() && list[entry.at].input.head
+                             ? list[entry.at].input.head.GetPath().GetString()
+                             : Num(entry.at));
+            } else
                 name += Num(entry.type) + "." + Num(entry.at);
             for (uint32_t r = index->begin[w]; r < index->begin[w + 1]; ++r)
                 if (!RigExecBakedIsRoom(B, B.steps[index->ops[r]]))
@@ -663,6 +674,76 @@ RigExecBakedProgramDifference(const RigExecBakedProgramImpl &a,
     if (lines > limit)
         text += "and " + std::to_string(lines - limit) + " more\n";
     return text;
+}
+
+std::string
+RigExecBakedDifferenceBeyondPromotedAvars(const std::string &difference,
+                                          const std::vector<SdfPath> &promoted)
+{
+    if (promoted.empty())
+        return difference;
+    std::vector<std::string> lines;
+    for (const std::string &line : TfStringSplit(difference, "\n"))
+        if (!line.empty())
+            lines.push_back(line);
+    std::vector<char> goes(lines.size(), 0);
+    const auto after = [](const std::string &line, const std::string &head,
+                          std::string *rest) {
+        if (!TfStringStartsWith(line, head))
+            return false;
+        *rest = line.substr(head.size());
+        return true;
+    };
+    // The avar's own lines, and the steps its constant wakes.
+    std::set<std::string> woken;
+    std::string rest;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        for (const SdfPath &attribute : promoted) {
+            const std::string &name = attribute.GetString();
+            if (lines[i] == "+ rebuild " + name ||
+                lines[i] == "- liveInput " + name ||
+                after(lines[i], "- watch 5 0." + name + " wakes ", &rest))
+                goes[i] = 1;
+            if (after(lines[i], "+ watch 5 1." + name + " wakes ", &rest)) {
+                goes[i] = 1;
+                woken.insert(rest);
+            }
+        }
+    }
+    // What a compile holds of those steps in its place: reached by time,
+    // and varying by its inputs.
+    std::map<std::string, std::pair<int, int>> flags;
+    const std::string varying = " varying ";
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (after(lines[i], "- reach time ", &rest)) {
+            if (woken.count(rest))
+                goes[i] = 1;
+        } else if (after(lines[i], "- step ", &rest) ||
+                   after(lines[i], "+ step ", &rest)) {
+            const size_t at = rest.rfind(varying);
+            if (at == std::string::npos ||
+                rest.size() != at + varying.size() + 4 ||
+                !woken.count(rest.substr(0, at)))
+                continue;
+            auto &pair =
+                flags.try_emplace(rest.substr(0, at), -1, -1).first->second;
+            (lines[i][0] == '-' ? pair.first : pair.second) = int(i);
+        }
+    }
+    for (const auto &[step, pair] : flags) {
+        if (pair.first < 0 || pair.second < 0)
+            continue;
+        const std::string &theirs = lines[size_t(pair.first)];
+        const std::string &ours = lines[size_t(pair.second)];
+        if (theirs[theirs.size() - 4] == '1' && ours[ours.size() - 4] == '0' &&
+            theirs.substr(theirs.size() - 3) == ours.substr(ours.size() - 3))
+            goes[size_t(pair.first)] = goes[size_t(pair.second)] = 1;
+    }
+    std::string kept;
+    for (size_t i = 0; i < lines.size(); ++i)
+        if (!goes[i])
+            kept += lines[i] + "\n";
+    return kept;
 }
 
 bool

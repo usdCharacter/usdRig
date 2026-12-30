@@ -29,6 +29,24 @@ std::string RigExecBakedProgramDifference(const RigExecBakedProgramImpl &a,
                                           const RigExecBakedProgramImpl &b,
                                           size_t limit = 20);
 
+/// \p difference (RigExecBakedProgramDifference of a program and a compile's)
+/// without the lines its promoted avars account for. A channel whose first
+/// key or sample a program took by patching its slot to a per-frame read
+/// keeps the facts of the constant it was built with, where a compile binds
+/// it varying. \p promoted: their attributes. Of one of them, and of the
+/// steps its constant wakes, these lines go and no other:
+///   + rebuild ATTRIBUTE
+///   - liveInput ATTRIBUTE
+///   + watch 5 1.ATTRIBUTE wakes STEP
+///   - watch 5 0.ATTRIBUTE wakes any step
+///   - reach time STEP
+///   - step STEP varying 1xyz with + step STEP varying 0xyz, xyz the same
+/// Any other line of the same attribute or step, and every line of another
+/// avar of the same prim, stays.
+std::string
+RigExecBakedDifferenceBeyondPromotedAvars(const std::string &difference,
+                                          const std::vector<SdfPath> &promoted);
+
 /// Whether \p step is room Build kept for an edit to fill, which runs nothing.
 bool RigExecBakedIsRoom(const RigExecBakedProgramImpl &program,
                         const RigExecBakedStep &step);

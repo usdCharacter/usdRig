@@ -627,6 +627,60 @@ TestBrought(Arc arc, bool held)
                 snapshot.served);
 }
 
+/// What RIGEXEC_VERIFY_COMPILE_SPLICE lets pass of a program that differs
+/// from a compile's: the lines one promoted avar accounts for, and no
+/// other line of that avar, of its step, or of the avar beside it.
+void
+TestPromotedAvarLines()
+{
+    const std::string step = "/R/W/category:26/stack:-1", other = "/R/V/x";
+    const std::string tx = "/R/W.avars:tx", ty = "/R/W.avars:ty";
+    const std::vector<SdfPath> promoted = {SdfPath(tx)};
+    const std::vector<std::string> own = {
+        "- liveInput " + tx,
+        "- reach time " + step,
+        "- step " + step + " varying 1010",
+        "- watch 5 0." + tx + " wakes " + step,
+        "+ rebuild " + tx,
+        "+ step " + step + " varying 0010",
+        "+ watch 5 1." + tx + " wakes " + step};
+    const auto left = [&](const std::vector<std::string> &lines) {
+        return RigExecBakedDifferenceBeyondPromotedAvars(
+            TfStringJoin(lines, "\n") + "\n", promoted);
+    };
+    CHECK(left(own).empty());
+    // Without a promoted avar every line stays.
+    CHECK(RigExecBakedDifferenceBeyondPromotedAvars(
+              TfStringJoin(own, "\n") + "\n", {}) ==
+          TfStringJoin(own, "\n") + "\n");
+    for (const std::string &line :
+         {// Another line of the same avar, and of its step.
+          "+ shapeFolded " + tx, "- rebuild " + tx, "+ liveInput " + tx,
+          "+ step " + step + " after " + other, "+ reach time " + step,
+          "- watch 4 0." + tx + " wakes " + step,
+          "- watch 5 1." + tx + " wakes " + step,
+          "+ watch 5 0." + tx + " wakes " + step,
+          // The avar beside it, and another step.
+          "+ rebuild " + ty, "- liveInput " + ty,
+          "+ watch 5 1." + ty + " wakes " + step,
+          "- watch 5 0." + ty + " wakes " + step, "- reach time " + other,
+          "- step " + other + " varying 1000"}) {
+        std::vector<std::string> lines = own;
+        lines.push_back(line);
+        // It alone is left.
+        const std::string kept = left(lines);
+        if (kept != line + "\n") {
+            ++failures;
+            std::printf("FAIL beside %s, left:\n%s", line.c_str(),
+                        kept.c_str());
+        }
+    }
+    // The step's other flags have to agree.
+    std::vector<std::string> flags = own;
+    flags[2] = "- step " + step + " varying 1110";
+    CHECK(left(flags) == flags[2] + "\n" + own[5] + "\n");
+}
+
 /// A character of a file: each of \p avars, over the three. One named with
 /// a `?` before it may be left to the digest or compile; the others are
 /// values.
@@ -843,6 +897,7 @@ main(int argc, char **argv)
         [] { TestOpinions(Under::Spline); },
         [] { TestStructure(true); },
         [] { TestStructure(false); },
+        [] { TestPromotedAvarLines(); },
         [] { TestBrought(Arc::Sublayer, false); },
         [] { TestBrought(Arc::Reference, false); },
         [] { TestBrought(Arc::Sublayer, true); }};
