@@ -153,6 +153,48 @@ TestDestroyedBesideEdits()
     std::printf("  the longest ReleaseStage: %.3f ms\n", longest);
 }
 
+// An edit of the stage undoes what a shape prepared, until its session let go.
+void
+TestShapesHearNothing()
+{
+    SdfPath offsets;
+    const SdfLayerRefPtr layer = MakeLayer(&offsets);
+    const UsdStageRefPtr stage = UsdStage::Open(layer);
+    const SdfPath mover =
+        RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
+    const SdfPath shape = mover.AppendChild(TfToken("Shape"));
+    CHECK(
+        stage
+            ->GetAttributeAtPath(shape.AppendProperty(TfToken("inputs:weight")))
+            .Set(1.0f));
+    std::string reason;
+    const auto session = RigExecSculptSession::Open(stage, kShapeRig, &reason);
+    CHECK(session);
+    if (!session)
+        return;
+    const SdfPath sample = shape.AppendChild(TfToken("Full"));
+    const auto a = RigExecPosedShape::Open(session, sample, &reason);
+    const auto b = RigExecPosedShape::Open(session, sample, &reason);
+    CHECK(a && b && a->Measure({}).ok && b->Measure({}).ok);
+    if (!a || !b)
+        return;
+    const auto prepare = [&] {
+        CHECK(a->PrepareScaled() && b->PrepareScaled());
+        CHECK(a->IsScaledPrepared() && b->IsScaledPrepared());
+    };
+    const auto edit = [&](float height) {
+        CHECK(stage->GetAttributeAtPath(offsets).Set(
+            VtVec3fArray{GfVec3f(0, height, 0), GfVec3f(0, 2, 0)}));
+    };
+    prepare();
+    edit(3.0f);
+    CHECK(!a->IsScaledPrepared() && !b->IsScaledPrepared());
+    prepare();
+    session->ReleaseStage();
+    edit(4.0f);
+    CHECK(a->IsScaledPrepared() && b->IsScaledPrepared());
+}
+
 // Adds poses until the session's room is low and a worker makes it anew.
 bool
 BeginRefill(const UsdStageRefPtr &stage, const SdfPath &mover,
@@ -279,6 +321,7 @@ main()
     }
     TestNothingIsHeld();
     TestDestroyedBesideEdits();
+    TestShapesHearNothing();
     TestSessionDestroyedBesideEdits();
     std::printf("testRigExecReleaseStage: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
