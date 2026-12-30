@@ -476,6 +476,18 @@ PlaceWeights(const Baked &B, Placing *placing)
             placing->held->arrays[path] = VtValue(values);
         if (SameBytes(values, object.values))
             continue;
+        if (!RigExecBakedWeightsReach(
+                B, owner.revision, values.cdata(), values.size(),
+                dense ? nullptr : object.indices.data())) {
+            placing->Each(object.path,
+                          [](const RigExecHeldEdit &, std::string *refused) {
+                              *refused = "its mover does not write a point's "
+                                         "vertex group yet";
+                          });
+            placing->held->arrays.erase(path);
+            placing->ok = placing->ok && !WasHeld(B, path);
+            continue;
+        }
         placing->repins.emplace_back();
         placing->repins.back().owner = owner;
         placing->repins.back().weights = values;

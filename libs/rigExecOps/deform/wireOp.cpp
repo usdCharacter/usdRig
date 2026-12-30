@@ -295,6 +295,9 @@ Prepare(const rigExec::RigExecOpBatch &batch, size_t k, size_t count,
         size_t at = 0;
         for (size_t e = 0; holds && e < view.indexCount; ++e) {
             const int32_t index = view.indices[e];
+            // A point of no weight stands where it is.
+            if (e < view.valueCount && view.values[e] == 0.0f)
+                continue;
             while (at + 1 < written->Size() && (*written)[at + 1] <= index)
                 at += 2;
             holds = at + 1 < written->Size() && (*written)[at] <= index;

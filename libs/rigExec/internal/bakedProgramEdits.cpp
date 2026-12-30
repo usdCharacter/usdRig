@@ -184,6 +184,37 @@ _LiveInputResync(const RigExecBakedProgramImpl &B,
     return B.liveInputPaths.count(path) && _ValueSpecResync(B, notice, path);
 }
 
+// Whether \p path is the bind coordinates of wires and nothing else reads it.
+// The build names them, and a leaf of each wire is all that holds a value.
+bool
+_IsWireCoordinates(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end() || !B.stage || B.rebuild.count(path) ||
+        B.sourceBackedPaths.count(path) || B.overridableInputs.count(path) ||
+        B.pinnedQueryPaths.count(path))
+        return false;
+    const size_t first = B.leafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.pathLeafRefs.size())
+            return false;
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
+        if (ref.owner != RigExecBakedPathLeafOwner::Revision)
+            return false;
+        const auto &revision = B.chains[ref.a].revisions[ref.b];
+        const RigExecBakedPathLeaves &leaves = revision.leaves;
+        if (revision.op != RigExecRevisionOp::Wire ||
+            leaves.decl.Role(RigExecRevisionLeafRole::BindCoords) !=
+                int(ref.key) ||
+            leaves.decl.keys[ref.key].path != path || leaves.varying[ref.key] ||
+            leaves.compiledRig[ref.key])
+            return false;
+    }
+    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+    return attribute && !attribute.HasAuthoredConnections() &&
+           !attribute.ValueMightBeTimeVarying();
+}
+
 // Whether only geometry movers' leaves read \p path, each from the attribute
 // itself, and its value holds over time now and before: a leaf keeps no query,
 // but whether it varies is settled when it is bound.
@@ -234,7 +265,8 @@ _RoutableResync(const RigExecBakedProgramImpl &B,
                 const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
 {
     return (B.liveInputPaths.count(path) || B.overridableInputs.count(path) ||
-            _ReadByMoverLeaves(B, path) || _ReadByHeadLeaves(B, path)) &&
+            _ReadByMoverLeaves(B, path) || _IsWireCoordinates(B, path) ||
+            _ReadByHeadLeaves(B, path)) &&
            _ValueSpecResync(B, notice, path);
 }
 
@@ -273,6 +305,7 @@ RigExecBakedProgram::ReadsLive(const SdfPath &property) const
 {
     return _impl->liveInputPaths.count(property) > 0 ||
            _ReadByMoverLeaves(*_impl, property) ||
+           _IsWireCoordinates(*_impl, property) ||
            _ReadByHeadLeaves(*_impl, property);
 }
 
@@ -383,6 +416,8 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
         if (_FixedNumericSourceResync(B, notice, path))
             continue;
         if (_LiveInputResync(B, notice, path))
+            continue;
+        if (_IsWireCoordinates(B, path) && _ValueSpecResync(B, notice, path))
             continue;
         if (overlaps(path)) {
             return true;
@@ -646,6 +681,10 @@ _RouteValueEdits(const RigExecBakedProgramImpl &B,
         // geometry movers and weight objects are assembled by sources that
         // compare what they assembled.
         if (B.resolvedRoutedPrims.count(prim)) {
+            read.push_back(path);
+            continue;
+        }
+        if (_IsWireCoordinates(B, path)) {
             read.push_back(path);
             continue;
         }

@@ -4,7 +4,7 @@
 /// Painted arrays a program captured at Build and a value edit replaces in
 /// place: a skin's joint weights, indices and element size, a sparse blend
 /// shape's offsets and point indices, a dense one's target points, a static
-/// weight's values. The steps stand and gain at
+/// weight's values and, for wires, the points it lists. The steps stand and gain at
 /// most the reads of influences new to a vertex group; an edit that would
 /// need other steps is not taken and rebuilds.
 
@@ -75,6 +75,14 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
                               const pxr::UsdNotice::ObjectsChanged &notice,
                               std::set<pxr::SdfPath> *taken,
                               std::vector<RigExecBakedRepin> *repins);
+
+/// Whether every vertex group a weight of static weight object \p object
+/// reaches with \p values, for a sparse one at \p indices, is written by all
+/// that weigh by it: a revision over a sparse weight writes the groups it
+/// reached at Build alone.
+bool RigExecBakedWeightsReach(const RigExecBakedProgramImpl &program,
+                              int object, const float *values, size_t count,
+                              const int *indices);
 
 /// Whether the skin \p repin names can have the weights, indices and element
 /// size it holds, put as they are; its influences are filled in, and indices

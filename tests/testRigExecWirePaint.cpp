@@ -12,6 +12,7 @@
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/notice.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/setenv.h"
 #include "pxr/base/tf/weakBase.h"
 #include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/changeBlock.h"
@@ -354,7 +355,7 @@ TestStrokes()
         rig.Edit(Op::Values, stroke.weights);
         const auto redo = Values(rig, named);
         // An editor asks before it evaluates whether that has to wait.
-        CHECK(rig.evaluator->TakeUpEdits() == !stroke.leaves);
+        CHECK(rig.evaluator->TakeUpEdits());
         const VtVec3fArray after = rig.Check(name, stroke.weights);
         const VtIntArray lists = stroke.leaves ? Every() : listed;
         CHECK(rig.Indices() == lists);
@@ -373,15 +374,14 @@ TestStrokes()
             CHECK(binds.AsConst()[size_t(at - lists.cbegin())] ==
                   had.AsConst()[k]);
         }
-        if (!stroke.leaves)
-            CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds);
+        CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds);
 
         Put(rig, undo);
-        CHECK(rig.evaluator->TakeUpEdits() == !stroke.leaves);
+        CHECK(rig.evaluator->TakeUpEdits());
         CHECK(Same(rig.Check(name + ", undone", kBefore), before));
         CHECK(rig.Text() == text);
         Put(rig, redo);
-        CHECK(rig.evaluator->TakeUpEdits() == !stroke.leaves);
+        CHECK(rig.evaluator->TakeUpEdits());
         CHECK(Same(rig.Check(name + ", redone", stroke.weights), after));
 
         const SdfLayerRefPtr saved = SdfLayer::CreateAnonymous(".usda");
@@ -405,8 +405,7 @@ TestStrokesOn()
             rig.Edit(Op::Values, stroke.weights);
             rig.Check(std::string("on: ") + stroke.name, stroke.weights);
         }
-    // The first that left the list is the only one that built.
-    CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds + 1);
+    CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds);
     CHECK(rig.Indices().size() == kPoints);
     std::printf("  strokes one after another\n");
 }
@@ -542,6 +541,152 @@ Living(Rig &rig, const char *what)
         std::printf("FAIL %s\n", what);
     }
     return Points(pose);
+}
+
+// A stroke on points the weight did not list, in vertex groups the wire
+// writes, is taken by the program as it stands; one that leaves them is not.
+void
+TestPatched()
+{
+    TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "3");
+    const std::vector<double> stroke{0,    0,   0,     0.5, 0.25, 1,
+                                     0.75, 0.5, 0.125, 0,   0,    0};
+    const std::vector<double> next{0,   0,   0,   0.25, 0.25, 1,
+                                   0.5, 0.5, 0.5, 0,    0,    0};
+    const auto copied = [](const Rig &rig, const SdfPathVector &prims) {
+        const SdfLayerRefPtr copy = SdfLayer::CreateAnonymous(".usda");
+        copy->TransferContent(rig.layer);
+        return [&rig, copy, prims] {
+            SdfChangeBlock block;
+            for (const SdfPath &path : prims)
+                CHECK(SdfCopySpec(copy, path, rig.layer, path));
+        };
+    };
+    for (const bool specs : {false, true}) {
+        Rig rig;
+        RigExecRigEvaluator &evaluator = *rig.evaluator;
+        const size_t builds = evaluator.GetBakedProgramBuildCount();
+        const auto stands = [&](const char *what) {
+            const bool taken = evaluator.TakeUpEdits();
+            RigExecRigEvaluator fresh(rig.stage, kRig);
+            CHECK(fresh.Compile());
+            if (!taken || evaluator.GetBakedProgramBuildCount() != builds ||
+                evaluator.GetCompiledRigSignature() !=
+                    fresh.GetCompiledRigSignature()) {
+                ++failures;
+                std::printf("FAIL %s: taken up %d, builds %zu, digest %d\n",
+                            what, taken,
+                            evaluator.GetBakedProgramBuildCount() - builds,
+                            evaluator.GetCompiledRigSignature() ==
+                                fresh.GetCompiledRigSignature());
+            }
+        };
+        const VtVec3fArray before = rig.Check("as it was", kBefore);
+        const std::string text = rig.Text();
+        const SdfPathVector prims = RigExecWeightEditPrims(
+            rig.stage, kRig, kWire, kWeight, Rig::Made(Op::Values, stroke, ""));
+        const auto was = Values(rig, prims);
+        const auto wasCopied = copied(rig, prims);
+        rig.Edit(Op::Values, stroke);
+        CHECK(rig.Indices().size() == kPoints);
+        stands("a stroke");
+        const VtVec3fArray after = rig.Check("patched", stroke);
+        const auto now = Values(rig, prims);
+        const auto nowCopied = copied(rig, prims);
+        for (int turn = 0; turn < 2; ++turn) {
+            specs ? wasCopied() : Put(rig, was);
+            stands("its undo");
+            CHECK(rig.Text() == text);
+            CHECK(Same(rig.Check("patched, undone", kBefore), before));
+            specs ? nowCopied() : Put(rig, now);
+            stands("its redo");
+            CHECK(Same(rig.Check("patched, redone", stroke), after));
+        }
+        rig.Edit(Op::Values, next);
+        stands("a second stroke");
+        rig.Check("patched twice", next);
+        // Out of the groups: the program is built again.
+        std::vector<double> out = next;
+        out[0] = 0.5;
+        rig.Edit(Op::Values, out);
+        CHECK(!evaluator.TakeUpEdits());
+        rig.Check("out of the groups", out);
+        CHECK(evaluator.GetBakedProgramBuildCount() > builds);
+        rig.Edit(Op::Values, kBefore);
+        rig.Check("and back", kBefore);
+    }
+    {
+        // Another weight reads the list, so its change is a compile's.
+        Rig rig;
+        rig.Edit(Op::Add, {}, "painted", kWeight);
+        rig.Live();
+        const size_t builds = rig.evaluator->GetBakedProgramBuildCount();
+        const UsdPrim weight = rig.stage->GetPrimAtPath(kWeight);
+        {
+            SdfChangeBlock block;
+            weight.GetAttribute(TfToken("rigExec:indices"))
+                .Set(VtIntArray{3, 4, 5, 6, 7});
+            weight.GetAttribute(TfToken("rigExec:values"))
+                .Set(VtFloatArray{0.5f, 0.25f, 1, 1, 0.5f});
+        }
+        Living(rig, "a list another weight reads");
+        CHECK(rig.evaluator->GetBakedProgramBuildCount() > builds);
+    }
+    {
+        // The first word of a layer over the one that has the weight. Its
+        // undo takes out what it wrote and then the specs that held it.
+        Rig rig;
+        const SdfLayerRefPtr over = rig.stage->GetSessionLayer();
+        rig.stage->SetEditTarget(over);
+        const size_t builds = rig.evaluator->GetBakedProgramBuildCount();
+        const VtVec3fArray before = rig.Check("as it was", kBefore);
+        const SdfPath prims[] = {kWeight, kBind.GetPrimPath()};
+        SdfLayerRefPtr kept;
+        for (int turn = 0; turn < 3; ++turn) {
+            if (!turn) {
+                RigExecApplyWeightEdit(rig.stage, kRig, kWire, kWeight,
+                                       Rig::Made(Op::Values, stroke, ""));
+                kept = SdfLayer::CreateAnonymous(".usda");
+                kept->TransferContent(over);
+            } else {
+                SdfChangeBlock block;
+                for (const SdfPath &path : prims)
+                    CHECK(SdfCreatePrimInLayer(over, path) &&
+                          SdfCopySpec(kept, path, over, path));
+            }
+            CHECK(rig.evaluator->TakeUpEdits());
+            rig.Check("the first of a layer", stroke);
+            const auto undo = [&](bool each) {
+                SdfChangeBlock block;
+                for (const SdfPath &path : prims) {
+                    const SdfPrimSpecHandle prim = over->GetPrimAtPath(path);
+                    const auto properties = prim->GetProperties().values();
+                    for (const SdfPropertySpecHandle &property : properties)
+                        if (each)
+                            prim->RemoveProperty(property);
+                    prim->GetRealNameParent()->RemoveNameChild(prim);
+                }
+            };
+            undo(true);
+            CHECK(rig.evaluator->TakeUpEdits());
+            CHECK(Same(rig.Check("the first, undone", kBefore), before));
+            CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds);
+            if (turn < 2)
+                continue;
+            // Prims that come and go with all they hold may be anything.
+            {
+                SdfChangeBlock block;
+                for (const SdfPath &path : prims)
+                    CHECK(SdfCreatePrimInLayer(over, path) &&
+                          SdfCopySpec(kept, path, over, path));
+            }
+            undo(false);
+            CHECK(Same(rig.Check("the first, gone whole", kBefore), before));
+            CHECK(rig.evaluator->GetBakedProgramBuildCount() > builds);
+        }
+    }
+    TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
+    std::printf("  strokes taken in place\n");
 }
 
 // Two wires of one weight, of one set of coordinates, or of both.
@@ -739,6 +884,7 @@ main()
     }
     RigExecRegisterScene();
     TestStrokes();
+    TestPatched();
     TestStrokesOn();
     TestRest();
     TestPairs();

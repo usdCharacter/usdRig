@@ -1435,6 +1435,12 @@ private:
     /// Tells the author of skins with weights that an edit left below zero by
     /// rounding, once a program.
     void _NoteRoundedSkins();
+    /// Whether \p notice names the points a weight lists, which the digest
+    /// writes of the weight's movers.
+    static bool _NamesWeightList(const UsdNotice::ObjectsChanged &notice);
+    /// Has the digest say of those movers what it would now that the program
+    /// took the edit of \p notice in place.
+    void _WriteWeightLists(const UsdNotice::ObjectsChanged &notice);
     /// The thread that built the evaluator, or none after UseFromAnyThread.
     /// Debug builds check that the public entry points and the notice handler
     /// run on it.

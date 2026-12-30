@@ -32,6 +32,9 @@ using Revision = Baked::GeomRevision;
 using Pinned = RigExecBakedPinnedValue;
 using Role = RigExecRevisionLeafRole;
 
+const TfToken _values(SchemaAttrText::rigExecValues);
+const TfToken _indices(SchemaAttrText::rigExecIndices);
+
 const Revision &
 RevisionOf(const Baked &B, const Pinned &owner)
 {
@@ -254,17 +257,72 @@ DecideBlend(const Baked &B, const Pinned &owner, RigExecBakedRepin *repin)
     return true;
 }
 
+/// Whether static weight object \p object can list \p indices from now on:
+/// nothing but wires weighs by it, and the coordinates each has on the stage
+/// are of these points or of every point.
+bool
+ListFits(const Baked &B, int object, const VtIntArray &indices)
+{
+    for (const auto &weight : B.weightObjects)
+        if (weight.base == object ||
+            std::count(weight.inputs.begin(), weight.inputs.end(), object))
+            return false;
+    for (const auto &field : B.weightFields)
+        if (field.object == object ||
+            std::count(field.nodeObjects.begin(), field.nodeObjects.end(),
+                       object))
+            return false;
+    size_t points = 0;
+    for (const auto &chain : B.chains) {
+        for (const auto &derived : chain.derived)
+            if (derived.revision.weightObject == object)
+                return false;
+        for (const Revision &revision : chain.revisions) {
+            if (revision.weightObject != object)
+                continue;
+            VtVec2fArray binds;
+            if (revision.op != RigExecRevisionOp::Wire ||
+                (points && points != chain.groupPointCount) ||
+                !ReadFixed(B,
+                           LeafPath(revision, revision.leaves.decl.Role(
+                                                  Role::BindCoords)),
+                           &binds) ||
+                (binds.size() != chain.groupPointCount &&
+                 binds.size() != indices.size()))
+                return false;
+            points = chain.groupPointCount;
+        }
+    }
+    std::vector<char> listed(points, 0);
+    for (const int index : indices.AsConst()) {
+        if (index < 0 || size_t(index) >= points || listed[size_t(index)])
+            return false;
+        listed[size_t(index)] = 1;
+    }
+    return points > 0;
+}
+
 bool
 DecideWeight(const Baked &B, const Pinned &owner, RigExecBakedRepin *repin)
 {
     const auto &weight = B.weightObjects[size_t(owner.revision)];
-    return ReadFixed(B,
-                     weight.path.AppendProperty(
-                         TfToken(SchemaAttrText::rigExecValues)),
-                     &repin->weights) &&
-           repin->weights.size() == weight.values.size() &&
-           std::all_of(repin->weights.cbegin(), repin->weights.cend(),
-                       [](float w) { return std::isfinite(w); });
+    if (!ReadFixed(B, weight.path.AppendProperty(_values), &repin->weights) ||
+        !std::all_of(repin->weights.cbegin(), repin->weights.cend(),
+                     [](float w) { return std::isfinite(w); }))
+        return false;
+    if (weight.fieldRepresentation != eval::kWeightSparse)
+        return repin->weights.size() == weight.values.size();
+    if (!ReadFixed(B, weight.path.AppendProperty(_indices), &repin->indices) ||
+        repin->indices.size() != repin->weights.size())
+        return false;
+    const bool listed =
+        repin->indices.size() == weight.indices.size() &&
+        std::equal(repin->indices.cbegin(), repin->indices.cend(),
+                   weight.indices.begin());
+    return (listed || ListFits(B, owner.revision, repin->indices)) &&
+           RigExecBakedWeightsReach(B, owner.revision, repin->weights.cdata(),
+                                    repin->weights.size(),
+                                    repin->indices.cdata());
 }
 
 /// The place among the layout's constants of the one \p node reads at
@@ -666,11 +724,20 @@ ApplyWeight(Baked *B, const RigExecBakedRepin &repin,
     const int object = repin.owner.revision;
     FilePart(repin.owner, 0, B->weightObjects[size_t(object)].values, 0,
              repin.weights, 0, replaced);
-    std::copy(repin.weights.cbegin(), repin.weights.cend(),
-              B->weightObjects[size_t(object)].values.begin());
+    const auto put = [&repin](auto *holder, bool list) {
+        holder->values.assign(repin.weights.cbegin(), repin.weights.cend());
+        if (list)
+            holder->indices.assign(repin.indices.cbegin(),
+                                   repin.indices.cend());
+    };
+    // Held edits place values alone.
+    const bool list = !repin.indices.empty();
+    if (list)
+        FilePart(repin.owner, 1, B->weightObjects[size_t(object)].indices, 0,
+                 repin.indices, 0, replaced);
+    put(&B->weightObjects[size_t(object)], list);
     if (size_t(object) < B->weightProgram.size())
-        std::copy(repin.weights.cbegin(), repin.weights.cend(),
-                  B->weightProgram[size_t(object)].values.begin());
+        put(&B->weightProgram[size_t(object)], list);
     // Every op weighing the object: its packet, and its node in each field.
     for (size_t i = 0; i < B->steps.size(); ++i) {
         const RigExecBakedStep &step = B->steps[i];
@@ -690,6 +757,31 @@ ApplyWeight(Baked *B, const RigExecBakedRepin &repin,
 }
 
 } // namespace
+
+bool
+RigExecBakedWeightsReach(const Baked &B, int object, const float *values,
+                         size_t count, const int *indices)
+{
+    for (const auto &chain : B.chains)
+        for (const Revision &revision : chain.revisions) {
+            const std::vector<char> &written = revision.groupWritten;
+            if (revision.weightObject != object ||
+                std::find(written.begin(), written.end(), 0) == written.end())
+                continue;
+            for (size_t k = 0; k < count; ++k) {
+                if (values[k] == 0.0f)
+                    continue;
+                const int point = indices ? indices[k] : int(k);
+                const auto &bounds = chain.groupBounds;
+                const size_t after = size_t(
+                    std::upper_bound(bounds.begin(), bounds.end(), point) -
+                    bounds.begin());
+                if (!after || after > written.size() || !written[after - 1])
+                    return false;
+            }
+        }
+    return true;
+}
 
 bool
 RigExecBakedJudgeSkinRows(const Baked &B, const std::vector<int> &points,
@@ -954,9 +1046,9 @@ RigExecBakedIndexPinnedValues(Baked *program)
         Pinned owner;
         owner.kind = Pinned::Kind::StaticWeight;
         owner.revision = int(i);
-        candidates.push_back({B.weightObjects[i].path.AppendProperty(
-                                  TfToken(SchemaAttrText::rigExecValues)),
-                              owner, -1});
+        for (const TfToken *name : {&_values, &_indices})
+            candidates.push_back(
+                {B.weightObjects[i].path.AppendProperty(*name), owner, -1});
     }
     // A property some reader folds another way is no candidate for any.
     std::set<SdfPath> refused;

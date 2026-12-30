@@ -1113,6 +1113,70 @@ RigExecRigEvaluator::_NoteRoundedSkins()
             _splicedNotes.push_back(RigExecRoundedSkinLine(mover, target));
 }
 
+bool
+RigExecRigEvaluator::_NamesWeightList(const UsdNotice::ObjectsChanged &notice)
+{
+    const auto named = [](const auto &paths) {
+        return std::any_of(paths.begin(), paths.end(), [](const SdfPath &path) {
+            return path.IsPropertyPath() &&
+                   path.GetNameToken() == _tokens->rigExecIndices;
+        });
+    };
+    return named(notice.GetResyncedPaths()) ||
+           named(notice.GetChangedInfoOnlyPaths());
+}
+
+void
+RigExecRigEvaluator::_WriteWeightLists(const UsdNotice::ObjectsChanged &notice)
+{
+    _DigestGate &gate = _rigState.digestGate;
+    // What waits for the settle may have changed the movers otherwise too:
+    // the settle computes the digest, finds the list moved, and compiles.
+    if (_rigState.StructureDirty())
+        return _ReleaseSplice();
+    std::set<SdfPath> movers;
+    const auto collect = [&](const auto &paths) {
+        for (const SdfPath &path : paths) {
+            if (!path.IsPropertyPath() ||
+                path.GetNameToken() != _tokens->rigExecIndices)
+                continue;
+            const auto &readers = _GetWeightReaders().of;
+            const auto found = readers.find(path.GetPrimPath());
+            if (found != readers.end())
+                movers.insert(found->second.begin(), found->second.end());
+        }
+    };
+    collect(notice.GetResyncedPaths());
+    collect(notice.GetChangedInfoOnlyPaths());
+    if (movers.empty())
+        return;
+    std::string &text = gate.text[_DigestSegmentCount - 1];
+    for (const SdfPath &mover : movers) {
+        const auto block = std::find_if(
+            gate.movers.begin(), gate.movers.end(),
+            [&mover](const _MoverBlock &held) { return held.mover == mover; });
+        if (!gate.valid || block == gate.movers.end())
+            return _rigState.Transition(
+                _CompiledRigState::Edge::StructureSuspect);
+        const auto next = std::next(block);
+        const size_t from = block->at;
+        const size_t size =
+            (next == gate.movers.end() ? text.size() : next->at) - from;
+        const std::string now = _ComputeStructureDigest(
+            _DigestMovers | _DigestOneMover, nullptr, mover);
+        text.replace(from, size, now);
+        const auto shift = [&](size_t *at) {
+            if (*at > from)
+                *at += now.size() - size;
+        };
+        for (_MoverBlock &held : gate.movers)
+            shift(&held.at);
+        for (_BlendBlock &held : gate.blends)
+            shift(&held.at);
+    }
+    _structureDigest = _JoinStructureDigest(gate.text);
+}
+
 RigExecRigEvaluator::_NoticeVerdict
 RigExecRigEvaluator::_ClassifyNotice(
     const UsdNotice::ObjectsChanged &notice) const
@@ -1169,9 +1233,12 @@ RigExecRigEvaluator::_ClassifyNotice(
     // suspect even inside the rig, where every other notice is: a suspect
     // notice's settle recomputes the whole digest, which would dominate a
     // switch flip.
-    verdict.structureSuspect = !verdict.avarValuesOnly &&
-                               !_NoticeIsDigestValueNeutral(notice) &&
-                               _NoticeIsDigestSuspect(notice);
+    // So is one of the points a weight lists, unless the program takes them.
+    verdict.structureSuspect =
+        !verdict.avarValuesOnly &&
+        (!_NoticeIsDigestValueNeutral(notice) ||
+         (!verdict.ValueEdits() && _NamesWeightList(notice))) &&
+        _NoticeIsDigestSuspect(notice);
     if (!verdict.avarValuesOnly &&
         _NoticeMovesOperation(notice,
                               verdict.Patched() || verdict.ValueEdits())) {
@@ -1240,7 +1307,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             _rigState.Transition(_CompiledRigState::Edge::StructureSuspect);
             _NoteCertainStructuralCandidates(notice);
         } else if (!_rigState.StructureDirty() && _rigState.Compiled() &&
-                   _kDigestGateVerifyRequested) {
+                   _kDigestGateVerifyRequested && !_NamesWeightList(notice)) {
             _VerifyNeutralNotice(notice);
         }
     }
@@ -1298,6 +1365,13 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                 _bakedProgram->BumpProgramStamp();
                 verdict.disposition = RigExecNoticeDisposition::Stale;
                 _rigState.lastNoticeDisposition = verdict.disposition;
+                if (_NamesWeightList(notice))
+                    _rigState.Transition(
+                        _CompiledRigState::Edge::StructureSuspect);
+            } else if (_NamesWeightList(notice)) {
+                _WriteWeightLists(notice);
+                if (_kDigestGateVerifyRequested && !_rigState.StructureDirty())
+                    _VerifyNeutralNotice(notice);
             }
             _NoteRoundedSkins();
         } else if (verdict.disposition == RigExecNoticeDisposition::Stale) {

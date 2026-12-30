@@ -1132,8 +1132,8 @@ struct RigExecBakedOpProgram {
 
 /// Whose captured array a property holds (bakedRepins.h): a Range skin's
 /// joint weights and indices or a blend sample's offsets and point indices or
-/// target points, by chain and revision; or a static weight's values, \p revision the weight
-/// object.
+/// target points, by chain and revision; or a static weight's values and indices, \p revision
+/// the weight object.
 struct RigExecBakedPinnedValue {
     enum class Kind : uint8_t { Skin, BlendSample, StaticWeight };
     Kind kind = Kind::Skin;
