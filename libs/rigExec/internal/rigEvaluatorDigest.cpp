@@ -634,8 +634,13 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                 // count of an animation channel: a bake reads one each
                 // frame whether or not it holds samples, so the opinion a
                 // layer gives over imported or baked samples, and the one
-                // it takes away, is a value.
-                const bool live = RigExecBakedIsLiveChannel(a.GetName());
+                // it takes away, is a value. Nor that of a transform
+                // channel: its values never ask the digest
+                // (_NoticeIsAvarValuesOnly), so a count written here would
+                // stand behind the stage after the first key, and what a
+                // program folded of the channel the program answers for.
+                const bool live = RigExecBakedIsLiveChannel(a.GetName()) ||
+                                  _IsAvarValueChannel(a.GetName());
                 noteSamples(a.GetPath(), a, false, live);
                 const auto frameInputs = appendRelTargets(
                     a.GetPrim(), _tokens->rigExecPoseInputs, false);

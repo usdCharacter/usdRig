@@ -197,7 +197,7 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
 
 struct Rig {
     Scene s{Large()};
-    UsdAttribute dial, pin, idle, channel;
+    UsdAttribute dial, pin, idle, channel, reach;
 
     /// \p solved: with a solver between the joints, so that the digest
     /// writes what the elbow's pose asks for: its channels, not its dials.
@@ -226,6 +226,17 @@ struct Rig {
         idle.Set(0.25f);
         channel = s.stage->GetAttributeAtPath(
             kWrist.AppendProperty(TfToken("avars:rz")));
+        // A channel something is connected to: a mover of a chain.
+        reach = s.stage->GetAttributeAtPath(
+            kWrist.AppendProperty(TfToken("avars:tx")));
+        CHECK(reach);
+        CHECK(builder
+                  .NewMoverChain("ReachWeight",
+                                 s.Shapes()[2].path.AppendProperty(kWeight))
+                  .AddFloatMathMover("Reach", TfToken("multiply"), 0.02f)
+                  .GetPrim()
+                  .GetAttribute(TfToken("inputs:value"))
+                  .SetConnections({reach.GetPath()}));
         CHECK(dial && pin && idle && channel);
         CHECK(dial.IsCustom() && pin.IsCustom() && idle.IsCustom());
     }
@@ -240,16 +251,20 @@ TestOpinions(Under under)
     for (const auto &[what, avar, read] :
          std::vector<std::tuple<const char *, UsdAttribute, bool>>{
              {"a control's channel", rig.channel, true},
+             {"a channel a mover is connected to", rig.reach, true},
              {"a dial a weight reads", rig.dial, true},
              {"a dial a chain's mover reads", rig.pin, true},
              {"a dial nothing reads", rig.idle, false}}) {
-        // A channel with time samples is another test's (KeyEdits).
+        // A free channel with time samples is another test's (KeyEdits).
         if (under != Under::Default && avar == rig.channel)
             continue;
-        // A key on a free control leaves another program that poses the
-        // same; a dial's leaves the one a compile makes.
-        living.samePrograms = avar != rig.channel;
+        // A key on a control's channel leaves another program that poses
+        // the same; a dial's leaves the one a compile makes.
+        const bool own = avar == rig.channel || avar == rig.reach;
+        living.samePrograms = !own;
         Counts counts;
+        // The connected channel is held to a dial's rule: no step builds
+        // a program, whatever the channel is given over.
         Opinions(rig.s, living, snapshot, avar, under, what, read,
                  avar != rig.channel, &counts);
         std::printf("%s, over %s: %zu of %zu steps compiled, %zu left to the "
@@ -398,19 +413,7 @@ void
 TestBrought(Arc arc, bool held)
 {
     Rig rig;
-    // A channel something is connected to.
-    const UsdAttribute reach = rig.s.stage->GetAttributeAtPath(
-        kWrist.AppendProperty(TfToken("avars:tx")));
-    CHECK(reach);
-    RigExecRigBuilder builder =
-        RigExecRigBuilder::Create(rig.s.stage, rig.s.rig);
-    CHECK(builder
-              .NewMoverChain("ReachWeight",
-                             rig.s.Shapes()[2].path.AppendProperty(kWeight))
-              .AddFloatMathMover("Reach", TfToken("multiply"), 0.02f)
-              .GetPrim()
-              .GetAttribute(TfToken("inputs:value"))
-              .SetConnections({reach.GetPath()}));
+    const UsdAttribute reach = rig.reach;
     std::vector<SdfLayerRefPtr> kept;
     const SdfLayerRefPtr root =
         Shot(arc, Animation({rig.channel, reach, rig.dial, rig.pin, rig.idle}),
@@ -437,12 +440,12 @@ TestBrought(Arc arc, bool held)
         std::string(arc == Arc::Sublayer ? "in a sublayer" : "referenced") +
         (held ? ", held" : "");
     // \p value: no step compiles. \p quiet: none asks the digest either.
-    // The channel a mover is connected to compiles for now: the digest
-    // writes how many samples it has, and is asked when that moves.
+    // The channel a mover is connected to is a value like the free one:
+    // the digest writes no count of a transform channel.
     for (const auto &[what, avar, value, quiet] :
          std::vector<std::tuple<const char *, UsdAttribute, bool, bool>>{
              {"a control's channel", here(rig.channel), true, true},
-             {"a channel a mover is connected to", here(reach), false, false},
+             {"a channel a mover is connected to", here(reach), true, true},
              {"a dial a weight reads", here(rig.dial), true, false},
              {"a dial a chain's mover reads", here(rig.pin), true, true},
              {"a dial nothing reads", here(rig.idle), true, false}}) {

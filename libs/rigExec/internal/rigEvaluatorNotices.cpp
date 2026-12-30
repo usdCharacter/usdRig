@@ -90,12 +90,7 @@ _NoticeIsAvarValuesOnly(const UsdNotice::ObjectsChanged &notice)
     // baked program captures the sign once per slot and only a recompile
     // can move it.
     const auto isChannel = [](const TfToken &name) {
-        for (const TfToken &avar : _kAvarChannels) {
-            if (name == avar) {
-                return true;
-            }
-        }
-        return false;
+        return _IsAvarValueChannel(name);
     };
     bool sawAvar = false;
     for (const SdfPath &path : notice.GetResyncedPaths()) {
@@ -150,6 +145,17 @@ _IsDigestDiscoveredType(const TfToken &type)
 } // namespace
 
 namespace evaluatorDetail {
+
+bool
+_IsAvarValueChannel(const TfToken &name)
+{
+    for (const TfToken &avar : _kAvarChannels) {
+        if (name == avar) {
+            return true;
+        }
+    }
+    return false;
+}
 
 _CertainStructuralCounts *
 _CertainStructuralVerifyCounts()
