@@ -1,0 +1,660 @@
+// Painting the weight of a wire that has bind coordinates for the points its
+// weight lists and no other: the first stroke at another point lists them all
+// and gives each its coordinate, so that the rig poses as one whose wire was
+// bound to the whole mesh from the start.
+#include "rigExecAuthoring/weightAuthoring.h"
+
+#include "rigExec/api/rigEvaluator.h"
+#include "rigExecScene/registerScene.h"
+
+#include "pxr/base/gf/vec2f.h"
+#include "pxr/base/gf/vec3f.h"
+#include "pxr/base/plug/registry.h"
+#include "pxr/base/tf/notice.h"
+#include "pxr/base/tf/pathUtils.h"
+#include "pxr/base/tf/weakBase.h"
+#include "pxr/usd/sdf/attributeSpec.h"
+#include "pxr/usd/sdf/changeBlock.h"
+#include "pxr/usd/sdf/copyUtils.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/types.h"
+#include "pxr/usd/usd/attribute.h"
+#include "pxr/usd/usd/notice.h"
+#include "pxr/usd/usd/relationship.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <map>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+using namespace rigExec;
+
+PXR_NAMESPACE_USING_DIRECTIVE
+
+static int failures = 0;
+
+#define CHECK(cond)                                                            \
+    do {                                                                       \
+        if (!(cond)) {                                                         \
+            ++failures;                                                        \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+        }                                                                      \
+    } while (0)
+
+namespace {
+
+const SdfPath kRig("/Asset/Rig");
+const SdfPath kWire("/Asset/Rig/Movers/Wire");
+const SdfPath kWeight("/Asset/Rig/Weights/Painted");
+const SdfPath kBind("/Asset/Bind.st");
+constexpr size_t kPoints = 12;
+
+using Op = RigExecWeightOp;
+
+// A strip of points beside a bent curve, and a wire on the four in the middle.
+// The coordinates of the scene are not what a search gives, to the last digit.
+const char *const kScene = R"(#usda 1.0
+def Xform "Asset" {
+ def RigExecRoot "Rig" {
+  uniform token rigExec:partition = "Asset"
+  def Scope "Controls" {
+   def RigExecControl "Driver" (prepend apiSchemas = ["RigExecControlAPI"]) {
+    matrix4d rest:space = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
+    double avars:ty = 2
+    double avars:tx = 1
+    double avars:rz = 20
+   }
+  }
+  def Scope "Weights" {
+   def RigExecStaticWeight "Painted" {
+    rel rigExec:weightTarget = </Asset/Strip.points>
+    uniform token rigExec:representation = "sparse"
+    int[] rigExec:indices = [4, 5, 6, 7]
+    float[] rigExec:values = [0.25, 1, 1, 0.5]
+   }
+  }
+  def Scope "Movers" {
+   def RigExecCurveMover "Wire" (prepend apiSchemas = ["RigExecMoverAPI"]) {
+    uniform token rigExec:mode = "wire"
+    rel rigExec:moves = </Asset/Strip.points>
+    rel rigExec:driverCurve = </Asset/Curve>
+    rel rigExec:bindCoordinates = </Asset/Bind.st>
+    rel rigExec:driverTransforms = </Asset/Rig/Controls/Driver>
+    rel rigExec:weightObject = </Asset/Rig/Weights/Painted>
+    float inputs:dropoffDistance = 8
+   }
+  }
+ }
+ def NurbsCurves "Curve" {
+  int[] curveVertexCounts = [3]
+  int[] order = [3]
+  double[] knots = [0, 0, 0, 1, 1, 1]
+  point3f[] points = [(0,0,0),(1,1,0),(2,0,0)]
+ }
+ def Scope "Bind" {
+  float2[] st = []
+ }
+ def Mesh "Strip" {
+  point3f[] points = [(0,0.5,0),(0.18,0.5,0),(0.36,0.5,0),(0.54,0.5,0),
+                      (0.72,0.6,0),(0.9,0.6,0),(1.08,0.6,0),(1.26,0.6,0),
+                      (1.44,0.5,0),(1.62,0.5,0),(1.8,0.5,0),(2,0.5,0)]
+ }
+}
+)";
+
+VtVec3fArray
+Points(const RigExecRigPose &pose)
+{
+    const auto it = pose.movedProperties.find(SdfPath("/Asset/Strip.points"));
+    return it == pose.movedProperties.end() ? VtVec3fArray()
+                                            : it->second.Get<VtVec3fArray>();
+}
+
+bool
+Same(const VtVec3fArray &a, const VtVec3fArray &b)
+{
+    return a.size() == b.size() && !a.empty() &&
+           !std::memcmp(a.cdata(), b.cdata(), a.size() * sizeof(GfVec3f));
+}
+
+struct Notices : TfWeakBase {
+    size_t count = 0;
+    TfNotice::Key key;
+
+    explicit Notices(const UsdStageRefPtr &stage)
+    {
+        key = TfNotice::Register(TfCreateWeakPtr(this), &Notices::_On,
+                                 UsdStageWeakPtr(stage));
+    }
+    ~Notices()
+    {
+        TfNotice::Revoke(key);
+    }
+
+private:
+    void _On(const UsdNotice::ObjectsChanged &, const UsdStageWeakPtr &)
+    {
+        ++count;
+    }
+};
+
+struct Rig {
+    SdfLayerRefPtr layer = SdfLayer::CreateAnonymous(".usda");
+    UsdStageRefPtr stage;
+    std::unique_ptr<RigExecRigEvaluator> evaluator;
+
+    Rig()
+    {
+        CHECK(layer->ImportFromString(kScene));
+        stage = UsdStage::Open(layer);
+        // Bound by the engine, and then moved by less than an artist sees.
+        Edit(Op::Bind);
+        VtVec2fArray binds = Binds();
+        CHECK(binds.size() == 4);
+        for (GfVec2f &bind : binds)
+            bind[0] += 1e-4f;
+        stage->GetAttributeAtPath(kBind).Set(binds);
+        Live();
+    }
+
+    void Live()
+    {
+        evaluator = std::make_unique<RigExecRigEvaluator>(stage, kRig);
+        CHECK(evaluator->Compile());
+        CHECK(evaluator->Evaluate(UsdTimeCode::Default()).valid);
+    }
+
+    static RigExecWeightEdit Made(Op op, const std::vector<double> &values,
+                                  const std::string &text)
+    {
+        RigExecWeightEdit edit;
+        edit.op = op;
+        edit.values = values;
+        edit.text = text;
+        edit.pointCount = kPoints;
+        return edit;
+    }
+
+    // Makes an edit, and checks that it wrote no prim it did not name.
+    SdfPathVector Edit(Op op, const std::vector<double> &values = {},
+                       const std::string &text = std::string(),
+                       SdfPath node = SdfPath())
+    {
+        if (op >= Op::Mode && op != Op::Bind)
+            node = node.IsEmpty() ? kWeight : node;
+        const RigExecWeightEdit edit = Made(op, values, text);
+        const SdfPathVector named =
+            RigExecWeightEditPrims(stage, kRig, kWire, node, edit);
+        const auto rest = [&] {
+            const SdfLayerRefPtr copy = SdfLayer::CreateAnonymous(".usda");
+            copy->TransferContent(layer);
+            for (const SdfPath &path : named)
+                if (const SdfPrimSpecHandle prim = copy->GetPrimAtPath(path))
+                    prim->GetRealNameParent()->RemoveNameChild(prim);
+            std::string text;
+            copy->ExportToString(&text);
+            return text;
+        };
+        const std::string before = rest();
+        const Notices notices(stage);
+        RigExecApplyWeightEdit(stage, kRig, kWire, node, edit);
+        CHECK(rest() == before);
+        CHECK(notices.count == 1);
+        return named;
+    }
+
+    VtVec2fArray Binds() const
+    {
+        VtVec2fArray binds;
+        stage->GetAttributeAtPath(kBind).Get(&binds);
+        return binds;
+    }
+    VtIntArray Indices() const
+    {
+        VtIntArray indices;
+        stage
+            ->GetAttributeAtPath(
+                kWeight.AppendProperty(TfToken("rigExec:indices")))
+            .Get(&indices);
+        return indices;
+    }
+    std::string Text() const
+    {
+        std::string text;
+        layer->ExportToString(&text);
+        return text;
+    }
+
+    // The pose, against one of a rig opened on the same stage, and against a
+    // wire with a coordinate for every point and \p weights for them.
+    VtVec3fArray Check(const std::string &what,
+                       const std::vector<double> &weights)
+    {
+        const RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode::Default());
+        RigExecRigEvaluator fresh(stage, kRig);
+        CHECK(fresh.Compile());
+        const RigExecRigPose wanted = fresh.Evaluate(UsdTimeCode::Default());
+        const bool all = pose.valid && wanted.valid &&
+                         evaluator->GetSkippedOperations().empty() &&
+                         fresh.GetSkippedOperations().empty() &&
+                         Same(Points(pose), Points(wanted));
+
+        const SdfLayerRefPtr copy = SdfLayer::CreateAnonymous(".usda");
+        CHECK(copy->ImportFromString(kScene));
+        const UsdStageRefPtr whole = UsdStage::Open(copy);
+        const UsdPrim weight = whole->GetPrimAtPath(kWeight);
+        VtFloatArray values(weights.begin(), weights.end());
+        weight.GetAttribute(TfToken("rigExec:representation"))
+            .Set(TfToken("dense"));
+        weight.GetAttribute(TfToken("rigExec:indices")).Set(VtIntArray());
+        weight.GetAttribute(TfToken("rigExec:values")).Set(values);
+        RigExecApplyWeightEdit(whole, kRig, kWire, SdfPath(),
+                               Made(Op::Bind, {}, std::string()));
+        RigExecRigEvaluator another(whole, kRig);
+        CHECK(another.Compile());
+        const VtVec3fArray reference =
+            Points(another.Evaluate(UsdTimeCode::Default()));
+        const VtVec3fArray points = Points(pose);
+        bool close = reference.size() == kPoints && points.size() == kPoints;
+        for (size_t i = 0; close && i < kPoints; ++i)
+            close = (reference.AsConst()[i] - points.AsConst()[i]).GetLength() <
+                    2e-3f;
+        if (!all || !close) {
+            ++failures;
+            std::printf("FAIL %s: living %d, opened %d, as one opened %d, as "
+                        "bound whole %d\n",
+                        what.c_str(), pose.valid, wanted.valid, all, close);
+            for (const auto &[path, why] : fresh.GetSkippedOperations())
+                std::printf("    %s: %s\n", path.GetText(), why.c_str());
+        }
+        return points;
+    }
+};
+
+// The attributes of \p prims, as an editor keeps them for its undo.
+std::map<SdfPath, VtValue>
+Values(const Rig &rig, const SdfPathVector &prims)
+{
+    std::map<SdfPath, VtValue> out;
+    for (const SdfPath &path : prims)
+        for (const UsdAttribute &attribute :
+             rig.stage->GetPrimAtPath(path).GetAuthoredAttributes()) {
+            VtValue value;
+            if (attribute.Get(&value))
+                out.emplace(attribute.GetPath(), value);
+        }
+    return out;
+}
+
+void
+Put(const Rig &rig, const std::map<SdfPath, VtValue> &values)
+{
+    SdfChangeBlock block;
+    for (const auto &[path, value] : values)
+        rig.layer->GetAttributeAtPath(path)->SetDefaultValue(value);
+}
+
+const std::vector<double> kBefore{0, 0, 0, 0, 0.25, 1, 1, 0.5, 0, 0, 0, 0};
+
+struct Stroke {
+    const char *name;
+    std::vector<double> weights;
+    // Whether it is at points the weight does not list.
+    bool leaves;
+};
+
+std::vector<Stroke>
+Strokes()
+{
+    return {
+        {"inside", {0, 0, 0, 0, 0.75, 1, 0.5, 0.5, 0, 0, 0, 0}, false},
+        {"across the edge",
+         {0, 0, 0.25, 0.5, 0.75, 1, 1, 0.5, 0, 0, 0, 0},
+         true},
+        {"outside", {0, 0, 0, 0, 0.25, 1, 1, 0.5, 0, 0, 0.5, 1}, true},
+        {"erased", {0, 0, 0, 0, 0, 0, 1, 0.5, 0, 0, 0, 0}, false},
+        {"erased whole", std::vector<double>(kPoints, 0.0), false},
+        {"everywhere", std::vector<double>(kPoints, 0.5), true},
+    };
+}
+
+VtIntArray
+Every()
+{
+    VtIntArray all(kPoints);
+    std::iota(all.begin(), all.end(), 0);
+    return all;
+}
+
+void
+TestStrokes()
+{
+    for (const Stroke &stroke : Strokes()) {
+        Rig rig;
+        const std::string name = stroke.name;
+        const VtVec3fArray before = rig.Check("as it was", kBefore);
+        const std::string text = rig.Text();
+        const VtVec2fArray had = rig.Binds();
+        const VtIntArray listed = rig.Indices();
+        const size_t builds = rig.evaluator->GetBakedProgramBuildCount();
+
+        const SdfPathVector named = RigExecWeightEditPrims(
+            rig.stage, kRig, kWire, kWeight,
+            Rig::Made(Op::Values, stroke.weights, std::string()));
+        CHECK((named == SdfPathVector{kWeight, kBind.GetPrimPath()}));
+        const auto undo = Values(rig, named);
+        rig.Edit(Op::Values, stroke.weights);
+        const auto redo = Values(rig, named);
+        // An editor asks before it evaluates whether that has to wait.
+        CHECK(rig.evaluator->TakeUpEdits() == !stroke.leaves);
+        const VtVec3fArray after = rig.Check(name, stroke.weights);
+        const VtIntArray lists = stroke.leaves ? Every() : listed;
+        CHECK(rig.Indices() == lists);
+        // Nothing moves but under the stroke, to the bit.
+        CHECK(after.size() == kPoints && before.size() == kPoints);
+        for (size_t i = 0; i < after.size() && i < before.size(); ++i)
+            if (stroke.weights[i] == kBefore[i])
+                CHECK(!std::memcmp(&after.AsConst()[i], &before.AsConst()[i],
+                                   sizeof(GfVec3f)));
+        const VtVec2fArray binds = rig.Binds();
+        CHECK(binds.size() == lists.size());
+        // What was bound stays, to the bit.
+        for (size_t k = 0; k < listed.size(); ++k) {
+            const auto at =
+                std::find(lists.cbegin(), lists.cend(), listed.AsConst()[k]);
+            CHECK(binds.AsConst()[size_t(at - lists.cbegin())] ==
+                  had.AsConst()[k]);
+        }
+        if (!stroke.leaves)
+            CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds);
+
+        Put(rig, undo);
+        CHECK(rig.evaluator->TakeUpEdits() == !stroke.leaves);
+        CHECK(Same(rig.Check(name + ", undone", kBefore), before));
+        CHECK(rig.Text() == text);
+        Put(rig, redo);
+        CHECK(rig.evaluator->TakeUpEdits() == !stroke.leaves);
+        CHECK(Same(rig.Check(name + ", redone", stroke.weights), after));
+
+        const SdfLayerRefPtr saved = SdfLayer::CreateAnonymous(".usda");
+        CHECK(saved->ImportFromString(rig.Text()));
+        rig.layer = saved;
+        rig.stage = UsdStage::Open(saved);
+        rig.Live();
+        CHECK(Same(rig.Check(name + ", reopened", stroke.weights), after));
+        std::printf("  a stroke %s\n", stroke.name);
+    }
+}
+
+// One stroke after another, on what the last one left.
+void
+TestStrokesOn()
+{
+    Rig rig;
+    const size_t builds = rig.evaluator->GetBakedProgramBuildCount();
+    for (int round = 0; round < 2; ++round)
+        for (const Stroke &stroke : Strokes()) {
+            rig.Edit(Op::Values, stroke.weights);
+            rig.Check(std::string("on: ") + stroke.name, stroke.weights);
+        }
+    // The first that left the list is the only one that built.
+    CHECK(rig.evaluator->GetBakedProgramBuildCount() == builds + 1);
+    CHECK(rig.Indices().size() == kPoints);
+    std::printf("  strokes one after another\n");
+}
+
+// The new coordinates are of the curve and mesh as authored, not as posed.
+void
+TestRest()
+{
+    Rig posed, still;
+    still.stage
+        ->GetAttributeAtPath(SdfPath("/Asset/Rig/Controls/Driver.avars:ty"))
+        .Set(0.0);
+    const std::vector<double> all = Strokes().back().weights;
+    posed.Edit(Op::Values, all);
+    still.Edit(Op::Values, all);
+    CHECK(posed.Binds() == still.Binds());
+    // An edited curve that is not saved is the one that is meant.
+    Rig moved;
+    moved.stage->GetAttributeAtPath(SdfPath("/Asset/Curve.points"))
+        .Set(VtVec3fArray{GfVec3f(0, 0, 0), GfVec3f(1, -1, 0),
+                          GfVec3f(2, 0, 0)});
+    moved.Edit(Op::Values, all);
+    CHECK(moved.Binds().size() == kPoints && moved.Binds() != posed.Binds());
+    std::printf("  the rest curve\n");
+}
+
+// Pairs of point and weight, with a weight for the rest or without.
+void
+TestPairs()
+{
+    Rig rig;
+    rig.Edit(Op::SparseValues, {9, 1, 5, 0.5, 0});
+    CHECK(rig.Indices() == Every());
+    std::vector<double> weights(kPoints, 0.0);
+    weights[9] = 1;
+    weights[5] = 0.5;
+    rig.Check("pairs", weights);
+    rig.Edit(Op::SparseValues, {5, 1, 0.5});
+    CHECK(rig.Binds().size() == kPoints);
+    weights.assign(kPoints, 0.5);
+    weights[5] = 1;
+    rig.Check("pairs and a rest", weights);
+    // From here on every point has its own, and no list has to follow.
+    const VtVec2fArray binds = rig.Binds();
+    rig.Edit(Op::Values, kBefore);
+    CHECK(rig.Binds() == binds);
+    rig.Check("back over a rest", kBefore);
+    std::printf("  pairs, and a weight for the rest\n");
+}
+
+// Another weight over the painted one.
+void
+TestTree()
+{
+    Rig rig;
+    const VtVec3fArray before = rig.Check("as it was", kBefore);
+    rig.Edit(Op::Add, {}, "painted", kWeight);
+    CHECK(rig.Binds().size() == kPoints);
+    const VtVec3fArray after = rig.Check("a second weight", kBefore);
+    CHECK(after.size() == before.size());
+    for (size_t i = 0; i < after.size() && i < before.size(); ++i)
+        CHECK((after.AsConst()[i] - before.AsConst()[i]).GetLength() < 1e-6f);
+    std::printf("  a weight over it\n");
+}
+
+void
+Second(const Rig &rig, bool bind, bool weight)
+{
+    const SdfPath path("/Asset/Rig/Movers/Second");
+    SdfCopySpec(rig.layer, kWire, rig.layer, path);
+    const UsdPrim prim = rig.stage->GetPrimAtPath(path);
+    if (bind) {
+        SdfCopySpec(rig.layer, kBind.GetPrimPath(), rig.layer,
+                    SdfPath("/Asset/Bind2"));
+        prim.GetRelationship(TfToken("rigExec:bindCoordinates"))
+            .SetTargets({SdfPath("/Asset/Bind2.st")});
+    }
+    if (weight) {
+        const SdfPath other("/Asset/Rig/Weights/Other");
+        SdfCopySpec(rig.layer, kWeight, rig.layer, other);
+        prim.GetRelationship(TfToken("rigExec:weightObject"))
+            .SetTargets({other});
+    }
+}
+
+VtVec3fArray
+Living(Rig &rig, const char *what)
+{
+    const RigExecRigPose pose = rig.evaluator->Evaluate(UsdTimeCode::Default());
+    RigExecRigEvaluator fresh(rig.stage, kRig);
+    CHECK(fresh.Compile() && fresh.GetSkippedOperations().empty() &&
+          rig.evaluator->GetSkippedOperations().empty());
+    const RigExecRigPose wanted = fresh.Evaluate(UsdTimeCode::Default());
+    if (!Same(Points(pose), Points(wanted))) {
+        ++failures;
+        std::printf("FAIL %s\n", what);
+    }
+    return Points(pose);
+}
+
+// Two wires of one weight, of one set of coordinates, or of both.
+void
+TestShared()
+{
+    const std::vector<double> stroke = Strokes()[1].weights;
+    {
+        Rig rig;
+        Second(rig, true, false);
+        rig.Live();
+        CHECK(rig.Edit(Op::Values, stroke).size() == 3);
+        CHECK(rig.Binds().size() == kPoints);
+        VtVec2fArray other;
+        rig.stage->GetAttributeAtPath(SdfPath("/Asset/Bind2.st")).Get(&other);
+        CHECK(other == rig.Binds());
+        Living(rig, "two wires of one weight");
+    }
+    {
+        Rig rig;
+        Second(rig, false, false);
+        rig.Live();
+        rig.Edit(Op::Values, stroke);
+        CHECK(rig.Binds().size() == kPoints);
+        Living(rig, "two wires of one weight and one set of coordinates");
+    }
+    {
+        // The other weight's list stays, so every point needs one.
+        Rig rig;
+        Second(rig, false, true);
+        rig.Live();
+        rig.Edit(Op::Values, stroke);
+        CHECK(rig.Binds().size() == kPoints);
+        Living(rig, "two weights of one set of coordinates");
+    }
+    std::printf("  two wires\n");
+}
+
+bool
+Refuses(Rig &rig, const std::string &why, const std::function<void()> &edit)
+{
+    const std::string before = rig.Text();
+    try {
+        edit();
+    } catch (const std::exception &error) {
+        const std::string what = error.what();
+        if (what.find(why) == std::string::npos) {
+            std::printf("reason: %s\n", what.c_str());
+            return false;
+        }
+        return rig.Text() == before;
+    }
+    return false;
+}
+
+void
+TestRefusals()
+{
+    const std::vector<double> stroke = Strokes()[1].weights;
+    const auto paint = [&](Rig &rig) {
+        return [&] {
+            RigExecApplyWeightEdit(rig.stage, kRig, kWire, kWeight,
+                                   Rig::Made(Op::Values, stroke, ""));
+        };
+    };
+    {
+        Rig rig;
+        rig.stage->GetAttributeAtPath(kBind).Set(rig.Binds(), UsdTimeCode(1));
+        CHECK(Refuses(rig, "is animated or wired", paint(rig)));
+        // A stroke that needs none is made.
+        rig.Edit(Op::Values, Strokes()[0].weights);
+    }
+    {
+        Rig rig;
+        rig.stage->GetAttributeAtPath(SdfPath("/Asset/Curve.order"))
+            .Set(VtIntArray{9});
+        CHECK(Refuses(rig, "gives no bind coordinates", paint(rig)));
+    }
+    {
+        // A layer over the edited one has the coordinates.
+        Rig rig;
+        const VtVec2fArray binds = rig.Binds();
+        rig.stage->SetEditTarget(rig.stage->GetSessionLayer());
+        rig.stage->GetAttributeAtPath(kBind).Set(binds);
+        rig.stage->SetEditTarget(rig.layer);
+        CHECK(Refuses(rig, "", paint(rig)));
+        CHECK(rig.Binds() == binds);
+    }
+    std::printf("  refusals\n");
+}
+
+// Coordinates that fit nothing are never matched by their number: they are
+// computed again when the artist says so, and the wire works again.
+void
+TestRepair()
+{
+    Rig rig;
+    const VtVec2fArray three(3, GfVec2f(0.5f, 0));
+    rig.stage->GetAttributeAtPath(kBind).Set(three);
+    CHECK(rig.evaluator->Evaluate(UsdTimeCode::Default()).valid);
+    CHECK(rig.evaluator->GetSkippedOperations().count(kWire) == 1);
+    CHECK(Refuses(rig, "again first", [&] {
+        RigExecApplyWeightEdit(rig.stage, kRig, kWire, kWeight,
+                               Rig::Made(Op::Values, Strokes()[1].weights, ""));
+    }));
+    CHECK(rig.Edit(Op::Bind) == SdfPathVector{kBind.GetPrimPath()});
+    CHECK(rig.Binds().size() == 4);
+    rig.Check("bound again", kBefore);
+
+    // The state an older brush left: a value for every point.
+    const UsdPrim weight = rig.stage->GetPrimAtPath(kWeight);
+    weight.GetAttribute(TfToken("rigExec:representation"))
+        .Set(TfToken("dense"));
+    weight.GetAttribute(TfToken("rigExec:indices")).Set(VtIntArray());
+    weight.GetAttribute(TfToken("rigExec:values"))
+        .Set(VtFloatArray(kBefore.begin(), kBefore.end()));
+    CHECK(rig.evaluator->Evaluate(UsdTimeCode::Default()).valid);
+    CHECK(rig.evaluator->GetSkippedOperations().count(kWire) == 1);
+    rig.Edit(Op::Bind);
+    CHECK(rig.Binds().size() == kPoints);
+    rig.Check("a value for every point, bound again", kBefore);
+    CHECK(Refuses(rig, "moves nothing to weight", [&] {
+        RigExecApplyWeightEdit(rig.stage, kRig, kWeight, SdfPath(),
+                               Rig::Made(Op::Bind, {}, ""));
+    }));
+    std::printf("  bound again\n");
+}
+
+} // namespace
+
+int
+main()
+{
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    if (PlugRegistry::GetInstance()
+            .RegisterPlugins(TfAbsPath(RIGEXEC_SCHEMA_RESOURCE_DIR))
+            .empty()) {
+        std::printf("FATAL: no schema plugin at %s\n",
+                    RIGEXEC_SCHEMA_RESOURCE_DIR);
+        return 2;
+    }
+    RigExecRegisterScene();
+    TestStrokes();
+    TestStrokesOn();
+    TestRest();
+    TestPairs();
+    TestTree();
+    TestShared();
+    TestRefusals();
+    TestRepair();
+    std::printf("testRigExecWirePaint: %s\n", failures ? "FAILED" : "OK");
+    return failures ? 1 : 0;
+}

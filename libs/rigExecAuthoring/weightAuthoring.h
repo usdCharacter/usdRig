@@ -113,10 +113,15 @@ enum class RigExecWeightOp {
     Invert = 6,
     /// values: where a volume's falloff starts and ends.
     Falloff = 7,
-    /// values: a static weight's value at each point.
+    /// values: a static weight's value at each point. It becomes dense, but a
+    /// wire's sparse weight stays one: see RigExecApplyWeightEdit.
     Values = 8,
     /// values: pairs of point and weight, then the weight of the rest.
-    SparseValues = 9
+    SparseValues = 9,
+    /// Computes the bind coordinates of the mover, a wire, again, from its mesh
+    /// and curve at rest: for a wire whose coordinates do not fit its weight.
+    /// It needs no node.
+    Bind = 10
 };
 
 struct RigExecWeightEdit {
@@ -130,8 +135,22 @@ struct RigExecWeightEdit {
     double radius = 1.0;
 };
 
+/// The prims RigExecApplyWeightEdit writes for this edit at most, none inside
+/// another: what a caller that undoes it by itself has to keep.
+SdfPathVector RigExecWeightEditPrims(const UsdStagePtr &stage,
+                                     const SdfPath &rig, const SdfPath &mover,
+                                     const SdfPath &node,
+                                     const RigExecWeightEdit &edit);
+
 /// Makes one edit to \p node, an object of \p mover's tree. An Add takes an
 /// empty \p node, for the end of the tree's outermost combine.
+///
+/// New values at points a wire's sparse weight lists change its values alone.
+/// The first at another point makes it list every point of the mesh, those the
+/// edit leaves out with the weight they had. A wire that has a bind coordinate
+/// for each listed point and for no other gets one for every point in the same
+/// change, from the mesh and curve at rest, and so it does when its weight is
+/// another object after the edit; the coordinates it has stay as they are.
 void RigExecApplyWeightEdit(const UsdStagePtr &stage, const SdfPath &rig,
                             const SdfPath &mover, const SdfPath &node,
                             const RigExecWeightEdit &edit);

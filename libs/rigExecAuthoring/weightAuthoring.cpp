@@ -1,9 +1,12 @@
 // Edits to what a mover weights. See weightAuthoring.h for the contract.
 #include "weightAuthoring.h"
+#include "rigExecMath/geometryKernels.h"
 #include "rigExecSchema/schemaNames.h"
 #include "stageEdit.h"
 
 #include "pxr/base/gf/matrix4d.h"
+#include "pxr/base/gf/vec2f.h"
+#include "pxr/base/gf/vec3f.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/usd/sdf/changeBlock.h"
@@ -19,6 +22,7 @@
 #include <cmath>
 #include <cstring>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -32,6 +36,12 @@ const TfToken _tInputWeights(SchemaAttrText::rigExecInputWeights);
 const TfToken _tBaseWeight(SchemaAttrText::rigExecBaseWeight);
 const TfToken _tWeightTarget(SchemaAttrText::rigExecWeightTarget);
 const TfToken _tMoves(SchemaAttrText::rigExecMoves);
+const TfToken _tMode(SchemaAttrText::rigExecMode);
+const TfToken _tDriverCurve(SchemaAttrText::rigExecDriverCurve);
+const TfToken _tBindCoordinates(SchemaAttrText::rigExecBindCoordinates);
+const TfToken _tPoints("points");
+const TfToken _tKnots("knots");
+const TfToken _tOrder("order");
 const TfToken _tInfluences(SchemaAttrText::rigExecInfluences);
 const TfToken _tJointIndices(SchemaAttrText::rigExecJointIndices);
 const TfToken _tJointWeights(SchemaAttrText::rigExecJointWeights);
@@ -346,6 +356,309 @@ _SetDense(const UsdPrim &prim, const VtFloatArray &values)
     _RequireValue(prim, _tDefaultWeight, 0.0f);
     if (indexed) {
         _RequireValue(prim, _tIndices, VtIntArray());
+    }
+    return true;
+}
+
+/// A wire's bind coordinates, which are one a point of the mesh or one a point
+/// its sparse weight lists.
+struct _Wire {
+    UsdPrim prim;
+    UsdPrim weight;
+    UsdPrim curve;
+    UsdAttribute binds;
+    VtVec2fArray coordinates;
+    VtVec3fArray mesh;
+    /// The points the coordinates are of, empty when they are the mesh's.
+    VtIntArray listed;
+};
+
+VtIntArray
+_Listed(const UsdPrim &weight)
+{
+    VtIntArray indices;
+    if (_KindOf(weight) == RigExecWeightKind::Static &&
+        _Word(weight, _tRepresentation, "constant") == _tSparse) {
+        weight.GetAttribute(_tIndices).Get(&indices);
+    }
+    return indices;
+}
+
+double
+_Rest(const UsdPrim &weight)
+{
+    return _Number(weight, _tDefaultWeight, UsdTimeCode::Default(), 0.0);
+}
+
+/// Whether \p prim is a wire with coordinates, and what they are.
+bool
+_ReadWire(const UsdPrim &prim, _Wire *out)
+{
+    if (prim.GetTypeName() != SchemaTypeName::RigExecCurveMover ||
+        _Word(prim, _tMode, "ribbon") != SchemaValueText::wire) {
+        return false;
+    }
+    const UsdStageWeakPtr stage = prim.GetStage();
+    const SdfPathVector binds = _Targets(prim, _tBindCoordinates);
+    const SdfPathVector moves = _Targets(prim, _tMoves);
+    const SdfPathVector curves = _Targets(prim, _tDriverCurve);
+    const SdfPathVector weights = _Targets(prim, _tWeightObject);
+    if (binds.empty() || moves.size() != 1 || curves.empty()) {
+        return false;
+    }
+    out->prim = prim;
+    out->curve = stage->GetPrimAtPath(curves[0].GetPrimPath());
+    out->weight = weights.empty()
+                      ? UsdPrim()
+                      : stage->GetPrimAtPath(weights[0].GetPrimPath());
+    out->binds = stage->GetAttributeAtPath(binds[0]);
+    const UsdAttribute mesh = stage->GetAttributeAtPath(moves[0]);
+    if (!out->binds || !out->binds.Get(&out->coordinates) || !mesh ||
+        !(mesh.Get(&out->mesh) ||
+          mesh.Get(&out->mesh, UsdTimeCode::EarliestTime()))) {
+        return false;
+    }
+    if (out->weight && out->coordinates.size() != out->mesh.size()) {
+        out->listed = _Listed(out->weight);
+        if (out->listed.size() != out->coordinates.size()) {
+            out->listed.clear();
+        }
+    }
+    return true;
+}
+
+/// The wires of the rig whose coordinates are of the points their weight lists:
+/// those that bind \p weight, or all for none, and those that share theirs.
+std::vector<_Wire>
+_ListedWires(const UsdPrim &rig, const UsdPrim &weight)
+{
+    std::vector<_Wire> all, out;
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        _Wire wire;
+        if (_ReadWire(prim, &wire)) {
+            all.push_back(std::move(wire));
+        }
+    }
+    for (const _Wire &wire : all) {
+        const bool named =
+            std::any_of(all.begin(), all.end(), [&](const _Wire &other) {
+                return !other.listed.empty() && other.binds == wire.binds &&
+                       (!weight || other.weight == weight);
+            });
+        if (named) {
+            out.push_back(wire);
+        }
+    }
+    return out;
+}
+
+/// Refuses to change the points \p weight lists while a wire of it has
+/// coordinates that fit neither them nor the mesh: once their number is the
+/// same by chance, nothing would tell that they are of other points.
+void
+_RequireFit(const UsdPrim &rig, const UsdPrim &weight)
+{
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        _Wire wire;
+        if (_ReadWire(prim, &wire) && wire.weight == weight &&
+            wire.listed.empty() && !wire.coordinates.empty() &&
+            wire.coordinates.size() != wire.mesh.size()) {
+            _Refuse(wire.binds.GetPath(),
+                    "fits neither the mesh nor the weight's points. Bind " +
+                        prim.GetPath().GetString() + " again first");
+        }
+    }
+}
+
+/// Coordinates of \p points, or of the whole mesh for none: those the wire has
+/// as they are, to the bit, and the others from the rest mesh and curve.
+VtVec2fArray
+_Coordinates(const _Wire &wire, const VtIntArray *points, bool anew = false)
+{
+    const size_t count = points ? points->size() : wire.mesh.size();
+    const auto point = [&](size_t k) {
+        return points ? size_t(points->AsConst()[k]) : k;
+    };
+    std::vector<int> had(wire.mesh.size(), -1);
+    const bool listed = !wire.listed.empty();
+    if (!anew && (listed || wire.coordinates.size() == wire.mesh.size())) {
+        for (size_t k = 0; k < wire.coordinates.size(); ++k) {
+            const size_t at = listed ? size_t(wire.listed.AsConst()[k]) : k;
+            if (at < had.size()) {
+                had[at] = int(k);
+            }
+        }
+    }
+    VtVec2fArray out(count);
+    std::vector<size_t> missing;
+    std::vector<RrVec3f> places;
+    GfVec2f *const to = out.data();
+    for (size_t k = 0; k < count; ++k) {
+        const size_t at = point(k);
+        if (had[at] >= 0) {
+            to[k] = wire.coordinates.AsConst()[size_t(had[at])];
+        } else {
+            const GfVec3f &place = wire.mesh.AsConst()[at];
+            missing.push_back(k);
+            places.push_back(RrVec3f(place[0], place[1], place[2]));
+        }
+    }
+    if (missing.empty()) {
+        return out;
+    }
+    VtVec3fArray controls;
+    VtDoubleArray knots;
+    VtIntArray order;
+    if (wire.curve) {
+        wire.curve.GetAttribute(_tPoints).Get(&controls);
+        wire.curve.GetAttribute(_tKnots).Get(&knots);
+        wire.curve.GetAttribute(_tOrder).Get(&order);
+    }
+    std::vector<RrVec3f> rest;
+    for (const GfVec3f &control : controls.AsConst()) {
+        rest.push_back(RrVec3f(control[0], control[1], control[2]));
+    }
+    const std::vector<RigExecReal> spans(knots.cbegin(), knots.cend());
+    RigExecNurbsCurve curve;
+    curve.points = &rest;
+    curve.knots = &spans;
+    curve.order = order.empty() ? 0 : order.AsConst()[0];
+    if (!curve.IsValid()) {
+        _Refuse(wire.prim.GetPath(),
+                "its driver curve gives no bind coordinates");
+    }
+    const std::vector<RrVec2f> found = RigExecBindWire(places, curve);
+    for (size_t k = 0; k < missing.size(); ++k) {
+        to[missing[k]] = GfVec2f(found[k][0], found[k][1]);
+    }
+    return out;
+}
+
+struct _Binds {
+    UsdAttribute attribute;
+    VtVec2fArray coordinates;
+};
+
+/// A coordinate for every point of the mesh, for each of the wires' that has
+/// one for listed points alone. Throws before anything is written.
+std::vector<_Binds>
+_Whole(const std::vector<_Wire> &wires)
+{
+    std::vector<_Binds> out;
+    for (const _Wire &wire : wires) {
+        if (std::any_of(out.begin(), out.end(), [&](const _Binds &made) {
+                return made.attribute == wire.binds;
+            })) {
+            continue;
+        }
+        const _Wire *from = &wire;
+        for (const _Wire &other : wires) {
+            if (other.binds != wire.binds) {
+                continue;
+            }
+            if (other.curve != wire.curve || other.mesh != wire.mesh) {
+                _Refuse(wire.binds.GetPath(),
+                        "wires of different curves or meshes share it");
+            }
+            from = other.listed.empty() ? from : &other;
+        }
+        _Binds binds;
+        binds.attribute = wire.binds;
+        binds.coordinates = _Coordinates(*from, nullptr);
+        if (binds.coordinates == wire.coordinates) {
+            continue;
+        }
+        if (wire.binds.GetNumTimeSamples() > 0 ||
+            wire.binds.HasAuthoredConnections()) {
+            _Refuse(wire.binds.GetPath(), "is animated or wired");
+        }
+        out.push_back(std::move(binds));
+    }
+    return out;
+}
+
+bool
+_AuthorBinds(const std::vector<_Binds> &follow)
+{
+    return std::all_of(follow.begin(), follow.end(), [](const _Binds &binds) {
+        return binds.attribute.Set(binds.coordinates);
+    });
+}
+
+void
+_RequireBinds(const std::vector<_Binds> &follow)
+{
+    for (const _Binds &binds : follow) {
+        _RequireValue(binds.attribute.GetPrim(), binds.attribute.GetName(),
+                      binds.coordinates);
+    }
+}
+
+/// Whether a wire binds \p weight itself and has coordinates.
+bool
+_OfWire(const UsdPrim &rig, const UsdPrim &weight)
+{
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        _Wire wire;
+        if (_ReadWire(prim, &wire) && wire.weight == weight) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A value for each of the mesh's points, to a wire's sparse weight. While they
+/// all are at points it lists, only the values change. The first that is not
+/// makes it list every point, and the wire have a coordinate for each: a longer
+/// list has the rig's program built anew, which one stroke then costs and not
+/// each. False where the weight's arrays do not fit each other or the mesh.
+bool
+_KeepSparse(const UsdPrim &rig, const UsdPrim &node, const VtFloatArray &all,
+            bool *ok)
+{
+    VtIntArray indices = _Listed(node);
+    VtFloatArray held;
+    node.GetAttribute(_tValues).Get(&held);
+    if (_Word(node, _tRepresentation, "constant") != _tSparse ||
+        held.size() != indices.size()) {
+        return false;
+    }
+    std::vector<char> listed(all.size(), 0);
+    for (const int index : indices.AsConst()) {
+        if (index < 0 || size_t(index) >= all.size() || listed[size_t(index)]) {
+            return false;
+        }
+        listed[size_t(index)] = 1;
+    }
+    const float rest = float(_Rest(node));
+    const float *const from = all.cdata();
+    bool within = true;
+    for (size_t i = 0; within && i < all.size(); ++i) {
+        within = listed[i] || from[i] == rest;
+    }
+    std::vector<_Binds> follow;
+    if (!within) {
+        _RequireFit(rig, node);
+        follow = _Whole(_ListedWires(rig, node));
+        indices.resize(all.size());
+        std::iota(indices.begin(), indices.end(), 0);
+    }
+    VtFloatArray values(indices.size());
+    for (size_t k = 0; k < values.size(); ++k) {
+        values[k] = from[size_t(indices.AsConst()[k])];
+    }
+    {
+        SdfChangeBlock block;
+        *ok = (within || _Author(node, _tIndices, SdfValueTypeNames->IntArray,
+                                 SdfVariabilityUniform, indices)) &&
+              _Author(node, _tValues, SdfValueTypeNames->FloatArray,
+                      SdfVariabilityUniform, values) &&
+              _AuthorBinds(follow);
+    }
+    if (*ok) {
+        _RequireValue(node, _tIndices, indices);
+        _RequireValue(node, _tValues, values);
+        _RequireBinds(follow);
     }
     return true;
 }
@@ -730,6 +1043,41 @@ _WriteSkin(const UsdStagePtr &stage, const UsdPrim &mover,
     undo.Keep();
 }
 
+/// Computes a wire's bind coordinates again, all of them.
+bool
+_Bind(const UsdPrim &rig, const UsdPrim &mover)
+{
+    _Wire wire;
+    if (!_ReadWire(mover, &wire)) {
+        _Refuse(mover.GetPath(), "is not a wire with bind coordinates");
+    }
+    const VtIntArray indices = _Listed(wire.weight);
+    const bool listed = !indices.empty() && _Rest(wire.weight) == 0.0;
+    for (const int index : indices.AsConst()) {
+        if (index < 0 || size_t(index) >= wire.mesh.size()) {
+            _Refuse(wire.weight.GetPath(),
+                    "lists a point the mesh does not have");
+        }
+    }
+    bool shared = false;
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        _Wire other;
+        shared = shared || (prim != mover && _ReadWire(prim, &other) &&
+                            other.binds == wire.binds);
+    }
+    const VtVec2fArray made =
+        _Coordinates(wire, listed && !shared ? &indices : nullptr, true);
+    const std::vector<_Binds> follow{{wire.binds, made}};
+    {
+        SdfChangeBlock block;
+        if (!_AuthorBinds(follow)) {
+            return false;
+        }
+    }
+    _RequireBinds(follow);
+    return true;
+}
+
 /// Makes an edit whose prims are found and which the caller can undo.
 bool
 _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
@@ -744,6 +1092,9 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
     const int at = node ? _Find(tree, node.GetPath()) : -1;
     if (edit.op == RigExecWeightOp::Add) {
         return _Add(stage, rig, mover, tree, at, edit, target);
+    }
+    if (edit.op == RigExecWeightOp::Bind) {
+        return _Bind(rig, mover);
     }
     if (at < 0) {
         throw std::invalid_argument("not a weight of " +
@@ -870,7 +1221,10 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
         for (size_t i = 0; i < values.size(); ++i) {
             values[i] = _Unit(edit.values[i]);
         }
-        return _SetDense(node, values);
+        bool ok = false;
+        return _OfWire(rig, node) && _KeepSparse(rig, node, values, &ok)
+                   ? ok
+                   : _SetDense(node, values);
     }
     case RigExecWeightOp::SparseValues: {
         if (entry.kind != RigExecWeightKind::Static ||
@@ -889,13 +1243,24 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
             }
             pairs[int(index)] = _Unit(edit.values[i + 1]);
         }
+        const float rest = _Unit(edit.values.back());
+        if (_OfWire(rig, node)) {
+            VtFloatArray all(edit.pointCount, rest);
+            for (const auto &pair : pairs) {
+                all[size_t(pair.first)] = pair.second;
+            }
+            bool ok = false;
+            if (_KeepSparse(rig, node, all, &ok)) {
+                return ok;
+            }
+            _RequireFit(rig, node);
+        }
         VtIntArray indices;
         VtFloatArray values;
         for (const auto &pair : pairs) {
             indices.push_back(pair.first);
             values.push_back(pair.second);
         }
-        const float rest = _Unit(edit.values.back());
         {
             SdfChangeBlock block;
             if (!_Author(node, _tRepresentation, SdfValueTypeNames->Token,
@@ -918,6 +1283,68 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
     default:
         throw std::invalid_argument("unknown weight edit");
     }
+}
+
+/// The prims an edit writes, none inside another.
+SdfPathVector
+_Written(const UsdPrim &rig, const UsdPrim &mover, const UsdPrim &node,
+         const RigExecWeightEdit &edit)
+{
+    const bool local = edit.op >= RigExecWeightOp::Mode;
+    SdfPathVector out;
+    if (edit.op != RigExecWeightOp::Bind) {
+        out.push_back(local && node ? node.GetPath() : rig.GetPath());
+    }
+    const auto add = [&out](const SdfPath &path) {
+        if (std::none_of(out.begin(), out.end(), [&](const SdfPath &had) {
+                return path.HasPrefix(had);
+            })) {
+            out.push_back(path);
+        }
+    };
+    if (edit.op == RigExecWeightOp::Bind) {
+        _Wire wire;
+        if (_ReadWire(mover, &wire)) {
+            add(wire.binds.GetPrim().GetPath());
+        }
+    } else if (!local || edit.op >= RigExecWeightOp::Values) {
+        for (const _Wire &wire : _ListedWires(rig, local ? node : UsdPrim())) {
+            add(wire.binds.GetPrim().GetPath());
+        }
+    }
+    return out;
+}
+
+/// After the tree of a wire's weights changed: coordinates of the points a
+/// weight listed fit no other weight, and every point gets one.
+bool
+_FollowTree(const UsdPrim &rig, const std::vector<_Wire> &before)
+{
+    std::vector<_Wire> moved;
+    for (const _Wire &wire : before) {
+        const SdfPathVector now = _Targets(wire.prim, _tWeightObject);
+        const SdfPath was = wire.weight ? wire.weight.GetPath() : SdfPath();
+        if ((now.empty() ? SdfPath() : now[0].GetPrimPath()) != was) {
+            moved.push_back(wire);
+        }
+    }
+    std::vector<_Wire> sharing;
+    for (const _Wire &wire : before) {
+        if (std::any_of(moved.begin(), moved.end(), [&](const _Wire &other) {
+                return other.binds == wire.binds;
+            })) {
+            sharing.push_back(wire);
+        }
+    }
+    const std::vector<_Binds> follow = _Whole(sharing);
+    {
+        SdfChangeBlock block;
+        if (!_AuthorBinds(follow)) {
+            return false;
+        }
+    }
+    _RequireBinds(follow);
+    return true;
 }
 
 } // namespace
@@ -989,6 +1416,15 @@ RigExecReadStaticWeight(const UsdStagePtr &stage, const SdfPath &weight,
     return out;
 }
 
+SdfPathVector
+RigExecWeightEditPrims(const UsdStagePtr &stage, const SdfPath &rig,
+                       const SdfPath &mover, const SdfPath &node,
+                       const RigExecWeightEdit &edit)
+{
+    return _Written(_Prim(stage, rig), _Prim(stage, mover),
+                    node.IsEmpty() ? UsdPrim() : _Prim(stage, node), edit);
+}
+
 void
 RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
                        const SdfPath &mover, const SdfPath &node,
@@ -996,7 +1432,8 @@ RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
 {
     // From Mode on, an edit changes nothing but the object's own values, in
     // one change block of its own.
-    const bool local = !node.IsEmpty() && edit.op >= RigExecWeightOp::Mode;
+    const bool local = edit.op == RigExecWeightOp::Bind ||
+                       (!node.IsEmpty() && edit.op >= RigExecWeightOp::Mode);
     std::optional<RigExecOneEdit> once;
     if (!local) {
         once.emplace(stagePtr);
@@ -1014,11 +1451,14 @@ RigExecApplyWeightEdit(const UsdStagePtr &stagePtr, const SdfPath &rig,
             }
         }
     }
-    if (local && nodePrim.IsInstanceProxy()) {
+    if (local && nodePrim && nodePrim.IsInstanceProxy()) {
         _Refuse(node, "is inside an instance");
     }
-    RigExecStageEdit undo(stage, {local ? node : rig});
-    if (!_Apply(stage, root, moverPrim, nodePrim, edit)) {
+    RigExecStageEdit undo(stage, _Written(root, moverPrim, nodePrim, edit));
+    const std::vector<_Wire> wires =
+        local ? std::vector<_Wire>() : _ListedWires(root, UsdPrim());
+    if (!_Apply(stage, root, moverPrim, nodePrim, edit) ||
+        !_FollowTree(root, wires)) {
         throw std::runtime_error("could not author the weights of " +
                                  mover.GetString());
     }

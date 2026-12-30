@@ -3093,6 +3093,13 @@ rigexec_add_test(NAME testRigExecBadMover COMMAND testRigExecBadMover)
 target_compile_definitions(testRigExecBadMover PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(testRigExecWirePaint tests/testRigExecWirePaint.cpp)
+target_link_libraries(testRigExecWirePaint PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+rigexec_add_test(NAME testRigExecWirePaint COMMAND testRigExecWirePaint)
+target_compile_definitions(testRigExecWirePaint PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecStaleQueries tests/testRigExecStaleQueries.cpp)
 target_link_libraries(testRigExecStaleQueries PRIVATE
     rigExecAuthoring rigExec rigExecScene)
