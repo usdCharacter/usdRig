@@ -236,8 +236,9 @@ _QueriedInputResync(const RigExecBakedProgramImpl &B,
     return true;
 }
 
-// Whether only geometry movers' leaves read \p path, each from the attribute
-// itself. A leaf keeps no query, and whether it varies is asked again with
+// Whether only geometry movers' leaves read \p path, or those of what is
+// derived from one (a projector's packed shader dials), each from the
+// attribute itself. A leaf keeps no query, and whether it varies is asked again with
 // the value: the edit marks it (RigExecBakedMarkLeaf), and its next sample
 // binds it anew, so a first key over a held value, and the last one going,
 // are values too.
@@ -255,8 +256,10 @@ _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
             return false;
         const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
         const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
-        if (ref.owner != RigExecBakedPathLeafOwner::Revision || !leaves ||
-            leaves->compiledRig[ref.key] || !leaves->attributes[ref.key] ||
+        if ((ref.owner != RigExecBakedPathLeafOwner::Revision &&
+             ref.owner != RigExecBakedPathLeafOwner::Derived) ||
+            !leaves || leaves->compiledRig[ref.key] ||
+            !leaves->attributes[ref.key] ||
             leaves->decl.keys[ref.key].flavour ==
                 RigExecRevisionLeafFlavour::Present)
             return false;

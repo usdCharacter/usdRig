@@ -10,6 +10,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bodyPurity.h"
+#include "rigExec/internal/evaluatorTesting.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecBake/bake.h"
@@ -2452,6 +2453,83 @@ RoutedDeformerCases(const std::string &examples)
             std::printf("routed shader dial %s: disposition %d\n",
                         dial.GetPath().GetText(),
                         int(evaluator->GetLastNoticeDisposition()));
+        }
+    }
+    {
+        // A shader dial of the rig's own, which only the projector's packed
+        // dials read: a derived mover's leaf. Its first key in a stronger
+        // layer, a second one that makes it vary, and the last opinion
+        // going are values: nothing compiles, the structure digest is not
+        // asked, and the poses are a fresh compile's at two times.
+        UsdStageRefPtr stage = UsdStage::Open(
+            examples + "/../tests/fixtures/projector_spaces.usda");
+        CHECK(stage);
+        const SdfPath rig("/ProjectorAsset/Rig");
+        const UsdPrim control =
+            stage->GetPrimAtPath(SdfPath("/ProjectorAsset/Rig/Controls/Space"));
+        const UsdPrim projector =
+            stage->GetPrimAtPath(SdfPath("/ProjectorAsset/Rig/Movers/InSpace"));
+        CHECK(control && projector);
+        if (control && projector) {
+            const UsdAttribute dial = control.CreateAttribute(
+                TfToken("avars:pupil"), SdfValueTypeNames->Float);
+            CHECK(dial.Set(0.3f));
+            projector
+                .CreateAttribute(TfToken("rigExec:shaderDialPrimvar"),
+                                 SdfValueTypeNames->Token, false,
+                                 SdfVariabilityUniform)
+                .Set(TfToken("keyedDials"));
+            projector.CreateRelationship(TfToken("rigExec:shaderDialSources"))
+                .SetTargets({dial.GetPath()});
+            const UsdTimeCode t(stage->GetStartTimeCode() + 2.0);
+            const UsdTimeCode later(t.GetValue() + 3.0);
+            auto evaluator = MakeEvaluator(stage, rig);
+            const RigExecRigPose before =
+                RunChecked(evaluator.get(), {}, t, "keyed dial, before");
+            RunChecked(evaluator.get(), {}, later, "keyed dial, before, later");
+            const size_t builds = evaluator->GetBakedProgramBuildCount();
+            const auto curve =
+                [&](const std::vector<std::pair<double, float>> &at) {
+                    TsSpline spline(TfType::Find<float>());
+                    for (const auto &[time, value] : at) {
+                        TsKnot knot(TfType::Find<float>());
+                        knot.SetTime(time);
+                        knot.SetValue(value);
+                        knot.SetNextInterpolation(TsInterpLinear);
+                        spline.SetKnot(knot);
+                    }
+                    return spline;
+                };
+            const auto step = [&](const char *what) {
+                CHECK(!RigExecEvaluatorTesting::StructureDirty(*evaluator));
+                for (const UsdTimeCode time : {t, later}) {
+                    const RigExecRigPose pose =
+                        RunChecked(evaluator.get(), {}, time, what);
+                    CHECK(PoseMismatches(FreshPose(stage, rig, time), pose,
+                                         what) == 0);
+                }
+                CHECK(evaluator->GetBakedProgramBuildCount() == builds);
+                std::printf("%s: disposition %d\n", what,
+                            int(evaluator->GetLastNoticeDisposition()));
+            };
+            stage->SetEditTarget(stage->GetSessionLayer());
+            CHECK(dial.SetSpline(curve({{t.GetValue(), 0.6f}})));
+            step("keyed dial, a first key");
+            CHECK(ReadFrame(before).movedProperties !=
+                  ReadFrame(
+                      RunChecked(evaluator.get(), {}, t, "keyed dial, moved"))
+                      .movedProperties);
+            CHECK(dial.SetSpline(
+                curve({{t.GetValue(), 0.6f}, {later.GetValue(), 0.9f}})));
+            step("keyed dial, a second key at another time");
+            CHECK(dial.SetSpline(curve({{t.GetValue(), 0.6f}})));
+            step("keyed dial, the second key gone");
+            const SdfPrimSpecHandle owner =
+                stage->GetSessionLayer()->GetPrimAtPath(control.GetPath());
+            CHECK(owner);
+            if (owner)
+                owner->RemoveProperty(owner->GetPropertyAtPath(dial.GetPath()));
+            step("keyed dial, the first key gone");
         }
     }
     UsdStageRefPtr stage = UsdStage::Open(examples + "/06_LatticeBulge.usda");
