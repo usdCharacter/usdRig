@@ -13,6 +13,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 struct RigExecValueOverride;
+struct RigExecHeldEdit;
 struct RigExecRigPose;
 class RigExecBakedProgram;
 class RigExecRigEvaluator;
@@ -66,6 +67,8 @@ public:
     void UpstreamInputsChanging(
         RigExecRigEvaluator &,
         const std::vector<RigExecValueOverride> &inputs) override;
+    void HeldEditsChanging(RigExecRigEvaluator &,
+                           const std::vector<RigExecHeldEdit> &edits) override;
     RigExecInputReplayCompileCall Compile(const std::vector<std::string> *);
     void CompileResult(const RigExecInputReplayCompileCall &, bool,
                        const std::vector<std::string> *);

@@ -18,7 +18,8 @@
 // sculpt session's own evaluator. It also duplicates, turns off, removes,
 // undoes and redoes, turns whole deformers off and on, makes a combination,
 // undoes, redoes, changes, turns off, clears and removes it, then sculpts
-// with one shape in hand and with five, and edits 20 shapes at once. --rows
+// with one shape in hand and with five, and edits 20 shapes at once. A stroke
+// held on the evaluator is timed first, beside the same one authored. --rows
 // keeps the rows whose name holds TEXT, and nothing after them. --refill makes
 // the edit room anew beside the evaluator instead (roomRefill.h): what that
 // takes, what taking it over costs, and how soon it is given up.
@@ -114,6 +115,35 @@ Row(const char *name, RigExecRigEvaluator &evaluator, int rounds,
                 Median(author), Median(evaluate), Name(disposition),
                 evaluator.GetBakedProgramBuildCount() - builds,
                 valid ? "" : "  INVALID");
+}
+
+/// A stroke at \p count points of \p sample, held (SetHeldEdits) and then
+/// authored: the call, and the evaluation that shows it, beside one that has
+/// nothing to do.
+void
+HeldRows(const UsdStageRefPtr &stage, RigExecRigEvaluator &evaluator,
+         const SdfPath &sample, int count, int rounds)
+{
+    const auto dab = [&](int round) {
+        RigExecHeldEdit edit;
+        edit.target = sample;
+        for (int i = 0; i < count; ++i) {
+            edit.points.push_back(i);
+            edit.offsets.push_back(GfVec3f(0, 0.01f * float(round + 1), 0));
+        }
+        return edit;
+    };
+    const std::string points = std::to_string(count) + " points";
+    Row((points + ", held").c_str(), evaluator, rounds,
+        [&](int round) { evaluator.SetHeldEdits({dab(round)}); });
+    evaluator.SetHeldEdits({});
+    Row((points + ", authored").c_str(), evaluator, rounds, [&](int round) {
+        const RigExecHeldEdit edit = dab(round);
+        RigExecShapeDeltas deltas;
+        deltas.indices = edit.points;
+        deltas.offsets = edit.offsets;
+        RigExecAddShapeDeltas(stage, sample, deltas);
+    });
 }
 
 #ifndef RIGEXEC_BENCH_NO_POSED
@@ -274,6 +304,21 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
     if (!evaluator.Compile() || !evaluator.Evaluate(time).valid) {
         std::printf("the rig does not evaluate\n");
         return 1;
+    }
+    if (rows.empty() || std::string("held").find(rows) != std::string::npos) {
+        std::printf("a stroke of one shape (medians, ms)\n%-34s %9s %9s\n", "",
+                    "edit", "evaluate");
+        Row("nothing", evaluator, rounds, [](int) {});
+        for (const RigExecShapeInfo &shape : shapes) {
+            const RigExecShapeSampleInfo &last = shape.samples.back();
+            if (!last.source.IsPrimPath()) {
+                continue;
+            }
+            for (const int count : {1, 100, 1000, 5000}) {
+                HeldRows(stage, evaluator, last.path, count, rounds);
+            }
+            break;
+        }
     }
     evaluator.SetProfilingEnabled(true);
 #ifndef RIGEXEC_BENCH_NO_POSED
@@ -763,6 +808,11 @@ main(int argc, char **argv)
     Row("sparse: 5k dab, points grow", evaluator, rounds, [&](int round) {
         RigExecAddShapeDeltas(stage, samples[2], dab(round));
     });
+    Row("sparse: 5k dab, held", evaluator, rounds, [&](int round) {
+        const RigExecShapeDeltas deltas = dab(round);
+        evaluator.SetHeldEdits({{samples[2], deltas.indices, deltas.offsets}});
+    });
+    evaluator.SetHeldEdits({});
     Row("dense: 5k dab in target points", evaluator, rounds, [&](int round) {
         const RigExecShapeDeltas deltas = dab(round);
         VtVec3fArray next;

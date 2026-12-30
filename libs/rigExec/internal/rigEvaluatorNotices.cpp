@@ -1115,17 +1115,17 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
         ++_stageStructureSerial;
     }
     _LogValueEdit(notice);
+    if (!_rigState.StructureDirty())
+        _PlaceHeldEdits();
 }
 
 void
 RigExecRigEvaluator::_LogValueEdit(const UsdNotice::ObjectsChanged &notice)
 {
-    constexpr size_t kMaxValueEdits = 64;
     const bool absorbed =
         _rigState.lastNoticeDisposition == RigExecNoticeDisposition::Patched ||
         _rigState.lastNoticeDisposition == RigExecNoticeDisposition::Edited;
-    _ValueEdit edit;
-    edit.serial = _stageEditSerial;
+    std::vector<SdfPath> paths;
     // A property resync -- a spec appearing or going away under a value, as
     // a first key or its undo does -- names its path like a value edit. A
     // read reaching a property that did not exist lists that path among its
@@ -1136,7 +1136,7 @@ RigExecRigEvaluator::_LogValueEdit(const UsdNotice::ObjectsChanged &notice)
             break;
         }
         covered = path.IsPropertyPath();
-        edit.paths.push_back(path);
+        paths.push_back(path);
     }
     // Changed info on a PRIM -- an `over` authored above a first value, or
     // metadata -- moves no attribute value: every field that could change
@@ -1149,13 +1149,23 @@ RigExecRigEvaluator::_LogValueEdit(const UsdNotice::ObjectsChanged &notice)
             continue;
         }
         covered = path.IsPropertyPath();
-        edit.paths.push_back(path);
+        paths.push_back(path);
     }
     if (!covered) {
         _valueEdits.clear();
         _valueEditsFloor = _stageEditSerial;
         return;
     }
+    _NoteValueEdit(std::move(paths));
+}
+
+void
+RigExecRigEvaluator::_NoteValueEdit(std::vector<SdfPath> paths)
+{
+    constexpr size_t kMaxValueEdits = 64;
+    _ValueEdit edit;
+    edit.serial = _stageEditSerial;
+    edit.paths = std::move(paths);
     if (_valueEdits.size() == kMaxValueEdits) {
         _valueEditsFloor = _valueEdits.front().serial;
         _valueEdits.erase(_valueEdits.begin());

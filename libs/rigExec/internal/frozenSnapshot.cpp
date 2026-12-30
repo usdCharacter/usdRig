@@ -223,6 +223,7 @@ _CloneImpl(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     D.windowOfOp = src.windowOfOp;
     D.replacedValues = src.replacedValues;
     D.repinSeeds = src.repinSeeds;
+    D.held = src.held;
     D.walkSteps = src.walkSteps;
     D.steps = src.steps;
     // The steps' output travels with them, so the set of the steps holding

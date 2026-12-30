@@ -156,6 +156,9 @@ RigExecBakeToBinary(RigExecRigEvaluator &evaluator, const RigExecBakeOpts &opts,
     if (evaluator.HasInteractiveOverrides()) {
         return Fail("cannot bake with interactive overrides standing");
     }
+    if (!evaluator.GetHeldEdits().empty()) {
+        return Fail("cannot bake with held edits standing");
+    }
     const RigExecBakedProgram *standing = evaluator.GetBakedProgram();
     if (!standing) {
         return Fail("no baked program standing to capture from");

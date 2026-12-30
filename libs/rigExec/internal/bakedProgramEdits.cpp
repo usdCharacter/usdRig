@@ -1255,7 +1255,7 @@ RigExecBakedProgram::SetOverrides(
         // so an override on their source is placed by that same overlay.
         // It carries no number, so the leaf sampler compares its value.
         if (B.resolvedRoutedPrims.count(o.prim) ||
-            RigExecBakedHasExternalInputRoute(B, path) ||
+            RigExecBakedHasMoverInputRoute(B, path) ||
             _ConnectedSources(B).count(path)) {
             B.routedOverrides[path] = o.value;
             continue;

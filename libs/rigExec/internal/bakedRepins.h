@@ -54,6 +54,17 @@ bool RigExecBakedDecideRepins(const RigExecBakedProgramImpl &program,
 bool RigExecBakedApplyRepins(RigExecBakedProgramImpl *program,
                              const std::vector<RigExecBakedRepin> &repins);
 
+/// The op sample of \p revision that holds sample \p sample of channel
+/// \p channel, authored numbers, or -1: Build orders a channel's samples by
+/// activation.
+int
+RigExecBakedOpSampleOf(const RigExecBakedProgramImpl::GeomRevision &revision,
+                       int channel, int sample);
+
+/// Has every leaf reading \p path sample it again.
+void RigExecBakedMarkPath(RigExecBakedProgramImpl *program,
+                          const pxr::SdfPath &path);
+
 /// Has the next run run op chain \p chain: its head, then every range over
 /// the plan.
 void RigExecBakedSeedChain(RigExecBakedProgramImpl *program, uint32_t chain);
