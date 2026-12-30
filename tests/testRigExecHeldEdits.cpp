@@ -232,11 +232,16 @@ struct Session {
             evaluator->cpuReference = true;
             const RigExecRigPose walk = evaluator->Evaluate(time);
             evaluator->cpuReference = false;
-            CHECK(!walk.movedPropertiesCpu.empty());
-            if (walk.comparisonMismatches) {
+            CHECK(walk.referenceAgreements && !walk.comparisonMismatches);
+            if (walk.referenceMismatches) {
                 ++failures;
-                std::printf("FAIL %s: %zu mismatch(es) with the walk\n",
-                            what.c_str(), walk.comparisonMismatches);
+                std::printf("FAIL %s, time %s: %zu mismatch(es) with the walk"
+                            ": %s\n",
+                            what.c_str(), TfStringify(time).c_str(),
+                            walk.referenceMismatches,
+                            walk.diagnostics.empty()
+                                ? ""
+                                : walk.diagnostics.back().c_str());
             }
         }
     }
