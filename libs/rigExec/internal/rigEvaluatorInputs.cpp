@@ -230,6 +230,35 @@ _IsPoseInputSeed(const UsdAttribute &attribute)
            bool(definition.GetAttributeDefinition(attribute.GetName()));
 }
 
+std::set<size_t>
+_PointCardinalities(const UsdAttribute &points)
+{
+    std::set<size_t> cardinalities;
+    if (!points) {
+        return cardinalities;
+    }
+    VtVec3fArray value;
+    bool resolved = false;
+    if (points.GetResolveInfo(UsdTimeCode::Default()).GetSource() ==
+            UsdResolveInfoSourceDefault &&
+        points.Get(&value, UsdTimeCode::Default())) {
+        cardinalities.insert(value.size());
+        resolved = true;
+    }
+    std::vector<double> times;
+    points.GetTimeSamples(&times);
+    for (double sampleTime : times) {
+        if (points.Get(&value, UsdTimeCode(sampleTime))) {
+            cardinalities.insert(value.size());
+            resolved = true;
+        }
+    }
+    if (!resolved && points.Get(&value, UsdTimeCode::Default())) {
+        cardinalities.insert(value.size());
+    }
+    return cardinalities;
+}
+
 int
 _SampleState(const UsdAttribute &attribute)
 {

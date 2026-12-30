@@ -261,6 +261,12 @@ bool _IsPoseInputSeed(const UsdAttribute &attribute);
 /// structure, beside its type and sample count: whether a value is authored,
 /// whether it is blocked, and its variability.
 int _SampleState(const UsdAttribute &attribute);
+/// The sizes a points attribute has, which is all the structure digest
+/// writes of it: at its default where that is what it resolves to, at each
+/// of its time samples, and at its default after all where neither gave
+/// one. Empty for no attribute. A set, so another sample of a size it has
+/// is no other structure.
+std::set<size_t> _PointCardinalities(const UsdAttribute &points);
 /// Whether \p name is one of the numeric transform channels, whose values
 /// a notice may bring without the structure digest being asked
 /// (_NoticeIsAvarValuesOnly).
