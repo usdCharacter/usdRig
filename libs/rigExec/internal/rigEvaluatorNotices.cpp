@@ -100,12 +100,7 @@ _NoticeIsAvarValuesOnly(const UsdNotice::ObjectsChanged &notice)
     // baked program captures the sign once per slot and only a recompile
     // can move it.
     const auto isChannel = [](const TfToken &name) {
-        for (const TfToken &avar : _kAvarChannels) {
-            if (name == avar) {
-                return true;
-            }
-        }
-        return false;
+        return _IsAvarValueChannel(name);
     };
     bool sawAvar = false;
     for (const SdfPath &path : notice.GetResyncedPaths()) {
@@ -161,6 +156,17 @@ _IsDigestDiscoveredType(const TfToken &type)
 
 namespace evaluatorDetail {
 
+bool
+_IsAvarValueChannel(const TfToken &name)
+{
+    for (const TfToken &avar : _kAvarChannels) {
+        if (name == avar) {
+            return true;
+        }
+    }
+    return false;
+}
+
 _CertainStructuralCounts *
 _CertainStructuralVerifyCounts()
 {
@@ -211,6 +217,74 @@ RigExecRigEvaluator::_NoticeRewiresChannel(
         const UsdAttribute attribute =
             _stage ? _stage->GetAttributeAtPath(path) : UsdAttribute();
         if (attribute && attribute.HasAuthoredConnections()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a property the notice names has another type, number of time
+// samples or sample state than the digest wrote of it. A notice of nothing
+// but a channel's values can be that: a default given over the samples of
+// a channel something is connected to makes their number 0.
+bool
+RigExecRigEvaluator::_NoticeMovesCountedSamples(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    using SampleRead = _CertainFootprint::SampleRead;
+    const auto moved = [this](const SdfPath &path) {
+        if (!path.IsPropertyPath()) {
+            return false;
+        }
+        const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
+        for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
+            const auto found = certain.sampleCountReads.find(path);
+            if (found == certain.sampleCountReads.end()) {
+                continue;
+            }
+            const bool live = found->second.samples == SampleRead::kLive;
+            SampleRead now;
+            if (attribute) {
+                now.type = attribute.GetTypeName().GetAsToken();
+                now.samples =
+                    live ? SampleRead::kLive : attribute.GetNumTimeSamples();
+                if (found->second.state >= 0) {
+                    now.state = _SampleState(attribute);
+                }
+            }
+            if (!(now == found->second)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!_stage || !_rigState.digestGate.valid) {
+        return false;
+    }
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        if (moved(path)) {
+            return true;
+        }
+    }
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+        if (moved(path)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool
+RigExecRigEvaluator::DigestCountsSamplesOf(const SdfPath &attribute) const
+{
+    const _DigestGate &gate = _rigState.digestGate;
+    if (!gate.valid) {
+        return true;
+    }
+    for (const _CertainFootprint &certain : gate.certain) {
+        const auto found = certain.sampleCountReads.find(attribute);
+        if (found != certain.sampleCountReads.end() &&
+            found->second.samples != _CertainFootprint::SampleRead::kLive) {
             return true;
         }
     }
@@ -556,8 +630,11 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             if (found == certain.sampleCountReads.end()) {
                 continue;
             }
-            if (std::find(fields.begin(), fields.end(), kSamples) !=
-                fields.end()) {
+            // Of a live channel the digest wrote no count at all.
+            using SampleRead = _CertainFootprint::SampleRead;
+            const bool live = found->second.samples == SampleRead::kLive;
+            if (!live && std::find(fields.begin(), fields.end(), kSamples) !=
+                             fields.end()) {
                 return true;
             }
             // A default given over samples in a weaker layer, or taken
@@ -565,7 +642,8 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             _CertainFootprint::SampleRead now;
             if (attribute) {
                 now.type = attribute.GetTypeName().GetAsToken();
-                now.samples = attribute.GetNumTimeSamples();
+                now.samples =
+                    live ? SampleRead::kLive : attribute.GetNumTimeSamples();
                 if (found->second.state >= 0)
                     now.state = _SampleState(attribute);
             }
@@ -630,6 +708,7 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     for (const SdfPath &path : notice.GetResyncedPaths()) {
         if (!path.IsPropertyPath() || valueRead(path) || !_bakedProgram ||
             !(replaced.count(path) || _bakedProgram->ReadsLive(path) ||
+              _bakedProgram->ReadsThroughQueries(path) ||
               _bakedProgram->IsPatchableAvarPath(path))) {
             return false;
         }
@@ -1204,8 +1283,10 @@ RigExecRigEvaluator::_ClassifyNotice(
                 RigExecProjectorMeshCaptureAffected(notice,
                                                     revision.binding.base))
                 verdict.captureMoved = true;
-    verdict.avarValuesOnly =
-        _NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice);
+    // ... nor one that moves a number of time samples the digest wrote.
+    verdict.avarValuesOnly = _NoticeIsAvarValuesOnly(notice) &&
+                             !_NoticeRewiresChannel(notice) &&
+                             !_NoticeMovesCountedSamples(notice);
     // ... unless the avar the notice names is one a property chain READS.
     //
     // A chain's inputs:value may be connected to a control's avar -- that is

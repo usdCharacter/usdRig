@@ -874,6 +874,11 @@ public:
         const UsdNotice::ObjectsChanged &notice,
         std::vector<SdfPath> *patchedPaths = nullptr) const;
 
+    /// Whether the structure digest wrote how many time samples
+    /// \p attribute has, so that one coming or going may be structure.
+    /// True while no digest stands.
+    bool DigestCountsSamplesOf(const SdfPath &attribute) const;
+
     /// The last notice's disposition and patched paths, as classified when
     /// the notice handler ran. None/empty before any notice, or when the
     /// last notice found no program.
@@ -1183,6 +1188,10 @@ private:
         /// And the count: a default given over samples in a weaker layer,
         /// or taken away again, moves it and names no sample.
         struct SampleRead {
+            /// Written of an animation channel a bake reads each frame
+            /// whatever it holds (RigExecBakedIsLiveChannel): the digest
+            /// wrote no count of it, so no sample moves it.
+            static constexpr size_t kLive = size_t(-1);
             TfToken type;
             size_t samples = 0;
             /// Where the digest wrote more of the attribute than that:
@@ -1352,6 +1361,8 @@ private:
     /// Whether a property \p notice resyncs is connected, or was when the
     /// digest was written: a channel's spec that goes names no field.
     bool _NoticeRewiresChannel(const UsdNotice::ObjectsChanged &notice) const;
+    bool
+    _NoticeMovesCountedSamples(const UsdNotice::ObjectsChanged &notice) const;
     /// Notes the paths of a digest-suspect \p notice that could make the
     /// edit certainly structural, for _EditIsCertainlyStructural to judge at
     /// the next settle.

@@ -689,6 +689,81 @@ TestPatched()
     std::printf("  strokes taken in place\n");
 }
 
+// A stroke that changes the list beside the first keys of a dial, one straight
+// after the other in both orders, with a pose between them and without. Both
+// are values, and what stands is what a compile makes of the stage.
+void
+TestStrokeBesideKeys()
+{
+    TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "3");
+    const std::vector<double> stroke{0,    0,   0,     0.5, 0.25, 1,
+                                     0.75, 0.5, 0.125, 0,   0,    0};
+    const UsdTimeCode times[] = {UsdTimeCode::Default(), 1.0, 2.0, 3.0};
+    for (const char *const dial :
+         {"/Asset/Rig/Controls/Driver.avars:ty",
+          "/Asset/Rig/Movers/Wire.inputs:dropoffDistance"})
+        for (const bool first : {false, true})
+            for (const bool between : {false, true}) {
+                Rig rig;
+                RigExecRigEvaluator &evaluator = *rig.evaluator;
+                const size_t builds = evaluator.GetBakedProgramBuildCount();
+                const UsdAttribute keyed =
+                    rig.stage->GetAttributeAtPath(SdfPath(dial));
+                const auto same = [&](const char *what) {
+                    RigExecRigEvaluator fresh(rig.stage, kRig);
+                    CHECK(fresh.Compile());
+                    for (const UsdTimeCode time : times)
+                        if (!Same(Points(evaluator.Evaluate(time)),
+                                  Points(fresh.Evaluate(time)))) {
+                            ++failures;
+                            std::printf("FAIL %s, %s first %d between %d\n",
+                                        what, dial, first, between);
+                        }
+                    CHECK(evaluator.GetSkippedOperations().empty());
+                    CHECK(evaluator.GetCompiledRigSignature() ==
+                          fresh.GetCompiledRigSignature());
+                    if (evaluator.GetBakedProgramBuildCount() != builds) {
+                        ++failures;
+                        std::printf("FAIL %s, %s first %d between %d: built\n",
+                                    what, dial, first, between);
+                    }
+                };
+                const SdfLayerRefPtr over = rig.stage->GetSessionLayer();
+                const auto key = [&](double time, double value) {
+                    rig.stage->SetEditTarget(over);
+                    if (keyed.GetTypeName() == SdfValueTypeNames->Float)
+                        CHECK(keyed.Set(float(value), time));
+                    else
+                        CHECK(keyed.Set(value, time));
+                    rig.stage->SetEditTarget(rig.layer);
+                };
+                const VtVec3fArray before =
+                    Points(evaluator.Evaluate(times[1]));
+                const auto was = Values(rig, {kWeight, kBind.GetPrimPath()});
+                if (first)
+                    key(1, 5);
+                else
+                    rig.Edit(Op::Values, stroke);
+                if (between)
+                    same("the one");
+                if (first)
+                    rig.Edit(Op::Values, stroke);
+                else
+                    key(1, 5);
+                same("the other");
+                CHECK(!Same(Points(evaluator.Evaluate(times[1])), before));
+                key(3, 9);
+                Put(rig, was);
+                same("a second key and the stroke undone");
+                rig.Edit(Op::Values, stroke);
+                over->GetPrimAtPath(keyed.GetPrimPath())
+                    ->RemoveProperty(over->GetPropertyAtPath(keyed.GetPath()));
+                same("a stroke again and the keys gone");
+            }
+    TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
+    std::printf("  a stroke beside a dial's first keys\n");
+}
+
 // Two wires of one weight, of one set of coordinates, or of both.
 void
 TestShared()
@@ -885,6 +960,7 @@ main()
     RigExecRegisterScene();
     TestStrokes();
     TestPatched();
+    TestStrokeBesideKeys();
     TestStrokesOn();
     TestRest();
     TestPairs();
