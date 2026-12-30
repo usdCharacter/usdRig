@@ -379,6 +379,100 @@ Firsts(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &under,
     return 0;
 }
 
+/// Everyday keying of one channel, \p avar, in the session layer: a first
+/// key, a second at another time, a key changed, and the undo of each, the
+/// last one taking the spec away. What the next evaluation costs after
+/// each, the median of \p rounds times through, and what the evaluator made
+/// of the notice the first time. \p sampled: over time samples the root
+/// layer holds of the channel before the first compile.
+int
+Keying(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &avar,
+       bool room, bool sampled, int rounds)
+{
+    const SdfLayerHandle session = stage->GetSessionLayer();
+    UsdAttribute a = stage->GetAttributeAtPath(avar);
+    if (!a) {
+        std::printf("no attribute %s\n", avar.GetText());
+        return 1;
+    }
+    VtValue held;
+    a.Get(&held);
+    const TfType type = a.GetTypeName().GetType();
+    const double base = held.IsHolding<float>()
+                            ? double(held.UncheckedGet<float>())
+                        : held.IsHolding<double>() ? held.UncheckedGet<double>()
+                                                   : 0.0;
+    if (sampled) {
+        stage->SetEditTarget(stage->GetRootLayer());
+        for (const double time : {1.0, 5.0, 9.0})
+            a.Set(held, UsdTimeCode(time));
+    }
+    RigExecRigEvaluator evaluator(stage, rig);
+    evaluator.SetEditRoom(room);
+    const UsdTimeCode rest =
+        sampled ? UsdTimeCode(5.0) : UsdTimeCode::Default();
+    std::vector<std::string> remarks;
+    if (!evaluator.Compile(&remarks) || !evaluator.Evaluate(rest).valid) {
+        std::printf("the rig does not compile or pose\n");
+        return 1;
+    }
+    stage->SetEditTarget(session);
+    const auto curve = [&](const std::vector<std::pair<double, double>> &keys) {
+        TsSpline spline(type);
+        for (const auto &[time, shift] : keys) {
+            TsKnot knot(type);
+            knot.SetTime(time);
+            if (type == TfType::Find<float>())
+                knot.SetValue(float(base + shift));
+            else
+                knot.SetValue(base + shift);
+            spline.SetKnot(knot);
+        }
+        return spline;
+    };
+    const TsSpline one = curve({{2.0, 0.0}});
+    const TsSpline two = curve({{2.0, 0.0}, {7.0, 0.01}});
+    const TsSpline changed = curve({{2.0, 0.0}, {7.0, 0.02}});
+    const std::vector<std::pair<const char *, std::function<void()>>> steps = {
+        {"a first key", [&] { a.SetSpline(one); }},
+        {"a second key", [&] { a.SetSpline(two); }},
+        {"a key changed", [&] { a.SetSpline(changed); }},
+        {"undo: the key as it was", [&] { a.SetSpline(two); }},
+        {"undo: the second key gone", [&] { a.SetSpline(one); }},
+        {"undo: the first key gone", [&] {
+             session->GetPrimAtPath(a.GetPrimPath())
+                 ->RemoveProperty(session->GetAttributeAtPath(a.GetPath()));
+         }}};
+    std::vector<std::vector<double>> took(steps.size());
+    std::vector<std::string> said(steps.size());
+    std::vector<size_t> built(steps.size(), 0);
+    for (int round = 0; round < rounds; ++round) {
+        for (size_t i = 0; i < steps.size(); ++i) {
+            const size_t builds = evaluator.GetBakedProgramBuildCount();
+            steps[i].second();
+            std::string now = Name(evaluator.GetLastNoticeDisposition());
+            if (RigExecEvaluatorTesting::StructureDirty(evaluator))
+                now += ", digest";
+            took[i].push_back(Milliseconds([&] { evaluator.Evaluate(rest); }));
+            if (evaluator.GetBakedProgramBuildCount() != builds)
+                ++built[i];
+            if (round == 0)
+                said[i] = now;
+        }
+    }
+    std::printf("%s, over %s, %d rounds\n", avar.GetText(),
+                sampled ? "time samples" : "a default", rounds);
+    for (size_t i = 0; i < steps.size(); ++i) {
+        std::vector<double> sorted = took[i];
+        std::sort(sorted.begin(), sorted.end());
+        std::printf("  %-28s median %8.1f ms, worst %8.1f ms, first round "
+                    "%8.1f ms (%s); a program built in %zu of %d\n",
+                    steps[i].first, sorted[sorted.size() / 2], sorted.back(),
+                    took[i][0], said[i].c_str(), built[i], rounds);
+    }
+    return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -387,6 +481,7 @@ main(int argc, char **argv)
     std::string file, rig, mesh, avar;
     int rounds = 200, threads = 0;
     bool room = false, writes = false, knotsOnly = false, firsts = false;
+    bool keying = false;
     bool sampled = false, asValue = false;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string flag = argv[i], value = argv[i + 1];
@@ -404,6 +499,7 @@ main(int argc, char **argv)
             writes = value != "0";
             knotsOnly = value == "knots";
             firsts = value == "firsts";
+            keying = value == "keying";
         } else if (flag == "--over") {
             sampled = value == "samples";
         } else if (flag == "--first") {
@@ -421,6 +517,12 @@ main(int argc, char **argv)
     }
     if (threads > 0) {
         WorkSetConcurrencyLimit(unsigned(threads));
+    }
+    if (keying) {
+        const UsdStageRefPtr each = UsdStage::Open(file);
+        return each ? Keying(each, SdfPath(rig), SdfPath(avar), room, sampled,
+                             rounds == 200 ? 7 : rounds)
+                    : 1;
     }
     if (firsts) {
         const UsdStageRefPtr each = UsdStage::Open(file);
