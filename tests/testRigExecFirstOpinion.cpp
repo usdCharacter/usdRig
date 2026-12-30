@@ -16,7 +16,10 @@
 #include "pxr/base/ts/spline.h"
 #include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/changeBlock.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/sdf/layerOffset.h"
 #include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/reference.h"
 
 #include <cstring>
 
@@ -56,14 +59,16 @@ Value(const UsdAttribute &avar, float value)
 }
 
 /// What the weaker layer holds for the avar before the stronger one speaks.
-enum class Under { Default, Samples, Spline };
+/// Brought: nothing given here, the file brought what it holds.
+enum class Under { Default, Samples, Spline, Brought };
 
 const char *
 Name(Under under)
 {
     return under == Under::Default   ? "a default"
            : under == Under::Samples ? "time samples"
-                                     : "a spline";
+           : under == Under::Spline  ? "a spline"
+                                     : "what the file brought";
 }
 
 struct Counts {
@@ -88,7 +93,8 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
         const bool suspect =
             RigExecEvaluatorTesting::StructureDirty(living.Evaluator());
         if (std::getenv("RIGEXEC_TEST_TRACE"))
-            std::printf("step %s%s%s\n", at.c_str(), name.c_str(),
+            std::printf("step %s%s: disposition %d%s\n", at.c_str(),
+                        name.c_str(), int(living.Disposition()),
                         suspect ? " (left to the digest)" : "");
         living.Step(at + name);
         snapshot.Check(at + name);
@@ -108,6 +114,13 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
         if (dial && built) {
             ++failures;
             std::printf("FAIL %s%s: compiled\n", at.c_str(), name.c_str());
+        }
+        // And over what the file brought, read through a query, nothing a
+        // layer says of the value asks the digest either.
+        if (read && under == Under::Brought && suspect) {
+            ++failures;
+            std::printf("FAIL %s%s: left to the structure digest\n", at.c_str(),
+                        name.c_str());
         }
     };
     // What the weaker layer holds.
@@ -133,7 +146,7 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
                 prim->RemoveProperty(spec);
     };
     std::vector<SdfLayerRefPtr> history{s.Copy()};
-    const std::vector<std::pair<const char *, std::function<void()>>> edits = {
+    std::vector<std::pair<const char *, std::function<void()>>> edits = {
         {"a first value", [&] { avar.Set(Value(avar, 0.3f)); }},
         {"a value over it", [&] { avar.Set(Value(avar, 0.55f)); }},
         {"the value gone", gone},
@@ -145,7 +158,13 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
          [&] { avar.Set(Value(avar, 0.35f), UsdTimeCode(3.0)); }},
         {"a second sample",
          [&] { avar.Set(Value(avar, 0.6f), UsdTimeCode(6.0)); }},
-        {"the samples gone", gone}};
+        {"the samples gone", gone},
+        {"a value blocked", [&] { avar.Block(); }},
+        {"the block gone", gone}};
+    // RIGEXEC_TEST_SHORT: the first four only, for a character whose every
+    // step takes a minute.
+    if (std::getenv("RIGEXEC_TEST_SHORT"))
+        edits.resize(4);
     // The first three, and the undo and redo that stay among them, write
     // nothing but a default.
     for (size_t i = 0; i < edits.size(); ++i) {
@@ -320,6 +339,216 @@ TestStructure(bool solved)
     living.Step("a dial retyped in the stronger layer");
 }
 
+/// A layer of time samples for \p avars, as baked or imported animation
+/// holds them, at 1, 5 and 9 of its own time.
+SdfLayerRefPtr
+Animation(const std::vector<UsdAttribute> &avars)
+{
+    const SdfLayerRefPtr layer = SdfLayer::CreateAnonymous("animation.usda");
+    for (const UsdAttribute &avar : avars) {
+        const SdfPrimSpecHandle prim =
+            SdfCreatePrimInLayer(layer, avar.GetPrimPath());
+        CHECK(prim);
+        CHECK(SdfAttributeSpec::New(prim, avar.GetName().GetString(),
+                                    avar.GetTypeName(), SdfVariabilityVarying,
+                                    avar.IsCustom()));
+        for (const double time : {1.0, 5.0, 9.0})
+            layer->SetTimeSample(avar.GetPath(), time,
+                                 Value(avar, float(0.08 * time)));
+    }
+    return layer;
+}
+
+/// How the animation reaches the stage.
+enum class Arc { Sublayer, Reference };
+
+/// A root layer that holds nothing of its own over \p animation over
+/// \p character, both two frames later than their own time: as sublayers,
+/// or as the sublayers of an asset its </Char> references. \p kept: what
+/// has to outlive the stage.
+SdfLayerRefPtr
+Shot(Arc arc, const SdfLayerRefPtr &animation, const SdfLayerHandle &character,
+     std::vector<SdfLayerRefPtr> *kept)
+{
+    const SdfLayerRefPtr root = SdfLayer::CreateAnonymous("shot.usda");
+    const std::vector<std::string> layers = {animation->GetIdentifier(),
+                                             character->GetIdentifier()};
+    kept->push_back(animation);
+    kept->push_back(root);
+    if (arc == Arc::Sublayer) {
+        root->SetSubLayerPaths(layers);
+        root->SetSubLayerOffset(SdfLayerOffset(2.0), 0);
+        return root;
+    }
+    const SdfLayerRefPtr asset = SdfLayer::CreateAnonymous("asset.usda");
+    asset->SetSubLayerPaths(layers);
+    kept->push_back(asset);
+    const SdfPrimSpecHandle prim = SdfCreatePrimInLayer(root, SdfPath("/Char"));
+    CHECK(prim);
+    prim->GetReferenceList().Prepend(SdfReference(
+        asset->GetIdentifier(), SdfPath("/Char"), SdfLayerOffset(2.0)));
+    return root;
+}
+
+/// The everyday order: the animation is in the file before the rig is
+/// first compiled, and then a layer gives its first opinion over it. On a
+/// free control's channel, on one a chain's mover is connected to, and on
+/// the dials; \p held: with held interpolation.
+void
+TestBrought(Arc arc, bool held)
+{
+    Rig rig;
+    // A channel something is connected to.
+    const UsdAttribute reach = rig.s.stage->GetAttributeAtPath(
+        kWrist.AppendProperty(TfToken("avars:tx")));
+    CHECK(reach);
+    RigExecRigBuilder builder =
+        RigExecRigBuilder::Create(rig.s.stage, rig.s.rig);
+    CHECK(builder
+              .NewMoverChain("ReachWeight",
+                             rig.s.Shapes()[2].path.AppendProperty(kWeight))
+              .AddFloatMathMover("Reach", TfToken("multiply"), 0.02f)
+              .GetPrim()
+              .GetAttribute(TfToken("inputs:value"))
+              .SetConnections({reach.GetPath()}));
+    std::vector<SdfLayerRefPtr> kept;
+    const SdfLayerRefPtr root =
+        Shot(arc, Animation({rig.channel, reach, rig.dial, rig.pin, rig.idle}),
+             rig.s.stage->GetRootLayer(), &kept);
+    Scene s(root->GetIdentifier(), kShapeRig, kShapeMesh,
+            kShapeElbow.AppendProperty(TfToken("avars:rz")));
+    CHECK(s.stage);
+    if (held)
+        s.stage->SetInterpolationType(UsdInterpolationTypeHeld);
+    const auto here = [&](const UsdAttribute &avar) {
+        const UsdAttribute found = s.stage->GetAttributeAtPath(avar.GetPath());
+        CHECK(found && found.GetNumTimeSamples() == 3);
+        return found;
+    };
+    Living living(&s);
+    Snapshot snapshot(&living);
+    // On a sample, and after the last; the steps' own times lie among the
+    // samples, and the snapshot's 2 before the first.
+    living.moreTimes = {3.0, 14.0};
+    // Read each frame through a query, the program is not a compile's once
+    // the query is chosen again; it poses the same.
+    living.samePrograms = false;
+    const std::string how =
+        std::string(arc == Arc::Sublayer ? "in a sublayer" : "referenced") +
+        (held ? ", held" : "");
+    // \p value: no step compiles. \p quiet: none asks the digest either.
+    // Over animation the file brought, a first opinion still rebuilds the
+    // program: the poses are what is asked here.
+    for (const auto &[what, avar, value, quiet] :
+         std::vector<std::tuple<const char *, UsdAttribute, bool, bool>>{
+             {"a control's channel", here(rig.channel), false, false},
+             {"a channel a mover is connected to", here(reach), false, false},
+             {"a dial a weight reads", here(rig.dial), false, false},
+             {"a dial a chain's mover reads", here(rig.pin), false, false},
+             {"a dial nothing reads", here(rig.idle), false, false}}) {
+        Counts counts;
+        Opinions(s, living, snapshot, avar, Under::Brought, what, quiet, value,
+                 &counts);
+        std::printf("%s, %s: %zu of %zu steps compiled, %zu left to the "
+                    "digest\n",
+                    what, how.c_str(), counts.compiled, counts.steps,
+                    counts.suspect);
+    }
+    // The stronger layer muted under an opinion, and heard again.
+    const UsdAttribute channel = here(rig.channel);
+    const std::string session = s.stage->GetSessionLayer()->GetIdentifier();
+    channel.Set(Value(channel, 0.45f));
+    living.Step("a value to mute");
+    snapshot.Check("a value to mute");
+    s.stage->MuteLayer(session);
+    living.Step("the stronger layer muted");
+    snapshot.Check("the stronger layer muted");
+    s.stage->UnmuteLayer(session);
+    living.Step("the stronger layer heard again");
+    snapshot.Check("the stronger layer heard again");
+    // Saved and opened again, the file poses as the evaluator that lived
+    // through the edits does.
+    {
+        const SdfLayerRefPtr saved = SdfLayer::CreateAnonymous("saved.usda");
+        saved->TransferContent(s.stage->GetSessionLayer());
+        const SdfLayerRefPtr again = SdfLayer::CreateAnonymous("again.usda");
+        again->SetSubLayerPaths(
+            {saved->GetIdentifier(), root->GetIdentifier()});
+        const UsdStageRefPtr opened = UsdStage::Open(again);
+        CHECK(opened);
+        if (held)
+            opened->SetInterpolationType(UsdInterpolationTypeHeld);
+        RigExecRigEvaluator other(opened, kShapeRig);
+        CHECK(other.Compile(nullptr));
+        living.Against("saved and opened again", other,
+                       {UsdTimeCode::Default(), UsdTimeCode(2.0),
+                        UsdTimeCode(3.0), UsdTimeCode(5.0), UsdTimeCode(8.0),
+                        UsdTimeCode(14.0)});
+    }
+    // What is no value coming or going still rebuilds or asks the digest:
+    // metadata, a connection, another type, another variability, a prim.
+    const auto structure = [&](const char *name,
+                               const std::function<void()> &edit) {
+        const size_t builds = living.Evaluator().GetBakedProgramBuildCount();
+        edit();
+        const bool suspect =
+            RigExecEvaluatorTesting::StructureDirty(living.Evaluator());
+        const RigExecNoticeDisposition said = living.Disposition();
+        if (std::getenv("RIGEXEC_TEST_TRACE"))
+            std::printf("step %s: disposition %d%s\n", name, int(said),
+                        suspect ? " (left to the digest)" : "");
+        living.Step(name);
+        snapshot.Check(name);
+        if (!suspect && said != RigExecNoticeDisposition::Stale &&
+            said != RigExecNoticeDisposition::StampBumped &&
+            living.Evaluator().GetBakedProgramBuildCount() == builds) {
+            ++failures;
+            std::printf("FAIL %s: taken as a value\n", name);
+        }
+    };
+    const SdfLayerHandle strong = s.stage->GetSessionLayer();
+    const UsdAttribute pin = here(rig.pin), idle = here(rig.idle);
+    structure("a channel's metadata",
+              [&] { channel.SetDocumentation("a note"); });
+    structure("a connection on the channel",
+              [&] { channel.AddConnection(idle.GetPath()); });
+    structure("the connection cleared", [&] { channel.ClearConnections(); });
+    structure("a dial of another type", [&] {
+        SdfAttributeSpec::New(SdfCreatePrimInLayer(strong, pin.GetPrimPath()),
+                              pin.GetName().GetString(),
+                              SdfValueTypeNames->Double, SdfVariabilityVarying,
+                              /*custom=*/true);
+    });
+    structure("a dial of another variability", [&] {
+        SdfAttributeSpec::New(SdfCreatePrimInLayer(strong, idle.GetPrimPath()),
+                              idle.GetName().GetString(),
+                              SdfValueTypeNames->Float, SdfVariabilityUniform,
+                              /*custom=*/true);
+    });
+    structure("a prim under the control", [&] {
+        s.stage->DefinePrim(kWrist.AppendChild(TfToken("Added")),
+                            TfToken("Xform"));
+    });
+    if (const SdfPropertySpecHandle spec =
+            strong->GetPropertyAtPath(channel.GetPath()))
+        strong->GetPrimAtPath(channel.GetPrimPath())->RemoveProperty(spec);
+    living.Step("the channel's value gone");
+    snapshot.Check("the channel's value gone");
+    // A spec that states another type for a channel of the schema's is
+    // none of that: the schema's type stands, and the values with it.
+    CHECK(SdfAttributeSpec::New(
+        SdfCreatePrimInLayer(strong, channel.GetPrimPath()),
+        channel.GetName().GetString(), SdfValueTypeNames->Float,
+        SdfVariabilityVarying, /*custom=*/false));
+    CHECK(channel.GetTypeName() == SdfValueTypeNames->Double);
+    living.Step("a spec of another type on the channel");
+    snapshot.Check("a spec of another type on the channel");
+    std::printf("the snapshot: kept %zu, patched %zu, frozen %zu; warmed "
+                "frames served %zu\n",
+                snapshot.kept, snapshot.renewed, snapshot.frozen,
+                snapshot.served);
+}
+
 /// A character of a file: each of \p avars, over the three. One named with
 /// a `?` before it may be left to the digest or compile; the others are
 /// values.
@@ -327,13 +556,39 @@ void
 TestFile(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
          const SdfPath &bent, const std::vector<std::string> &avars)
 {
-    Scene s(file, rig, mesh, bent);
+    // RIGEXEC_TEST_BROUGHT: the avars hold time samples before the rig is
+    // first compiled, in a layer over the file, and that is all they are
+    // taken over.
+    const bool brought = std::getenv("RIGEXEC_TEST_BROUGHT") != nullptr;
+    std::vector<SdfLayerRefPtr> kept;
+    std::string opened = file;
+    if (brought) {
+        const UsdStageRefPtr bare = UsdStage::Open(file);
+        CHECK(bare);
+        std::vector<UsdAttribute> keyed;
+        for (const std::string &name : avars) {
+            const UsdAttribute avar = bare->GetAttributeAtPath(
+                SdfPath(name.substr(name[0] == '?' ? 1 : 0)));
+            CHECK(avar);
+            keyed.push_back(avar);
+        }
+        opened =
+            Shot(Arc::Sublayer, Animation(keyed), bare->GetRootLayer(), &kept)
+                ->GetIdentifier();
+    }
+    Scene s(opened, rig, mesh, bent);
     Living living(&s);
     Snapshot snapshot(&living);
+    if (brought) {
+        living.moreTimes = {3.0, 14.0};
+        living.samePrograms = false;
+    }
     // RIGEXEC_TEST_UNDER names the ones to take, where not all three.
     const char *only = std::getenv("RIGEXEC_TEST_UNDER");
-    for (const Under under : {Under::Default, Under::Samples, Under::Spline}) {
-        if (only && !std::strstr(only, Name(under)))
+    for (const Under under :
+         {Under::Default, Under::Samples, Under::Spline, Under::Brought}) {
+        if (brought != (under == Under::Brought) ||
+            (only && !std::strstr(only, Name(under))))
             continue;
         for (const std::string &name : avars) {
             const bool read = name[0] != '?';
@@ -507,8 +762,12 @@ main(int argc, char **argv)
     const std::vector<std::function<void()>> tests = {
         [] { TestOpinions(Under::Default); },
         [] { TestOpinions(Under::Samples); },
-        [] { TestOpinions(Under::Spline); }, [] { TestStructure(true); },
-        [] { TestStructure(false); }};
+        [] { TestOpinions(Under::Spline); },
+        [] { TestStructure(true); },
+        [] { TestStructure(false); },
+        [] { TestBrought(Arc::Sublayer, false); },
+        [] { TestBrought(Arc::Reference, false); },
+        [] { TestBrought(Arc::Sublayer, true); }};
     for (const auto &test : tests) {
         try {
             test();

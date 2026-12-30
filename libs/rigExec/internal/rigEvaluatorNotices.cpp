@@ -207,6 +207,57 @@ RigExecRigEvaluator::_NoticeRewiresChannel(
     return false;
 }
 
+// Whether a property the notice names has another type, number of time
+// samples or sample state than the digest wrote of it. A notice of nothing
+// but a channel's values can be that: a default given over the samples of
+// a channel something is connected to makes their number 0.
+bool
+RigExecRigEvaluator::_NoticeMovesCountedSamples(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    using SampleRead = _CertainFootprint::SampleRead;
+    const auto moved = [this](const SdfPath &path) {
+        if (!path.IsPropertyPath()) {
+            return false;
+        }
+        const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
+        for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
+            const auto found = certain.sampleCountReads.find(path);
+            if (found == certain.sampleCountReads.end()) {
+                continue;
+            }
+            const bool live = found->second.samples == SampleRead::kLive;
+            SampleRead now;
+            if (attribute) {
+                now.type = attribute.GetTypeName().GetAsToken();
+                now.samples =
+                    live ? SampleRead::kLive : attribute.GetNumTimeSamples();
+                if (found->second.state >= 0) {
+                    now.state = _SampleState(attribute);
+                }
+            }
+            if (!(now == found->second)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!_stage || !_rigState.digestGate.valid) {
+        return false;
+    }
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        if (moved(path)) {
+            return true;
+        }
+    }
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+        if (moved(path)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 RigExecNoticeDisposition
 RigExecRigEvaluator::ClassifyNoticeDisposition(
     const UsdNotice::ObjectsChanged &notice,
@@ -945,8 +996,10 @@ RigExecRigEvaluator::_ClassifyNotice(
                 RigExecProjectorMeshCaptureAffected(notice,
                                                     revision.binding.base))
                 verdict.captureMoved = true;
-    verdict.avarValuesOnly =
-        _NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice);
+    // ... nor one that moves a number of time samples the digest wrote.
+    verdict.avarValuesOnly = _NoticeIsAvarValuesOnly(notice) &&
+                             !_NoticeRewiresChannel(notice) &&
+                             !_NoticeMovesCountedSamples(notice);
     // ... unless the avar the notice names is one a property chain READS.
     //
     // A chain's inputs:value may be connected to a control's avar -- that is

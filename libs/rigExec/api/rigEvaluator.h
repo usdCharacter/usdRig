@@ -1298,6 +1298,8 @@ private:
     /// Whether a property \p notice resyncs is connected, or was when the
     /// digest was written: a channel's spec that goes names no field.
     bool _NoticeRewiresChannel(const UsdNotice::ObjectsChanged &notice) const;
+    bool
+    _NoticeMovesCountedSamples(const UsdNotice::ObjectsChanged &notice) const;
     /// Notes the paths of a digest-suspect \p notice that could make the
     /// edit certainly structural, for _EditIsCertainlyStructural to judge at
     /// the next settle.

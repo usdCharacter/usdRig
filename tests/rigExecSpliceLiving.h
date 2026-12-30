@@ -238,6 +238,8 @@ public:
         at("released", rest, {});
         at("at a time", UsdTimeCode(5), {});
         at("at another", UsdTimeCode(8), {});
+        for (const double time : moreTimes)
+            at("at a further time", UsdTimeCode(time), {});
         at("back", rest, {});
         const std::vector<RigExecShapeInfo> shapes = _scene->Shapes();
         // The newest of many: a few of a character's shapes stand for all.
@@ -295,6 +297,16 @@ public:
     /// program takes in place, a key on a free control, leaves it another
     /// program that poses the same.
     bool samePrograms = true;
+    /// Times a step poses at besides its own.
+    std::vector<double> moreTimes;
+    /// Holds the poses against \p other's, an evaluator of another stage
+    /// that is to hold the same: this one saved and opened again.
+    void Against(const std::string &name, RigExecRigEvaluator &other,
+                 const std::vector<UsdTimeCode> &times)
+    {
+        for (const UsdTimeCode time : times)
+            _Evaluate(name, "opened again", other, time, {}, false);
+    }
     /// Edits taken up without a compile, and steps the session sculpted at.
     size_t taken = 0, sculpted = 0;
     /// Why the others took a compile, as the evaluator says, with how often.
