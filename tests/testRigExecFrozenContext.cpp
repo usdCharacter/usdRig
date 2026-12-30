@@ -40,6 +40,8 @@
 #include "rigExecFrozenParity.h"
 #include "rigExecFrameRead.h"
 
+#include "pxr/base/ts/knot.h"
+#include "pxr/base/ts/spline.h"
 #include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/getenv.h"
 #include "pxr/base/tf/setenv.h"
@@ -11024,6 +11026,105 @@ TestAnAvarEditedBetweenFreezeSteps()
     CHECK(evaluator.GetBakedProgramBuildCount() == builds);
 }
 
+// A first key on a dial that only a mover's leaf reads, while a program is
+// frozen in steps: the key is taken as a value and no program is built, so
+// nothing but the freeze itself can see to it that the snapshot is of the
+// program after it. The projector's shader dial gets its first key, a second
+// one that makes it vary, and loses both, each between every two steps.
+void
+TestAMoverDialKeyedBetweenFreezeSteps(const std::string &examplesDir)
+{
+    UsdStageRefPtr stage = UsdStage::Open(
+        examplesDir + "/../tests/fixtures/projector_spaces.usda");
+    CHECK(stage);
+    if (!stage)
+        return;
+    const SdfPath rig("/ProjectorAsset/Rig");
+    const UsdPrim control =
+        stage->GetPrimAtPath(SdfPath("/ProjectorAsset/Rig/Controls/Space"));
+    const UsdPrim projector =
+        stage->GetPrimAtPath(SdfPath("/ProjectorAsset/Rig/Movers/InSpace"));
+    CHECK(control && projector);
+    if (!control || !projector)
+        return;
+    const UsdAttribute dial = control.CreateAttribute(
+        TfToken("avars:pupil"), SdfValueTypeNames->Float);
+    CHECK(dial.Set(0.3f));
+    projector
+        .CreateAttribute(TfToken("rigExec:shaderDialPrimvar"),
+                         SdfValueTypeNames->Token, false,
+                         SdfVariabilityUniform)
+        .Set(TfToken("keyedDials"));
+    projector.CreateRelationship(TfToken("rigExec:shaderDialSources"))
+        .SetTargets({dial.GetPath()});
+    const UsdTimeCode time(stage->GetStartTimeCode() + 2.0);
+    const double later = time.GetValue() + 3.0;
+    RigExecRigEvaluator evaluator(stage, rig);
+    CHECK(evaluator.Compile());
+    CHECK(evaluator.Evaluate(time).valid);
+    const size_t builds = evaluator.GetBakedProgramBuildCount();
+    stage->SetEditTarget(stage->GetSessionLayer());
+    const auto curve = [&](const std::vector<std::pair<double, float>> &at) {
+        TsSpline spline(TfType::Find<float>());
+        for (const auto &[at_time, value] : at) {
+            TsKnot knot(TfType::Find<float>());
+            knot.SetTime(at_time);
+            knot.SetValue(value);
+            knot.SetNextInterpolation(TsInterpLinear);
+            spline.SetKnot(knot);
+        }
+        return spline;
+    };
+    RigExecCancellationSource cancellation;
+    using State = RigExecProgramFreezer::State;
+    bool between = true;
+    int before = 0;
+    for (; between && before < 10000; ++before) {
+        for (int edit = 0; edit < 3; ++edit) {
+            RigExecProgramFreezer freezer;
+            std::shared_ptr<const RigExecFrozenProgram> frozen;
+            std::string error;
+            State state = State::Working;
+            for (int step = 0; step < before && state == State::Working; ++step)
+                state = freezer.Step(evaluator, 1e-6, &frozen, &error);
+            between = between && state == State::Working;
+            const float value = 0.5f + 0.05f * float(before % 7);
+            if (edit == 0) {
+                CHECK(dial.SetSpline(curve({{time.GetValue(), value}})));
+            } else if (edit == 1) {
+                CHECK(dial.SetSpline(
+                    curve({{time.GetValue(), value}, {later, 0.9f}})));
+            } else {
+                const SdfPrimSpecHandle owner =
+                    stage->GetSessionLayer()->GetPrimAtPath(control.GetPath());
+                CHECK(owner);
+                if (owner)
+                    owner->RemoveProperty(
+                        owner->GetPropertyAtPath(dial.GetPath()));
+            }
+            // Between the keys, where the second one makes the dial vary.
+            const UsdTimeCode asked(time.GetValue() + 1.0);
+            const RigExecRigPose live = evaluator.Evaluate(asked);
+            CHECK(live.valid);
+            if (state != State::Working)
+                continue;
+            state = freezer.Step(evaluator, 0.0, &frozen, &error);
+            CHECK(state == State::Done);
+            RigExecFrameInputs inputs;
+            CHECK(RigExecSampleFrameInputs(evaluator, asked, {}, &inputs,
+                                           &error));
+            CheckPosesBitIdentical("a mover's dial keyed between freeze steps",
+                                   live,
+                                   RunWarmingJob(&evaluator, rig, frozen,
+                                                 inputs, &cancellation,
+                                                 nullptr));
+        }
+    }
+    // Every place between two steps had its keys, and all were values.
+    CHECK(!between && before > 10);
+    CHECK(evaluator.GetBakedProgramBuildCount() == builds);
+}
+
 // Recomputed normals warm bit-identically in their authored layout:
 // faceVarying normals on a leftHanded mesh, one per corner, and
 // primvars:normals over a stale constant normals.
@@ -11516,6 +11617,7 @@ main(int argc, char **argv)
     TestAnAvarEditedBetweenFreezeSteps();
     if (argc > 1) {
         TestAFreezeSharesTheConeTable(argv[1]);
+        TestAMoverDialKeyedBetweenFreezeSteps(argv[1]);
     }
 
     if (failures) {

@@ -282,7 +282,7 @@ _ReadByHeadLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
 
 // A value spec appearing on the walk of an input the router can place: one
 // read the long way, or a per-frame input whose pinned query ApplyValueEdits
-// re-selects (_RequeryResynced) -- a query keeps the spec it resolved, and a
+// re-selects (_ReselectQueries) -- a query keeps the spec it resolved, and a
 // new stronger one escapes it.
 bool
 _RoutableResync(const RigExecBakedProgramImpl &B,
@@ -993,7 +993,6 @@ RigExecBakedProgram::ReadsThroughQueries(const SdfPath &property) const
 {
     return _ReadThroughQueries(*_impl, property);
 }
-
 
 bool
 RigExecBakedProgram::IsPatchableAvarPath(const SdfPath &path) const
