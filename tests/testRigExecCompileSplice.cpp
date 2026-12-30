@@ -290,8 +290,9 @@ public:
         return _evaluator.GetLastNoticeDisposition();
     }
 
-    /// Edits taken up without a compile, and steps the session sculpted at.
-    size_t taken = 0, sculpted = 0;
+    /// Edits taken up without a compile, steps with a shape to sculpt, and
+    /// those the session sculpted it at.
+    size_t taken = 0, sculptable = 0, sculpted = 0;
     /// Why the others took a compile, as the evaluator says, with how often.
     std::map<std::string, int> compiled;
     /// Whether it goes on with programs made beside it now and then.
@@ -341,6 +342,7 @@ private:
             RigExecSculptSession::Open(_scene->stage, _scene->rig, nullptr);
         if (shapes.empty() || shapes.back().samples.empty() || !fresh)
             return;
+        ++sculptable;
         const SdfPath sample = shapes.back().samples.back().path;
         const auto ours = RigExecPosedShape::Open(_session, sample, nullptr);
         const auto theirs = RigExecPosedShape::Open(fresh, sample, nullptr);
@@ -1151,7 +1153,9 @@ TestRandom(Scene &s, unsigned seed, int steps)
                 seed, living.taken, steps, living.sculpted);
     // Shapes the program keeps fixed are what most of the edits are about.
     CHECK(seed % 2 == 0 || living.taken * 4 >= size_t(steps));
-    CHECK(living.sculpted * 2 >= size_t(steps));
+    // Held on, a shape can be sculpted whatever drives it.
+    CHECK(living.sculpted == living.sculptable);
+    CHECK(living.sculptable * 2 >= size_t(steps));
 }
 
 /// A sculpt session takes up an edit, its undo and its redo: with the shape

@@ -1160,6 +1160,8 @@ struct RigExecBakedJudgedSkin {
     bool ok = false;
 };
 
+struct RigExecBakedHeldEdits;
+
 /// What value edits put in place of the op values Build captured: by
 /// constant (eval::OpStepLayout::constants), and the payloads of blend shape
 /// nodes; and the nodes reading any. Never written once a clone can hold it.
@@ -2084,6 +2086,12 @@ struct RigExecBakedProgramImpl {
     std::map<SdfPath, std::vector<RigExecBakedPinnedValue>> pinnedValues;
     std::shared_ptr<const RigExecBakedReplacedValues> replacedValues;
     std::vector<uint32_t> repinSeeds;
+    /// The edits a caller holds on the program (bakedHeldEdits.h); null for
+    /// none.
+    std::shared_ptr<const RigExecBakedHeldEdits> held;
+    /// A replacement since they were placed may have put the stage's arrays
+    /// back.
+    bool heldOwed = false;
     /// Notice-only memo, written on the owning thread.
     mutable RigExecBakedJudgedSkin judgedSkin;
     /// RIGEXEC_VERIFY_CHAIN_VERSIONS, read at compile. After a run, the
@@ -4214,6 +4222,11 @@ RigExecBakedDescribePropertyChains(
 /// re-running the walk for either.
 void RigExecBakedDeclareInputDependencies(RigExecBakedProgramImpl *program);
 
+/// Puts the arrays \p program holds (bakedHeldEdits.h) where \p scene captured
+/// the stage's.
+void RigExecBakedHoldInOracle(const RigExecBakedProgramImpl &program,
+                              RigExecOracleScene *scene);
+
 struct RigExecBakedLadderTables {
     std::vector<RrMat4r> restM;
     std::vector<std::array<RrVec3r, 4>> restPts;
@@ -4547,9 +4560,11 @@ bool RigExecBakedStoreRevisionEnabled(RigExecBakedProgramImpl &B, uint32_t id,
 void RigExecBakedLookupGroups(const RigExecBakedProgramImpl &B,
                               const eval::OpLookup &lookup,
                               const uint32_t **groups, size_t *count);
-/// Exact captured current API4 input heads and connection hops. No stage access.
-bool RigExecBakedHasExternalInputRoute(const RigExecBakedProgramImpl &,
-                                       const SdfPath &);
+/// Whether an external mover's input or a projector's shader dial reads the
+/// path, itself or over a connection, through the resolved inputs. No stage
+/// access.
+bool RigExecBakedHasMoverInputRoute(const RigExecBakedProgramImpl &,
+                                    const SdfPath &);
 const std::vector<VtValue> &
 RigExecBakedResolvePathLeaves(const RigExecBakedProgramImpl &,
                               const RigExecBakedPathLeaves &);

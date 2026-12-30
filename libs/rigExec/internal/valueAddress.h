@@ -4,6 +4,7 @@
 #define RIGEXEC_VALUE_ADDRESS_H
 
 #include "pxr/pxr.h"
+#include "pxr/base/gf/vec3f.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/base/vt/value.h"
 #include "pxr/usd/sdf/path.h"
@@ -63,6 +64,27 @@ struct RigExecValueOverride {
     }
 
     bool operator!=(const RigExecValueOverride &other) const
+    {
+        return !(*this == other);
+    }
+};
+
+/// An edit of a painted array that stands on an evaluator and is not authored
+/// (RigExecRigEvaluator::SetHeldEdits).
+struct RigExecHeldEdit {
+    /// What it edits: a RigExecBlendSample whose shape holds offsets.
+    SdfPath target;
+    /// Points of the mesh, each once.
+    std::vector<int> points;
+    /// Per point, what is added to its offset.
+    std::vector<GfVec3f> offsets;
+
+    bool operator==(const RigExecHeldEdit &other) const
+    {
+        return target == other.target && points == other.points &&
+               offsets == other.offsets;
+    }
+    bool operator!=(const RigExecHeldEdit &other) const
     {
         return !(*this == other);
     }

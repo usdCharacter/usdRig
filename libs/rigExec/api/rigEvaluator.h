@@ -335,6 +335,18 @@ public:
     /// _CompileUnlessKnownBroken) is forgotten, never replayed, here.
     bool Compile(std::vector<std::string> *errors = nullptr);
 
+    /// Lets go of the stage, for an owner that closes it under a lock and
+    /// destroys the evaluator without: hears its notices no more, and holds
+    /// no stage or layer. All that is left to do is to destroy it, on any
+    /// thread, while others close the stage or write its layers. Nothing may
+    /// compile or evaluate meanwhile, and a refill of its room
+    /// (RigExecRoomRefill), which has a program of the stage of its own, is
+    /// destroyed first.
+    ///
+    /// The prims, attributes and queries it bound are destroyed with it. They
+    /// own no stage, and letting them go counts references and reads nothing.
+    void ReleaseStage();
+
     /// For an owner that serializes the calls and the stage's edits itself,
     /// such as with a lock, and makes them from more than one thread.
     void UseFromAnyThread()
@@ -496,6 +508,32 @@ public:
     bool HasInteractiveOverrides() const
     {
         return !_interactiveOverrides.empty();
+    }
+
+    /// Holds \p edits of painted arrays on the rig without authoring them: a
+    /// stroke in progress, seen at any pose and any time. Each generation is
+    /// the one it would be had RigExecAddShapeDeltas authored them on the
+    /// stage as it stands, bit for bit, and so is every snapshot, cached
+    /// frame and history tick. The list replaces the last one, and an empty
+    /// one gives the stage's arrays back. An edit of the stage made meanwhile
+    /// is read, and the held ones are added to it: a caller that authors what
+    /// it held lifts it before the next Evaluate.
+    ///
+    /// Never compiles, evaluates or sends a notice. Costs the arrays edited;
+    /// the next generation runs what an authored edit of them would run.
+    /// Counts as a value edit of the stage for GetStageEditSerial and
+    /// GetValueEditsSince. A bake refuses a rig that holds any.
+    ///
+    /// An edit that cannot be held is ignored, and each generation reports
+    /// "held edit <target>: <reason>; ignored": a sample of target points,
+    /// one that no blend shape of the rig has, offsets that are animated or
+    /// connected, points that are not on the mesh.
+    void SetHeldEdits(std::vector<RigExecHeldEdit> edits);
+
+    /// The list SetHeldEdits last received.
+    const std::vector<RigExecHeldEdit> &GetHeldEdits() const
+    {
+        return _heldEdits;
     }
 
     /// Values an upstream scene index publishes for authored attributes:
@@ -769,7 +807,8 @@ public:
         return _wholesaleValueClears;
     }
 
-    /// Advances once for every stage notice this evaluator receives.
+    /// Advances once for every stage notice this evaluator receives, and for
+    /// every change of what SetHeldEdits holds.
     ///
     /// For a consumer that caches values read off the same stage across
     /// generations (the imaging bridge's guide styling): comparing the
@@ -995,6 +1034,17 @@ private:
     _ApplyInteractiveOverridesToResolved(RigExecResolvedInputs *resolved) const;
     /// The same for the admitted source input values.
     void _ApplyValueInputsToResolved(RigExecResolvedInputs *resolved) const;
+
+    /// Has the standing program hold _heldEdits over the stage as it is; a
+    /// change of any array advances the edit serials as a value edit does,
+    /// unless \p built says that the program is new. A program that cannot
+    /// give an array back goes stale.
+    void _PlaceHeldEdits(bool built = false);
+    /// How many of _stageEditSerial's advances were the stage's own.
+    uint64_t _StageNotices() const
+    {
+        return _stageEditSerial - _heldEditChanges;
+    }
 
     /// Re-decides which of _upstreamRequested are admitted, against the
     /// stage and the program standing now, and installs the answer
@@ -1370,6 +1420,7 @@ private:
     {
         assert(_ownerThread == std::thread::id() ||
                std::this_thread::get_id() == _ownerThread);
+        assert(!_released);
     }
     void _OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                            const UsdStageWeakPtr &sender);
@@ -1579,6 +1630,9 @@ private:
     RigExecStaticInputCache _staticInputs;
     /// Uncommitted manipulation values; see SetInteractiveOverrides.
     std::vector<RigExecValueOverride> _interactiveOverrides;
+    /// See SetHeldEdits, and how often what it holds has changed.
+    std::vector<RigExecHeldEdit> _heldEdits;
+    uint64_t _heldEditChanges = 0;
     /// Whether the last generation completed with the overrides and upstream
     /// values that stand, and the stage edit serial it ran at.
     bool _generationStands = false;
@@ -1623,6 +1677,8 @@ private:
     /// Records \p notice in the value-edit log (GetValueEditsSince), or
     /// floors the log where the notice is not a covered value edit.
     void _LogValueEdit(const UsdNotice::ObjectsChanged &notice);
+    /// Records a value edit of \p paths at the stage edit serial.
+    void _NoteValueEdit(std::vector<SdfPath> paths);
     /// The same caches dropped whole: what a notice at the root, on a
     /// resolved asset or inside a prototype runs, and every notice under
     /// SetWholesaleValueClears.
@@ -2128,6 +2184,8 @@ private:
     /// See GetSkippedOperations. Rebuilt by every compile.
     std::map<SdfPath, std::string> _skippedOperations;
     TfNotice::Key _noticeKey;
+    /// Whether ReleaseStage was called.
+    bool _released = false;
     /// Scoped phase timings for Compile and Evaluate. Off unless profiling
     /// is enabled; see SetProfilingEnabled.
     RigExecProfiler _profiler;

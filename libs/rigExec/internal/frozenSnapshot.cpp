@@ -561,6 +561,7 @@ _ListClone(const RigExecBakedProgramImpl &src, RigExecBakedProgramImpl *dst,
     copy(D.windowOfOp, src.windowOfOp);
     copy(D.replacedValues, src.replacedValues);
     copy(D.repinSeeds, src.repinSeeds);
+    copy(D.held, src.held);
     copy(D.walkSteps, src.walkSteps);
     copy(D.steps, src.steps);
     // The steps' output travels with them, so the set of the steps holding

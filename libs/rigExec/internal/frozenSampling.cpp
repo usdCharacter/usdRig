@@ -1,6 +1,7 @@
 // Stage-side frame sampling and burst sample caches.
 
 #include "rigExecSchema/schemaNames.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/frameCacheSparsity.h"
 #include "rigExec/internal/frozenContextInternal.h"
@@ -1827,12 +1828,15 @@ _SampleRevisionLeaf(const RigExecBakedPathLeaves &leaves, size_t k,
 // _SampleRevisionLeaf, one read for the raw leaves alike: \p raw holds
 // what was read under one state of the stage.
 VtValue
-_SampleSharedLeaf(const RigExecBakedPathLeaves &leaves, size_t k,
+_SampleSharedLeaf(const RigExecBakedProgramImpl &B,
+                  const RigExecBakedPathLeaves &leaves, size_t k,
                   const RigExecResolvedInputs *refreshed, UsdTimeCode time,
                   const std::map<SdfPath, VtValue> *layer,
                   std::map<RigExecFrozenSamplerMemo::RawKey, VtValue> *raw)
 {
     const auto &key = leaves.decl.keys[k];
+    if (const VtValue *held = RigExecBakedHeldArray(B, key, layer))
+        return *held;
     if (key.flavour != RigExecRevisionLeafFlavour::Raw ||
         key.type == RigExecRevisionLeafType::Dial || !key.fallback.IsEmpty()) {
         return _SampleRevisionLeaf(leaves, k, refreshed, time, layer);
@@ -1870,7 +1874,7 @@ _SampleRevisionLeaves(const RigExecBakedProgramImpl &B,
     std::map<RigExecFrozenSamplerMemo::RawKey, VtValue> rawSamples;
     const auto sampleLeaf = [&](const RigExecBakedPathLeaves &leaves,
                                 size_t k) {
-        return _SampleSharedLeaf(leaves, k, refreshed, time, layer,
+        return _SampleSharedLeaf(B, leaves, k, refreshed, time, layer,
                                  &rawSamples);
     };
     sampled->revisionLeaves.assign(B.revisionIndex.size(),
@@ -2601,7 +2605,7 @@ _FrozenPlaceOverrides(const RigExecBakedProgramImpl &B,
             continue;
         }
         if (B.resolvedRoutedPrims.count(o.prim) ||
-            RigExecBakedHasExternalInputRoute(B, path)) {
+            RigExecBakedHasMoverInputRoute(B, path)) {
             continue;
         }
         placeable = false;
@@ -2963,6 +2967,7 @@ _SampleOracleReference(const RigExecRigEvaluator &evaluator,
     auto scene = RigExecDispatchCaptureOracleInputs(
         B.stage, original, time, 0, roots, upstream,
         RigExecOracleCaptureMode::PublicationFacts);
+    RigExecBakedHoldInOracle(B, &scene);
     out->oraclePublications.emplace();
     out->oraclePublications->Begin(0, std::move(scene), B.propertyChains.size(),
                                    produced, protectedPaths);
@@ -3632,7 +3637,7 @@ RigExecPrepareFrameSampling(const RigExecRigEvaluator &evaluator,
                                        : memo->derivedRows[r - revisions];
         for (size_t k = 0; k < leaves.decl.keys.size(); ++k)
             _MemoLeafValue(&row, leaves, k, untouched, false, [&] {
-                return _SampleSharedLeaf(leaves, k, &none, time, nullptr,
+                return _SampleSharedLeaf(B, leaves, k, &none, time, nullptr,
                                          &memo->preparedRaw);
             });
     }

@@ -1,5 +1,6 @@
 // Lifecycle, compiled program ownership, and generation dispatch.
 
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
@@ -73,6 +74,22 @@ RigExecRigEvaluator::~RigExecRigEvaluator()
 {
     _observers.clear();
     TfNotice::Revoke(_noticeKey);
+}
+
+void
+RigExecRigEvaluator::ReleaseStage()
+{
+    if (_released)
+        return;
+    _AssertOwnerThread();
+    // They may listen to the stage and hold its layers.
+    _observers.clear();
+    TfNotice::Revoke(_noticeKey);
+    if (_bakedProgram)
+        _bakedProgram->ReleaseStageReferences();
+    _compileMemo->ReleaseStage();
+    _stage.Reset();
+    _released = true;
 }
 
 void
@@ -222,6 +239,7 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
         if (!_SettleCompiledRig(&pose.diagnostics))
             return pose;
     }
+    _PlaceHeldEdits();
     if (_programState.Stale()) {
         // A full structural recompile already published its own compiled rig reason.
         const bool restTransition =
@@ -258,6 +276,9 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
         unavailable();
         return pose;
     }
+    if (const auto &held = _bakedProgram->_impl->held)
+        pose.diagnostics.insert(pose.diagnostics.end(), held->refused.begin(),
+                                held->refused.end());
     // Places this generation's inputs on the standing program and runs it.
     // False with *placed false when it refuses the interactive inputs.
     const size_t diagnosticsBeforeRun = pose.diagnostics.size();
@@ -377,6 +398,7 @@ RigExecRigEvaluator::_RebuildBakedProgram(
     _programState.Transition(_ProgramState::Edge::RebuildEnded,
                              _bakedProgram != nullptr, buildSerial,
                              std::move(reasons));
+    _PlaceHeldEdits(true);
     // Last, once the replacement has taken what it adopts from it.
     _RetireBakedProgram(std::move(outgoing));
     _Notify([&](RigExecEvaluationObserver &observer) {

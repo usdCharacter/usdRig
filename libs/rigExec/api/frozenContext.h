@@ -63,7 +63,8 @@ using RigExecFrameGeneration = uint64_t;
 
 /// A worker-safe snapshot tied to a compiled rig, built on the UI
 /// thread by RigExecFreezeProgram. See that function for the contract;
-/// frozenProgram.h defines it.
+/// frozenProgram.h defines it. It keeps no stage or layer: like an evaluator
+/// after ReleaseStage, it may go on any thread while others write them.
 struct RigExecFrozenProgram;
 struct RigExecFrozenAvarPatch;
 

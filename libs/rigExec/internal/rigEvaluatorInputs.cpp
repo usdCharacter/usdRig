@@ -2,6 +2,7 @@
 
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/evaluationObserver.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/api/moverRegistry.h"
@@ -517,6 +518,42 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     // cache is kept on the way out for the same reasons it is kept on the
     // way in (see SetInteractiveOverrides): it never holds an override, so
     // there is nothing of the drag's in it to forget.
+}
+
+void
+RigExecRigEvaluator::SetHeldEdits(std::vector<RigExecHeldEdit> edits)
+{
+    _AssertOwnerThread();
+    _Notify([&](RigExecEvaluationObserver &observer) {
+        observer.HeldEditsChanging(*this, edits);
+    });
+    if (edits == _heldEdits)
+        return;
+    _generationStands = false;
+    _heldEdits = std::move(edits);
+    // Now, for whoever snapshots the program next; one an edit has yet to
+    // reach takes them when it is settled.
+    if (!_rigState.StructureDirty())
+        _PlaceHeldEdits();
+}
+
+void
+RigExecRigEvaluator::_PlaceHeldEdits(bool built)
+{
+    if (!_bakedProgram || _programState.Stale())
+        return;
+    std::vector<SdfPath> changed;
+    const bool placed = RigExecBakedPlaceHeldEdits(
+        _bakedProgram->_impl.get(), _heldEdits, _StageNotices(), &changed);
+    if (!placed) {
+        _programState.Transition(_ProgramState::Edge::NoticeStaled);
+        _bakedProgram->BumpProgramStamp();
+    }
+    if (built || changed.empty())
+        return;
+    ++_stageEditSerial;
+    ++_heldEditChanges;
+    _NoteValueEdit(std::move(changed));
 }
 
 void

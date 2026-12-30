@@ -236,6 +236,9 @@ RigExecBakeStaticReport(RigExecRigEvaluator &evaluator,
     if (evaluator.HasInteractiveOverrides()) {
         return Fail("cannot bake with interactive overrides standing");
     }
+    if (!evaluator.GetHeldEdits().empty()) {
+        return Fail("cannot bake with held edits standing");
+    }
     // The input collection reads the standing program and the stage; it
     // never evaluates. It names the reads the slots evaluate and the
     // field facts of the objects the runtime resolves.
