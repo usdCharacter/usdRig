@@ -108,6 +108,17 @@ RigExecRigEvaluator::TakeProgramOf(RigExecRigEvaluator *fresh)
     B.valueEditSerial = std::max(B.valueEditSerial, P.valueEditSerial) + 1;
     B.spliceSerial = std::max(B.spliceSerial, P.spliceSerial) + 1;
     std::fill(B.editSerial.begin(), B.editSerial.end(), B.valueEditSerial);
+    // What it read of the stage is filed under the other evaluator's count of
+    // the edits.
+    const auto refile = [&](uint64_t *serial) {
+        const bool current = *serial == fresh->_stageEditSerial;
+        *serial = _stageEditSerial;
+        return current;
+    };
+    B.interveningSample.written =
+        refile(&B.interveningSample.serial) && B.interveningSample.written;
+    for (auto &arrays : B.constraintArrays)
+        arrays.sampled = refile(&arrays.serial) && arrays.sampled;
     // Its scene is let go here for the memo to have alone; one only it holds
     // is left to whoever destroys it.
     if (P.sceneDescriptors.use_count() > 1)

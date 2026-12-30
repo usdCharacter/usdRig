@@ -439,20 +439,32 @@ RigExecBakedProgram::Run(UsdTimeCode hostTime, RigExecRigPose *pose)
     // expands neutral defaults after graph readiness has selected the body.
     // A channel is read again only when something that can move its raw
     // read moved (ConstraintArrays::variance); every other one keeps what
-    // it holds, which is what the read would answer now.
+    // it holds, which is what the read would answer now. Past value edits
+    // alone (GetValueEditsSince) that is a channel one of them names: a raw
+    // read reaches its own attribute only.
     const auto constraintArrays = [&B, &E, time, fullRunRequested]() {
         using Arrays = RigExecBakedProgramImpl::ConstraintArrays;
         const uint64_t serial = E.GetStageEditSerial();
+        // The value edits since `since`, which the rows mostly share.
+        std::vector<SdfPath> edited;
+        uint64_t since = serial;
+        bool valuesOnly = true;
         for (Arrays &arrays : B.constraintArrays) {
+            if (arrays.sampled && arrays.serial != since) {
+                since = arrays.serial;
+                valuesOnly = E.GetValueEditsSince(since, &edited);
+            }
             const bool all = fullRunRequested || !arrays.sampled ||
-                             arrays.stamp != B.programStamp ||
-                             arrays.serial != serial;
+                             arrays.stamp != B.programStamp || !valuesOnly;
             const bool timeMoved = !arrays.sampled || time != arrays.time;
             const bool defaultMoved =
                 timeMoved && (time.IsDefault() || arrays.time.IsDefault());
             for (size_t channel = 0; channel < 4; ++channel) {
                 uint8_t &variance = arrays.variance[channel];
-                if (all) {
+                if (all || (!edited.empty() &&
+                            std::binary_search(
+                                edited.begin(), edited.end(),
+                                arrays.attributes[channel].GetPath()))) {
                     // An edit can author time samples where there were none.
                     variance = Arrays::kVarianceUnknown;
                 } else if (!timeMoved) {
@@ -531,7 +543,7 @@ RigExecBakedProgram::Run(UsdTimeCode hostTime, RigExecRigPose *pose)
         }
         RigExecBakedSampleLeaves(&B, time, fullRunRequested,
                                  RigExecBakedLeafPass::ChainRouted);
-        if (!_SampleIntervening(&B, time)) {
+        if (!_SampleIntervening(&B, time, fullRunRequested)) {
             pose->diagnostics.push_back(
                 "the intervening spaces could not be written as inputs");
             _lastBail = RigExecBakedBail::Step;

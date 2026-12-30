@@ -1474,6 +1474,16 @@ struct RigExecBakedProgramImpl {
     std::vector<int> interveningSlots;
     std::vector<SdfPath> interveningAnchors;
     std::vector<int> interveningOf;
+    /// What the run last wrote of them (_SampleIntervening) was read at; never
+    /// cloned.
+    struct InterveningSample {
+        bool written = false;
+        UsdTimeCode time;
+        uint64_t stamp = 0, spliceSerial = 0, serial = 0;
+    };
+    InterveningSample interveningSample;
+    /// How often it wrote them since Build. Test observable.
+    uint64_t interveningSamples = 0;
     /// True when any channel of any ladder is read per frame. False is the
     /// ordinary rig, and it is what keeps the recompute off the frame path.
     bool ladderVarying = false;

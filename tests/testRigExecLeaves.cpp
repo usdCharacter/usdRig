@@ -3300,7 +3300,8 @@ over "Asset"
 // The constraint operator arrays are compiled rig state (ConstraintArrays::
 // variance): the prologue reads a channel again only when the time moves
 // and its read can move with it, or the time moves to or from Default, and
-// every channel after any stage notice; the frozen plain sampler serves the
+// every channel after a stage notice but a value edit, after which it is the
+// channel the edit names; the frozen plain sampler serves the
 // fixed channels from its memo on the same terms. Every route that can move
 // a raw read is taken at a held frame -- a property first authored on a
 // channel no bake folds, a value and a time sample on it (Edited: no stamp
@@ -3310,7 +3311,7 @@ over "Asset"
 // switched -- and so are the two that cannot, an interactive override and
 // an upstream value. After every generation each raw channel equals a read
 // made now, the pose equals a freshly compiled program's, and a program
-// that stood through a notice read every channel.
+// that stood through a value edit read the channel it names alone.
 void
 TestConstraintArraysAreCompiledRigState()
 {
@@ -3398,9 +3399,10 @@ TestConstraintArraysAreCompiledRigState()
             }
             return after->constraintArrayReads - was;
         };
-    // A notice re-reads every channel of a program that stands through it.
+    // A notice re-reads the channel it names, or every one, of a program that
+    // stands through it.
     const auto reread = [&](uint64_t read) {
-        return read == kRebuilt || read == channels();
+        return read == kRebuilt || read == 1 || read == channels();
     };
     const auto midOf = [&mid](const RigExecRigPose &pose) {
         const auto found = ReadFrame(pose).jointFramesFinal.find(mid);
@@ -3555,7 +3557,7 @@ TestConstraintArraysAreCompiledRigState()
     CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Edited);
     read = step(UsdTimeCode(4), "unfolded channel edited");
-    CHECK(read != kRebuilt && read == channels());
+    CHECK(read == 1);
     CHECK(stampOf() == stamp);
     checkFrozen(UsdTimeCode(4), "frozen, unfolded channel edited");
     CHECK(memoCurrent(memo));
@@ -3567,14 +3569,14 @@ TestConstraintArraysAreCompiledRigState()
     // read again once, and then holds.
     CHECK(step(UsdTimeCode(5), "unfolded channel edited, time") == 1);
     CHECK(varianceOf(position, 1) == Arrays::kFixed);
-    // A time sample on the same channel: the full read the serial forces
-    // forgets kFixed, so the next time move reads it as varying.
+    // A time sample on the same channel: the read the edit forces forgets
+    // kFixed, so the next time move reads it as varying.
     CHECK(stage->GetAttributeAtPath(unread).Set(VtVec3dArray{GfVec3d(7, 8, 9)},
                                                 UsdTimeCode(6)));
     CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Edited);
     read = step(UsdTimeCode(5), "unfolded time sample added");
-    CHECK(read != kRebuilt && read == channels());
+    CHECK(read == 1);
     checkFrozen(UsdTimeCode(5), "frozen, unfolded time sample added");
     CHECK(memoCurrent(memo));
     CHECK(step(UsdTimeCode(7), "unfolded time sample added, past it") == 2);
