@@ -169,7 +169,7 @@ HeldRowsOfSkin(const UsdStageRefPtr &stage, RigExecRigEvaluator &evaluator,
                                    skin.indices.cdata() + (p + 1) * size);
             float *row = edit.weights.data() + p * size;
             float *most = std::max_element(row, row + size);
-            const float moved = *most * 0.05f * float(round + 1);
+            const float moved = *most * 0.9f * float(round + 1) / float(rounds);
             *most -= moved;
             row[most == row ? size - 1 : 0] += moved;
         }
@@ -735,6 +735,7 @@ AddToRig(const std::string &file, const SdfPath &rig, const SdfPath &mesh,
 int
 main(int argc, char **argv)
 {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     int points = 100000, rounds = 9, threads = 0;
     bool posed = true, refill = false;
     std::string save, file, rig, mesh, rows;
