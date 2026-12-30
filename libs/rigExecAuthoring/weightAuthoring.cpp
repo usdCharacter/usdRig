@@ -365,6 +365,8 @@ _SetDense(const UsdPrim &prim, const VtFloatArray &values)
 struct _Wire {
     UsdPrim prim;
     UsdPrim weight;
+    /// Where the weight is, or was once an edit has removed it.
+    SdfPath weightPath;
     UsdPrim curve;
     UsdAttribute binds;
     VtVec2fArray coordinates;
@@ -411,11 +413,14 @@ _ReadWire(const UsdPrim &prim, _Wire *out)
     out->weight = weights.empty()
                       ? UsdPrim()
                       : stage->GetPrimAtPath(weights[0].GetPrimPath());
+    out->weightPath = weights.empty() ? SdfPath() : weights[0].GetPrimPath();
     out->binds = stage->GetAttributeAtPath(binds[0]);
     const UsdAttribute mesh = stage->GetAttributeAtPath(moves[0]);
-    if (!out->binds || !out->binds.Get(&out->coordinates) || !mesh ||
-        !(mesh.Get(&out->mesh) ||
-          mesh.Get(&out->mesh, UsdTimeCode::EarliestTime()))) {
+    const auto read = [](const UsdAttribute &attribute, auto *value) {
+        return attribute && (attribute.Get(value) ||
+                             attribute.Get(value, UsdTimeCode::EarliestTime()));
+    };
+    if (!read(out->binds, &out->coordinates) || !read(mesh, &out->mesh)) {
         return false;
     }
     if (out->weight && out->coordinates.size() != out->mesh.size()) {
@@ -454,18 +459,56 @@ _ListedWires(const UsdPrim &rig, const UsdPrim &weight)
 
 /// Refuses to change the points \p weight lists while a wire of it has
 /// coordinates that fit neither them nor the mesh: once their number is the
-/// same by chance, nothing would tell that they are of other points.
+/// same by chance, nothing would tell that they are of other points. With
+/// \p anew the list is not one to go by, and they have to fit the mesh.
 void
-_RequireFit(const UsdPrim &rig, const UsdPrim &weight)
+_RequireFit(const UsdPrim &rig, const UsdPrim &weight, bool anew = false)
 {
     for (const UsdPrim &prim : UsdPrimRange(rig)) {
         _Wire wire;
         if (_ReadWire(prim, &wire) && wire.weight == weight &&
-            wire.listed.empty() && !wire.coordinates.empty() &&
+            (anew || wire.listed.empty()) && !wire.coordinates.empty() &&
             wire.coordinates.size() != wire.mesh.size()) {
             _Refuse(wire.binds.GetPath(),
                     "fits neither the mesh nor the weight's points. Bind " +
                         prim.GetPath().GetString() + " again first");
+        }
+    }
+}
+
+/// Refuses values of \p representation for a weight that a wire reads through
+/// a weight driven over it, where that one or the wire's coordinates would
+/// have to follow them: the two weights are of one representation and list the
+/// same points.
+void
+_RequireDriven(const UsdPrim &rig, const UsdPrim &weight,
+               const TfToken &representation)
+{
+    const bool changes =
+        _Word(weight, _tRepresentation, "constant") != representation;
+    const UsdStageWeakPtr stage = rig.GetStage();
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        _Wire wire;
+        if (!_ReadWire(prim, &wire)) {
+            continue;
+        }
+        bool follows = changes || wire.coordinates.size() != wire.mesh.size();
+        std::set<SdfPath> seen;
+        UsdPrim at = wire.weight;
+        while (at && at.GetTypeName() == SchemaTypeName::RigExecDynamicWeight &&
+               seen.insert(at.GetPath()).second) {
+            VtIntArray indices;
+            at.GetAttribute(_tIndices).Get(&indices);
+            follows = follows || !indices.empty();
+            const SdfPathVector base = _Targets(at, _tBaseWeight);
+            at = base.empty() ? UsdPrim()
+                              : stage->GetPrimAtPath(base[0].GetPrimPath());
+            if (at == weight && follows) {
+                _Refuse(weight.GetPath(), "cannot be painted yet: the wire " +
+                                              prim.GetPath().GetString() +
+                                              " reads it through " +
+                                              wire.weightPath.GetString());
+            }
         }
     }
 }
@@ -1051,6 +1094,10 @@ _Bind(const UsdPrim &rig, const UsdPrim &mover)
     if (!_ReadWire(mover, &wire)) {
         _Refuse(mover.GetPath(), "is not a wire with bind coordinates");
     }
+    if (wire.binds.GetNumTimeSamples() > 0 ||
+        wire.binds.HasAuthoredConnections()) {
+        _Refuse(wire.binds.GetPath(), "is animated or wired");
+    }
     const VtIntArray indices = _Listed(wire.weight);
     const bool listed = !indices.empty() && _Rest(wire.weight) == 0.0;
     for (const int index : indices.AsConst()) {
@@ -1221,10 +1268,17 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
         for (size_t i = 0; i < values.size(); ++i) {
             values[i] = _Unit(edit.values[i]);
         }
-        bool ok = false;
-        return _OfWire(rig, node) && _KeepSparse(rig, node, values, &ok)
-                   ? ok
-                   : _SetDense(node, values);
+        _RequireDriven(rig, node, _tDense);
+        if (_OfWire(rig, node)) {
+            bool ok = false;
+            if (_KeepSparse(rig, node, values, &ok)) {
+                return ok;
+            }
+            if (_Word(node, _tRepresentation, "constant") == _tSparse) {
+                _RequireFit(rig, node, true);
+            }
+        }
+        return _SetDense(node, values);
     }
     case RigExecWeightOp::SparseValues: {
         if (entry.kind != RigExecWeightKind::Static ||
@@ -1244,6 +1298,7 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
             pairs[int(index)] = _Unit(edit.values[i + 1]);
         }
         const float rest = _Unit(edit.values.back());
+        _RequireDriven(rig, node, _tSparse);
         if (_OfWire(rig, node)) {
             VtFloatArray all(edit.pointCount, rest);
             for (const auto &pair : pairs) {
@@ -1253,7 +1308,7 @@ _Apply(const UsdStagePtr &stage, const UsdPrim &rig, const UsdPrim &mover,
             if (_KeepSparse(rig, node, all, &ok)) {
                 return ok;
             }
-            _RequireFit(rig, node);
+            _RequireFit(rig, node, true);
         }
         VtIntArray indices;
         VtFloatArray values;
@@ -1323,8 +1378,8 @@ _FollowTree(const UsdPrim &rig, const std::vector<_Wire> &before)
     std::vector<_Wire> moved;
     for (const _Wire &wire : before) {
         const SdfPathVector now = _Targets(wire.prim, _tWeightObject);
-        const SdfPath was = wire.weight ? wire.weight.GetPath() : SdfPath();
-        if ((now.empty() ? SdfPath() : now[0].GetPrimPath()) != was) {
+        if ((now.empty() ? SdfPath() : now[0].GetPrimPath()) !=
+            wire.weightPath) {
             moved.push_back(wire);
         }
     }

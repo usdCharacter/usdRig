@@ -472,6 +472,43 @@ TestTree()
     std::printf("  a weight over it\n");
 }
 
+// The only weight gone, the wire moves every point as much, and needs each
+// one's coordinate.
+void
+TestRemove()
+{
+    Rig rig;
+    const VtVec2fArray had = rig.Binds();
+    rig.Edit(Op::Remove, {}, "", kWeight);
+    CHECK(!rig.stage->GetPrimAtPath(kWeight));
+    const VtVec2fArray binds = rig.Binds();
+    CHECK(binds.size() == kPoints);
+    for (size_t k = 0; k < had.size() && binds.size() == kPoints; ++k)
+        CHECK(binds.AsConst()[k + 4] == had.AsConst()[k]);
+    rig.Check("no weight", std::vector<double>(kPoints, 1.0));
+    std::printf("  the only weight removed\n");
+}
+
+// A driven weight over the painted one leaves its own list empty.
+void
+Driven(const Rig &rig)
+{
+    const SdfPath path("/Asset/Rig/Weights/Driven");
+    const UsdPrim driven =
+        rig.stage->DefinePrim(path, TfToken("RigExecDynamicWeight"));
+    driven
+        .CreateAttribute(TfToken("rigExec:representation"),
+                         SdfValueTypeNames->Token, false, SdfVariabilityUniform)
+        .Set(TfToken("sparse"));
+    driven.CreateRelationship(TfToken("rigExec:baseWeight"), false)
+        .SetTargets({kWeight});
+    driven.CreateRelationship(TfToken("rigExec:weightTarget"), false)
+        .SetTargets({SdfPath("/Asset/Strip.points")});
+    rig.stage->GetPrimAtPath(kWire)
+        .GetRelationship(TfToken("rigExec:weightObject"))
+        .SetTargets({path});
+}
+
 void
 Second(const Rig &rig, bool bind, bool weight)
 {
@@ -593,6 +630,60 @@ TestRefusals()
         CHECK(Refuses(rig, "", paint(rig)));
         CHECK(rig.Binds() == binds);
     }
+    {
+        // The only coordinates there are, at a time.
+        Rig rig;
+        const VtVec2fArray binds = rig.Binds();
+        const UsdAttribute attribute = rig.stage->GetAttributeAtPath(kBind);
+        attribute.Clear();
+        attribute.Set(binds, UsdTimeCode(1));
+        CHECK(Refuses(rig, "is animated or wired", paint(rig)));
+        CHECK(Refuses(rig, "is animated or wired", [&] {
+            RigExecApplyWeightEdit(rig.stage, kRig, kWire, SdfPath(),
+                                   Rig::Made(Op::Bind, {}, ""));
+        }));
+    }
+    // A list that is none to go by.
+    for (const bool twice : {false, true}) {
+        Rig rig;
+        const UsdPrim weight = rig.stage->GetPrimAtPath(kWeight);
+        if (twice)
+            weight.GetAttribute(TfToken("rigExec:indices"))
+                .Set(VtIntArray{4, 5, 6, 6});
+        else
+            weight.GetAttribute(TfToken("rigExec:values"))
+                .Set(VtFloatArray{0.25f, 1, 1});
+        CHECK(Refuses(rig, "again first", paint(rig)));
+        CHECK(Refuses(rig, "again first", [&] {
+            RigExecApplyWeightEdit(rig.stage, kRig, kWire, kWeight,
+                                   Rig::Made(Op::SparseValues, {1, 1, 0}, ""));
+        }));
+    }
+    {
+        // Through a driven weight the wire poses as with the painted one.
+        Rig rig;
+        const VtVec3fArray before = rig.Check("as it was", kBefore);
+        Driven(rig);
+        rig.Live();
+        CHECK(Same(rig.Check("driven", kBefore), before));
+        CHECK(Refuses(rig, "cannot be painted yet", paint(rig)));
+        CHECK(Same(rig.Check("driven, refused", kBefore), before));
+        // A dense one with a coordinate for each point has none to follow.
+        rig.Edit(Op::Bind);
+        const UsdPrim weight = rig.stage->GetPrimAtPath(kWeight);
+        const UsdPrim driven =
+            rig.stage->GetPrimAtPath(SdfPath("/Asset/Rig/Weights/Driven"));
+        for (const UsdPrim &prim : {weight, driven})
+            prim.GetAttribute(TfToken("rigExec:representation"))
+                .Set(TfToken("dense"));
+        weight.GetAttribute(TfToken("rigExec:indices")).Set(VtIntArray());
+        weight.GetAttribute(TfToken("rigExec:values"))
+            .Set(VtFloatArray(kPoints, 0.5f));
+        rig.Live();
+        rig.Edit(Op::Values, stroke);
+        rig.Check("driven, dense",
+                  std::vector<double>(stroke.begin(), stroke.end()));
+    }
     std::printf("  refusals\n");
 }
 
@@ -652,6 +743,7 @@ main()
     TestRest();
     TestPairs();
     TestTree();
+    TestRemove();
     TestShared();
     TestRefusals();
     TestRepair();

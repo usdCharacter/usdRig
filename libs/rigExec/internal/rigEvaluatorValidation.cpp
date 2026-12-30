@@ -582,11 +582,26 @@ _ValidateWireBinds(const UsdStageRefPtr &stage, const _WeightedDomain &domain,
     if (coordinates.size() == domain.count) {
         return true;
     }
+    // A driven weight has the points of the one it is over.
+    UsdPrim weight = domain.weight.IsEmpty()
+                         ? UsdPrim()
+                         : stage->GetPrimAtPath(domain.weight);
+    std::set<SdfPath> seen;
+    while (weight &&
+           weight.GetTypeName() == SchemaTypeName::RigExecDynamicWeight &&
+           seen.insert(weight.GetPath()).second) {
+        const SdfPathVector base =
+            RigExecRelationshipTargets(weight, _tokens->rigExecBaseWeight);
+        if (base.empty()) {
+            break;
+        }
+        weight = stage->GetPrimAtPath(base[0]);
+    }
+    const std::string list =
+        weight ? weight.GetPath().GetString() : domain.weight.GetString();
     VtIntArray indices;
     float defaultWeight = 0.0f;
-    if (const UsdPrim weight = domain.weight.IsEmpty()
-                                   ? UsdPrim()
-                                   : stage->GetPrimAtPath(domain.weight)) {
+    if (weight) {
         TfToken representation(
             SchemaFallback::RepresentationFor(weight.GetTypeName()));
         weight.GetAttribute(_tokens->rigExecRepresentation)
@@ -603,19 +618,19 @@ _ValidateWireBinds(const UsdStageRefPtr &stage, const _WeightedDomain &domain,
                              std::to_string(domain.count);
     // The cause and its cure first: a panel may show no more of it.
     if (coordinates.size() != indices.size()) {
-        *error = domain.wireBinds.GetString() +
-                 " fits neither the points of the mesh nor those of a sparse "
-                 "weight, and a wire needs a bind coordinate for each. (" +
-                 binding + "; " + mesh +
-                 (domain.weight.IsEmpty()
-                      ? std::string()
-                      : "; " + domain.weight.GetString() + " lists " +
-                            std::to_string(indices.size())) +
-                 ".)";
+        *error =
+            domain.wireBinds.GetString() +
+            " fits neither the points of the mesh nor those of a sparse "
+            "weight, and a wire needs a bind coordinate for each. (" +
+            binding + "; " + mesh +
+            (domain.weight.IsEmpty()
+                 ? std::string()
+                 : "; " + list + " lists " + std::to_string(indices.size())) +
+            ".)";
         return false;
     }
     if (defaultWeight != 0.0f) {
-        *error = domain.weight.GetString() + ": rigExec:defaultWeight " +
+        *error = list + ": rigExec:defaultWeight " +
                  TfStringify(defaultWeight) +
                  " gives weight to points the wire has no bind coordinate "
                  "for. Set it to 0. (" +
