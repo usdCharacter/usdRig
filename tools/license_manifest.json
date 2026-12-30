@@ -36,7 +36,7 @@
       },
       {
         "archive": "examples/biped/Biped.usdz",
-        "blob": "5de6f81955b708cf9d534ffdb8cf60e7aa090be5",
+        "blob": "d06f99105b5ac514b0263df48f92df0ed2a40d99",
         "members": 35,
         "legal_members": 0,
         "refresh_note": "repacked from Biped_stack.usda and its current layers: Biped_face_normalization.usda, which the stack sublayers, and Biped_limb_zero.usda, which Biped_body.usda sublayers, are added; still payload only",

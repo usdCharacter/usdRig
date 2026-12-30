@@ -1,7 +1,7 @@
 # usdRig — character rigging for OpenUSD
 
 [![CI](https://github.com/usdCharacter/usdRig/actions/workflows/usdrig.yml/badge.svg)](https://github.com/usdCharacter/usdRig/actions/workflows/usdrig.yml)
-[![Release v0.2.0](https://img.shields.io/github/release/usdCharacter/usdRig.svg)](https://github.com/usdCharacter/usdRig/releases/latest)
+[![Release v0.3.0](https://img.shields.io/github/release/usdCharacter/usdRig.svg)](https://github.com/usdCharacter/usdRig/releases/latest)
 [![Docs](https://img.shields.io/badge/docs-online-blue)](https://usdcharacter.github.io/usdRig/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -18,10 +18,15 @@ compiled operation graph in memory, without changing the source stage, then
 publishes the result through Hydra for playback in `usdview`. OpenUSD
 describes the rig; RigExec is the rigging layer that computes it.
 
-- 📦 **Try it now:** download a self-contained release bundle (no OpenUSD, Python,
-  or Qt install needed) from the [latest release](https://github.com/usdCharacter/usdRig/releases/latest) —
-  Windows `.zip`, macOS (Apple Silicon) and Linux (Ubuntu x86-64) `.tar.gz`.
+- 📦 **Try it now:** download precompiled bundles and C++ SDKs (GUI `usdview`,
+  headless Python/CLI for agents, USD-free Runtime SDK, and full C++ Dev SDK)
+  from [GitHub Releases](https://github.com/usdCharacter/usdRig/releases)
+  ([latest stable](https://github.com/usdCharacter/usdRig/releases/latest) or
+  the rolling `nightly` prerelease) — Windows `.zip`, macOS (Apple Silicon)
+  and Linux (Ubuntu x86-64) `.tar.gz`.
 - 📖 **Documentation:** [usdcharacter.github.io/usdRig](https://usdcharacter.github.io/usdRig/)
+- 🤖 **Rigging with an AI agent, or from Python:** start with the one-page
+  [agent guide](docs/guide/agents.md).
 - 🧩 **Engine integrations:** [Godot](https://github.com/usdCharacter/usdRig_godot),
   [Unreal](https://github.com/usdCharacter/usdRig_unreal), [Maya](https://github.com/usdCharacter/usdRig_maya),
   [Blender](https://github.com/usdCharacter/usdRig_blender)
@@ -33,10 +38,10 @@ See the [domain glossary](CONTEXT.md) for canonical project and engine terminolo
 
 ## Status
 
-usdRig runs end to end and is MIT-licensed; the [v0.2.0 release](https://github.com/usdCharacter/usdRig/releases/tag/v0.2.0)
-ships runnable bundles for Windows, macOS and Linux, and later releases follow
-the [bundle policy](packaging/README.md); per-layer readiness is tracked in
-[STATUS.md](STATUS.md) (see the warning above for volatility details).
+usdRig runs end to end and is MIT-licensed; the [v0.3.0 release](https://github.com/usdCharacter/usdRig/releases/tag/v0.3.0)
+ships runnable bundles and C++ SDKs for Windows, macOS and Linux, and later
+releases follow the [bundle policy](packaging/README.md); per-layer readiness
+is tracked in [STATUS.md](STATUS.md) (see the warning above for volatility details).
 
 Project-authored code and documentation are [MIT licensed](LICENSE); bundled
 and derived third-party material keeps its own terms. See the

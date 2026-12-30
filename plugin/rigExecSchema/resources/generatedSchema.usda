@@ -3824,6 +3824,13 @@ class RigExecClothMover "RigExecClothMover" (
             string userDocBrief = "Frames per second the window is simulated at."
         }
     )
+    uniform float rigExec:internalDamping = 0 (
+        customData = {
+            string userDocBrief = """Friction inside the fabric: how fast neighbouring points lose
+        the velocity they have against each other, by a factor of
+        e^-internalDamping every second along each edge."""
+        }
+    )
     uniform int rigExec:iterations = 1 (
         customData = {
             string userDocBrief = "Constraint passes per step, in [1,64]."

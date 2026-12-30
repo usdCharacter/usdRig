@@ -29,10 +29,20 @@
 # signatures.
 set -euo pipefail
 
-bundle="${1:?usage: sign-macos.sh <bundle-dir>}"
-app="$bundle/usdRigView.app"
+plain_dir=0
+if [ "${1:-}" = "--dir" ]; then
+    plain_dir=1
+    shift
+fi
+bundle="${1:?usage: sign-macos.sh [--dir] <bundle-dir>}"
 entitlements="$(cd "$(dirname "$0")" && pwd)/usdRigView.entitlements"
 require="${RIGEXEC_REQUIRE_NOTARIZATION:-0}"
+
+if [ "$plain_dir" = "1" ]; then
+    root="$bundle"
+else
+    root="$bundle/usdRigView.app"
+fi
 
 if [ -z "${MACOS_SIGNING_IDENTITY:-}" ]; then
     if [ "$require" = "1" ]; then
@@ -43,7 +53,11 @@ if [ -z "${MACOS_SIGNING_IDENTITY:-}" ]; then
     echo "warning: MACOS_SIGNING_IDENTITY not set: bundle stays UNSIGNED" >&2
     exit 0
 fi
-test -d "$app" || { echo "no usdRigView.app in $bundle" >&2; exit 1; }
+if [ "$plain_dir" = "1" ]; then
+    test -d "$root" || { echo "bundle dir not found: $root" >&2; exit 1; }
+else
+    test -d "$root" || { echo "no usdRigView.app in $bundle" >&2; exit 1; }
+fi
 
 sign_plain() {
     codesign --force --options runtime --timestamp \
@@ -55,14 +69,15 @@ sign_entitled() {
         --sign "$MACOS_SIGNING_IDENTITY" "$1"
 }
 
-# Executables that host usdview need the entitlements, not just the
-# launcher: bin/python* and the Python.app host dlopen plug-in libraries
-# and run Qt. The framework Python binary is a dylib, not an executable,
-# and must not receive entitlements.
+# Executables that host usdview or rigexec need the entitlements, not just
+# the .app launcher: bin/python*, the Python.app host, and the headless
+# usdRig launcher dlopen plug-in libraries. The framework Python binary is
+# a dylib, not an executable, and must not receive entitlements.
 needs_entitlements() {
     case "$1" in
         */app/python/bin/python*) return 0 ;;
         */app/python/Resources/Python.app/Contents/MacOS/Python) return 0 ;;
+        */usdRig) return 0 ;;
         *.app) return 0 ;;
         *) return 1 ;;
     esac
@@ -74,20 +89,20 @@ needs_entitlements() {
 # resources. Sorting by descending path length signs nested code
 # before the bundle that contains it.
 {
-    app_real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$app")"
-    find "$app" \( -type f -o -type l \) | while IFS= read -r file; do
+    root_real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$root")"
+    find "$root" \( -type f -o -type l \) | while IFS= read -r file; do
         resolved="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$file")"
         if [ -f "$resolved" ] && file -b "$resolved" | grep -q "Mach-O"; then
             case "$resolved" in
-                "$app_real"/*) echo "$resolved" ;;
+                "$root_real"/*) echo "$resolved" ;;
                 *) echo "error: Mach-O symlink escapes the bundle:" \
                        "$file -> $resolved" >&2; exit 1 ;;
             esac
         fi
     done
-    find "$app_real" -type d \( -name "*.framework" -o -name "*.app" \
+    find "$root_real" -type d \( -name "*.framework" -o -name "*.app" \
         -o -name "*.xpc" -o -name "*.appex" \) | while IFS= read -r dir; do
-        if [ "$dir" != "$app_real" ]; then
+        if [ "$dir" != "$root_real" ]; then
             echo "$dir"
         fi
     done
@@ -100,22 +115,31 @@ while IFS= read -r target; do
     fi
 done
 
-sign_entitled "$app"
-codesign --verify --deep --strict --verbose=2 "$app"
-# The flattened framework is inferred as a bundle from Resources/Info.plist.
-# Outer --deep verification does not validate its resource envelope here.
-if [ -f "$app/Contents/Resources/app/python/Python" ]; then
-    codesign --verify --strict --verbose=2 \
-        "$app/Contents/Resources/app/python/Python"
+if [ "$plain_dir" = "0" ]; then
+    sign_entitled "$root"
+    codesign --verify --deep --strict --verbose=2 "$root"
+    # The flattened framework is inferred as a bundle from Resources/Info.plist.
+    # Outer --deep verification does not validate its resource envelope here.
+    if [ -f "$root/Contents/Resources/app/python/Python" ]; then
+        codesign --verify --strict --verbose=2 \
+            "$root/Contents/Resources/app/python/Python"
+    fi
+else
+    if [ -f "$root/usdRig" ]; then
+        codesign --verify --strict --verbose=2 "$root/usdRig"
+    fi
+    if [ -f "$root/app/python/Python" ]; then
+        codesign --verify --strict --verbose=2 "$root/app/python/Python"
+    fi
 fi
 
 if [ -n "${AC_API_KEY_ID:-}" ] && [ -n "${AC_API_ISSUER_ID:-}" ] && \
    [ -n "${AC_API_KEY_PATH:-}" ]; then
     notary_dir="$(mktemp -d)"
     trap 'rm -rf "$notary_dir"' EXIT
-    zip_file="$notary_dir/usdRigView.zip"
+    zip_file="$notary_dir/notarize.zip"
     result_file="$notary_dir/submission.json"
-    ditto -c -k --keepParent "$app" "$zip_file"
+    ditto -c -k --keepParent "$root" "$zip_file"
     submit_exit=0
     xcrun notarytool submit "$zip_file" \
         --key "$AC_API_KEY_PATH" --key-id "$AC_API_KEY_ID" \
@@ -145,10 +169,14 @@ PYNOTARY
         fi
         exit 1
     fi
-    xcrun stapler staple "$app"
-    xcrun stapler validate "$app"
-    spctl -a -t exec -vvv "$app"
-    echo "notarized and stapled"
+    if [ "$plain_dir" = "0" ]; then
+        xcrun stapler staple "$root"
+        xcrun stapler validate "$root"
+        spctl -a -t exec -vvv "$root"
+        echo "notarized and stapled"
+    else
+        echo "notarized (plain directory; stapling applies to .app only)"
+    fi
 elif [ "$require" = "1" ]; then
     echo "error: App Store Connect key incomplete: refusing to" \
         "publish a signed but NOT notarized bundle" >&2

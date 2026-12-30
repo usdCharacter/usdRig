@@ -83,13 +83,15 @@ StageCompiledRig(const UsdStageRefPtr &stage)
 // The cloth at t from the kernel: the entering curtain and the box over the
 // history a window may read, as an evaluator whose cloth is disabled publishes
 // them, solved by hand. \p dragAt, when set, is the drag the current frame
-// carries.
+// carries. No tick before \p first is read.
 Points
 Expected(RigExecRigEvaluator &entering, const RigExecClothPrepared &prepared,
          int t, const std::vector<RigExecValueOverride> *drag = nullptr,
-         std::vector<RigExecWindowPacket> *window = nullptr)
+         std::vector<RigExecWindowPacket> *window = nullptr,
+         int first = -100000)
 {
-    const int frames = RigExecClothHistoryFrames(prepared.compiledRig.settings);
+    const int frames = std::min(
+        RigExecClothHistoryFrames(prepared.compiledRig.settings), t - first);
     std::vector<RigExecWindowPacket> packets;
     for (int k = frames; k >= 0; --k) {
         if (k == 0 && drag)
@@ -205,6 +207,10 @@ FeatureStage()
     mover.CreateRelationship(TfToken("rigExec:constraints"))
         .SetTargets(
             {stretch.GetPath(), damping.GetPath(), attachment.GetPath()});
+    mover
+        .CreateAttribute(TfToken("rigExec:internalDamping"),
+                         SdfValueTypeNames->Float)
+        .Set(60.0f);
     return stage;
 }
 
@@ -243,6 +249,19 @@ TestPaintAndRestInvalidation()
     CHECK(Compile(again));
     CHECK(SameBits(PointsOf(rewarped, kCurtain),
                    PointsOf(again.Evaluate(UsdTimeCode(12)), kCurtain)));
+    // So does the friction inside the fabric.
+    CHECK(stage
+              ->GetAttributeAtPath(
+                  kCloth.AppendProperty(TfToken("rigExec:internalDamping")))
+              .Set(0.0f));
+    const auto undamped = evaluator.Evaluate(UsdTimeCode(12));
+    CHECK(undamped.valid);
+    CHECK(
+        !SameBits(PointsOf(rewarped, kCurtain), PointsOf(undamped, kCurtain)));
+    RigExecRigEvaluator once(stage, kRig);
+    CHECK(Compile(once));
+    CHECK(SameBits(PointsOf(undamped, kCurtain),
+                   PointsOf(once.Evaluate(UsdTimeCode(12)), kCurtain)));
     auto shape = stage->GetAttributeAtPath(SdfPath("/Asset/Rest.points"));
     VtVec3fArray points;
     shape.Get(&points);
@@ -386,6 +405,36 @@ TestMatchesKernel()
     CHECK(sag > 0.5f);
 }
 
+// Internal damping needs no constraint profile: the mover solves what the
+// kernel does at the same rate.
+void
+TestInternalDampingAlone()
+{
+    UsdStageRefPtr stage = MakeStage();
+    stage->GetPrimAtPath(kCloth)
+        .CreateAttribute(TfToken("rigExec:internalDamping"),
+                         SdfValueTypeNames->Float)
+        .Set(150.0f);
+    RigExecRigEvaluator evaluator(stage, kRig);
+    RigExecRigEvaluator entering(MakeStage(false), kRig);
+    RigExecRigEvaluator undamped(MakeStage(), kRig);
+    CHECK(Compile(evaluator));
+    CHECK(Compile(entering));
+    CHECK(Compile(undamped));
+    RigExecClothCompiledData compiledRig = StageCompiledRig(stage);
+    compiledRig.model.internalDamping = 150.0f;
+    RigExecClothPrepared prepared;
+    std::string why;
+    CHECK(RigExecPrepareCloth(compiledRig, &prepared, &why));
+    for (int t : {9, 22, 36}) {
+        const Points got =
+            PointsOf(evaluator.Evaluate(UsdTimeCode(t)), kCurtain);
+        CHECK(SameBits(got, Expected(entering, prepared, t)));
+        CHECK(!SameBits(got,
+                        PointsOf(undamped.Evaluate(UsdTimeCode(t)), kCurtain)));
+    }
+}
+
 void
 TestRandomAccessAgrees()
 {
@@ -499,6 +548,73 @@ TestFrozenJobsMatchLive(bool features = false)
     }
 }
 
+// The cloth switched on at frame 5, in a window longer than the shot.
+constexpr int kStart = 5;
+
+UsdStageRefPtr
+FixedStartStage()
+{
+    auto stage = MakeStage(
+        true, "                uniform int rigExec:windowFrames = 60\n"
+              "                uniform int rigExec:maxWindowFrames = "
+              "60\n");
+    auto enabled = stage->GetAttributeAtPath(
+        kCloth.AppendProperty(TfToken("inputs:enabled")));
+    enabled.Set(false, UsdTimeCode(kStart - 1));
+    enabled.Set(true, UsdTimeCode(kStart));
+    return stage;
+}
+
+// A frame the cloth is disabled at shows the points entering it and holds no
+// packet, so the history of every later frame begins where it is switched on,
+// and each frame continues the one before it, played, jumped to or dragged.
+void
+TestFixedStart()
+{
+    UsdStageRefPtr stage = FixedStartStage();
+    UsdStageRefPtr disabled = MakeStage(false);
+    RigExecRigEvaluator playing(stage, kRig);
+    RigExecRigEvaluator jumping(stage, kRig);
+    RigExecRigEvaluator entering(disabled, kRig);
+    CHECK(Compile(playing));
+    CHECK(Compile(jumping));
+    CHECK(Compile(entering));
+    RigExecClothPrepared prepared;
+    std::string why;
+    RigExecClothCompiledData compiledRig = StageCompiledRig(stage);
+    compiledRig.settings.windowFrames = compiledRig.settings.maxWindowFrames =
+        60;
+    CHECK(RigExecPrepareCloth(compiledRig, &prepared, &why));
+    std::vector<Points> played(41);
+    for (int t = 1; t <= 40; ++t) {
+        played[size_t(t)] =
+            PointsOf(playing.Evaluate(UsdTimeCode(t)), kCurtain);
+        const Points free =
+            PointsOf(entering.Evaluate(UsdTimeCode(t)), kCurtain);
+        if (t <= kStart) {
+            CHECK(SameBits(played[size_t(t)], free));
+        } else {
+            CHECK(SameBits(
+                played[size_t(t)],
+                Expected(entering, prepared, t, nullptr, nullptr, kStart)));
+            CHECK(Furthest(played[size_t(t)], free) > 0.1f);
+        }
+    }
+    for (int t : {33, 3, 9, 40, 5, 21, 22, 4, 14})
+        CHECK(SameBits(PointsOf(jumping.Evaluate(UsdTimeCode(t)), kCurtain),
+                       played[size_t(t)]));
+    for (const double tx : {-6.0, -3.0, 2.0}) {
+        const auto drag = Drag(tx);
+        jumping.SetInteractiveOverrides(drag);
+        CHECK(
+            SameBits(PointsOf(jumping.Evaluate(UsdTimeCode(14)), kCurtain),
+                     Expected(entering, prepared, 14, &drag, nullptr, kStart)));
+    }
+    jumping.ClearInteractiveOverrides();
+    CHECK(SameBits(PointsOf(jumping.Evaluate(UsdTimeCode(14)), kCurtain),
+                   played[14]));
+}
+
 Points
 ReaderPoints(const RigExecRuntimeReader &reader, const SdfPath &path)
 {
@@ -589,6 +705,41 @@ TestBinaryParity(bool features = false)
     evaluator.ClearInteractiveOverrides();
 }
 
+// A reader played from the first frame begins the history where the cloth is
+// switched on too.
+void
+TestFixedStartBinaryParity()
+{
+    UsdStageRefPtr stage = FixedStartStage();
+    RigExecRigEvaluator evaluator(stage, kRig);
+    std::string why;
+    CHECK(Compile(evaluator));
+    evaluator.Evaluate(UsdTimeCode(1));
+    std::vector<uint8_t> bytes;
+    CHECK(RigExecTestBakeAt(evaluator, 1.0, &bytes, &why));
+    std::unique_ptr<RigExecRuntimeReader> reader =
+        RigExecRuntimeReader::Open(bytes.data(), bytes.size(), &why);
+    if (!reader) {
+        std::printf("open: %s\n", why.c_str());
+        CHECK(false);
+        return;
+    }
+    RigExecInputSampler sampler;
+    CHECK(sampler.Bind(stage, *reader, &why));
+    for (int t = 1; t <= 40; ++t) {
+        CHECK(RigExecTestDrive(reader.get(), &sampler, double(t), &why));
+        CHECK(SameAsNative(evaluator.Evaluate(UsdTimeCode(t)), *reader, t));
+        reader->PushHistory();
+    }
+    reader->ClearHistory();
+    for (int t = 1; t < 30; ++t) {
+        CHECK(sampler.Apply(UsdTimeCode(t), reader.get(), &why));
+        CHECK(reader->ExecuteHistory(&why));
+    }
+    CHECK(RigExecTestDrive(reader.get(), &sampler, 30.0, &why));
+    CHECK(SameAsNative(evaluator.Evaluate(UsdTimeCode(30)), *reader, 30));
+}
+
 void
 TestValidation()
 {
@@ -650,6 +801,7 @@ main()
     PlugRegistry::GetInstance().RegisterPlugins(RIGEXEC_SCHEMA_RESOURCE_DIR);
     rigExec::RigExecBakedProgramTesting::SetPoisonReleasedGathers(true);
     TestMatchesKernel();
+    TestInternalDampingAlone();
     TestRandomAccessAgrees();
     TestDragReadsAuthoredHistory();
     TestFrozenJobsMatchLive();
@@ -658,6 +810,8 @@ main()
     TestBinaryParity(true);
     TestPaintAndRestInvalidation();
     TestBindingAndMapTransfer();
+    TestFixedStart();
+    TestFixedStartBinaryParity();
     TestValidation();
     TestExampleSettlesDuringContact();
     if (failures) {
