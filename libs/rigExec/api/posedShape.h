@@ -173,6 +173,18 @@ public:
     /// anything writes to them; what the session itself writes stops it.
     RigExecRoomRefill &GetRoomRefill() const;
 
+    /// Lets go of the source stage and closes the private one, for an owner
+    /// that closes a stage under a lock. It counts as a call, and is the last:
+    /// the session and the shapes on it can then only be destroyed, on any
+    /// thread, while others write the same layers. Destroying a session
+    /// without it is a call like the others, and a long one on a large rig.
+    ///
+    /// It waits for a room refill to let go of the stage. To have that over
+    /// before the lock is taken, call GetRoomRefill().Cancel() and wait until
+    /// IsRunning() is false or IsReady() true: none of them needs the lock,
+    /// but the layers stand still until ReleaseStage returns.
+    void ReleaseStage();
+
 private:
     friend class RigExecPosedShape;
     std::unique_ptr<_Impl> _impl;

@@ -62,6 +62,11 @@ takes as much memory as another evaluator of the rig. It may be opened and
 prepared on another thread, as long as nothing edits the stage or its layers
 until that call returns; reading and evaluating the stage meanwhile is fine.
 
+Destroying a session takes long on a large rig, and nothing may edit the stage
+or its layers meanwhile. An application that holds a lock for that calls
+`RigExecSculptSession::ReleaseStage` under it and destroys the session and its
+shapes later, without the lock and on any thread.
+
 A measurement holds until something other than the sample's own offsets
 changes how the points answer. `update` then returns false and `refine`
 refuses: measure again.

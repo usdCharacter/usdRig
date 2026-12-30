@@ -174,6 +174,9 @@ struct RigExecRoomRefill::_Impl {
     State state = State::None;
     /// Whether the worker has nothing left to do.
     bool idle = true;
+    /// Whether \a fresh holds the stage. Only the worker lets go of it: once
+    /// stopped it reads no more, but still clears away what it was making.
+    bool holding = false;
     /// The evaluator's stage edit serial at Begin, and the one at which the
     /// last compile that was not stopped made nothing.
     uint64_t serial = 0, failed = uint64_t(-1);
@@ -202,10 +205,11 @@ RigExecRoomRefill::_Impl::Work(UsdTimeCode time)
             state = made ? State::Ready : State::Ending;
             if (!made && !stopped)
                 failed = serial;
-            if (!made)
-                fresh->_HearNoMore();
         }
         ended.wait(lock, [this] { return state == State::Ending; });
+        fresh->ReleaseStage();
+        holding = false;
+        ended.notify_all();
     }
     fresh.reset();
     const std::lock_guard<std::mutex> lock(mutex);
@@ -267,16 +271,23 @@ RigExecRoomRefill::Begin(UsdTimeCode time)
     F.SetUpstreamInputs(E._upstreamRequested);
     F.SetInteractiveOverrides(E._interactiveOverrides);
     F.SetHeldEdits(E._heldEdits);
-    I.reading = std::make_shared<RigExecStageReading>();
-    I.serial = E._StageNotices();
-    I.state = _Impl::State::Making;
-    I.idle = false;
+    {
+        // Cancel may come from another thread.
+        const std::lock_guard<std::mutex> lock(I.mutex);
+        I.reading = std::make_shared<RigExecStageReading>();
+        I.serial = E._StageNotices();
+        I.state = _Impl::State::Making;
+        I.idle = false;
+        I.holding = true;
+    }
     try {
         I.worker = std::thread([&I, time] { I.Work(time); });
     } catch (const std::system_error &) {
         I.fresh.reset();
+        const std::lock_guard<std::mutex> lock(I.mutex);
         I.state = _Impl::State::None;
         I.idle = true;
+        I.holding = false;
         return false;
     }
     return true;
@@ -309,6 +320,14 @@ void
 RigExecRoomRefill::Stop()
 {
     _impl->End();
+}
+
+void
+RigExecRoomRefill::ReleaseStage()
+{
+    _impl->End();
+    std::unique_lock<std::mutex> lock(_impl->mutex);
+    _impl->ended.wait(lock, [this] { return !_impl->holding; });
 }
 
 bool

@@ -1,12 +1,16 @@
 // An evaluator that let go of its stage (ReleaseStage) hears nothing more of
 // it, keeps neither it nor a layer alive, and is destroyed on another thread,
 // with a snapshot of its program, while this one writes the layers the stage
-// was made of.
+// was made of. So is a session with the shapes that are sculpted on it.
 #include "rigExec/api/frozenContext.h"
+#include "rigExec/api/posedShape.h"
 #include "rigExec/api/rigEvaluator.h"
+#include "rigExec/api/roomRefill.h"
+#include "rigExecAuthoring/poseAuthoring.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecShapeStage.h"
 
+#include "pxr/base/gf/quatf.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/sdf/layer.h"
@@ -14,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -39,9 +44,9 @@ namespace {
 
 // The layer of a rig with one shape, and the shape's offsets.
 SdfLayerRefPtr
-MakeLayer(SdfPath *offsets)
+MakeLayer(SdfPath *offsets, const ShapeStageOptions &options = {})
 {
-    const UsdStageRefPtr stage = ShapeStage(ShapeStageOptions());
+    const UsdStageRefPtr stage = ShapeStage(options);
     const SdfPath mover =
         RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
     const SdfPath shape = RigExecCreateShape(stage, mover, "Shape");
@@ -148,6 +153,118 @@ TestDestroyedBesideEdits()
     std::printf("  the longest ReleaseStage: %.3f ms\n", longest);
 }
 
+// Adds poses until the session's room is low and a worker makes it anew.
+bool
+BeginRefill(const UsdStageRefPtr &stage, const SdfPath &mover,
+            RigExecSculptSession *session)
+{
+    for (int k = 0; k < 40; ++k) {
+        if (session->GetRoomRefill().Begin(UsdTimeCode::Default()))
+            return true;
+        RigExecNewPose pose;
+        pose.driver = kShapeElbow;
+        const float half = 0.02f + 0.02f * float(k);
+        pose.rotation = GfQuatf(std::cos(half), 0, 0, std::sin(half));
+        pose.name = "Pose" + std::to_string(k);
+        RigExecAddPose(stage, kShapeRig, pose, mover);
+        CHECK(session->Prepare());
+    }
+    std::printf("  no refill: %s\n", session->GetSpliceRefusal().c_str());
+    return false;
+}
+
+// The same for a session with two shapes on it, some while their room is
+// made anew: each goes on a thread of its own.
+void
+TestSessionDestroyedBesideEdits()
+{
+    SdfPath offsets;
+    // Edits are taken up, and so use the room, on a mesh of several groups.
+    ShapeStageOptions large;
+    large.columns = 129;
+    large.rows = 65;
+    const SdfLayerRefPtr made = MakeLayer(&offsets),
+                         grouped = MakeLayer(&offsets, large);
+    double longest = 0.0;
+    int refills = 0;
+    for (int round = 0; round < 300; ++round) {
+        const bool refill = round % 15 == 0;
+        SdfLayerRefPtr layer = SdfLayer::CreateAnonymous(".usda");
+        layer->TransferContent(refill ? grouped : made);
+        UsdStageRefPtr stage = UsdStage::Open(layer);
+        const SdfPath mover =
+            RigExecEnsureBlendShapeMover(stage, kShapeRig, kShapeMesh);
+        const SdfPath shape = mover.AppendChild(TfToken("Shape"));
+        CHECK(stage
+                  ->GetAttributeAtPath(
+                      shape.AppendProperty(TfToken("inputs:weight")))
+                  .Set(1.0f));
+        std::string reason;
+        auto session = RigExecSculptSession::Open(stage, kShapeRig, &reason);
+        CHECK(session);
+        if (!session)
+            return;
+        const SdfPath sample = shape.AppendChild(TfToken("Full"));
+        auto a = RigExecPosedShape::Open(session, sample, &reason);
+        auto b = RigExecPosedShape::Open(session, sample, &reason);
+        CHECK(a && b && a->Measure({}).ok && b->Measure({}).ok);
+        if (refill) {
+            const bool begun = BeginRefill(stage, mover, session.get());
+            CHECK(begun);
+            refills += begun;
+            std::this_thread::sleep_for(std::chrono::microseconds(150 * round));
+            if (round % 4 == 0)
+                std::thread([&] { session->GetRoomRefill().Cancel(); }).join();
+        }
+        const auto from = std::chrono::steady_clock::now();
+        session->ReleaseStage();
+        const std::chrono::duration<double, std::milli> took =
+            std::chrono::steady_clock::now() - from;
+        longest = std::max(longest, took.count());
+        CHECK(!session->GetStage());
+        session->ReleaseStage();
+        // Its private stage held the layer as well.
+        const UsdStagePtr weakStage = stage;
+        const SdfLayerHandle weakLayer = layer;
+        if (round % 2) {
+            stage.Reset();
+            CHECK(!weakStage);
+            layer.Reset();
+            CHECK(!weakLayer);
+            layer = made;
+            stage = UsdStage::Open(layer);
+        }
+        std::atomic<int> left{3};
+        std::thread first([&left, mine = std::move(a)]() mutable {
+            mine.reset();
+            --left;
+        });
+        std::thread second([&left, mine = std::move(b)]() mutable {
+            mine.reset();
+            --left;
+        });
+        std::thread third([&left, mine = std::move(session)]() mutable {
+            mine.reset();
+            --left;
+        });
+        int edits = 0;
+        do {
+            const float height = float(round) + 0.001f * float(edits++);
+            CHECK(stage->GetAttributeAtPath(offsets).Set(
+                VtVec3fArray{GfVec3f(0, height, 0), GfVec3f(0, 2, 0)}));
+            const SdfPath prim("/Char/Geom/Note");
+            stage->DefinePrim(prim, TfToken("Scope"));
+            stage->RemovePrim(prim);
+        } while (left);
+        first.join();
+        second.join();
+        third.join();
+    }
+    std::printf("  the longest ReleaseStage of a session: %.3f ms; %d with a "
+                "refill\n",
+                longest, refills);
+}
+
 } // namespace
 
 int
@@ -162,6 +279,7 @@ main()
     }
     TestNothingIsHeld();
     TestDestroyedBesideEdits();
+    TestSessionDestroyedBesideEdits();
     std::printf("testRigExecReleaseStage: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }

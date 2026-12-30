@@ -15,8 +15,8 @@ namespace rigExec {
 ///
 /// The worker reads the evaluator's stage, so nothing may write to it, or to
 /// a layer it is made of, until Stop returns. Evaluating and dragging may go
-/// on meanwhile. All calls are made as the evaluator's are: by its thread, or
-/// under the lock its owner holds for them.
+/// on meanwhile. The calls that do not say otherwise are made as the
+/// evaluator's are: by its thread, or under the lock its owner holds for them.
 ///
 ///     while the hand is still:  if (!refill.IsRunning()) refill.Begin(time);
 ///                               refill.Take();
@@ -37,17 +37,26 @@ public:
     /// checks itself against the reference.
     bool Begin(UsdTimeCode time);
 
-    /// Whether a program is being made or waits to be taken.
+    /// Whether a program is being made or waits to be taken. From any thread.
     bool IsRunning() const;
 
-    /// Whether one waits to be taken, so that no worker reads the stage.
+    /// Whether one waits to be taken, so that no worker reads the stage. From
+    /// any thread.
     bool IsReady() const;
 
     /// Gives up what is being made, without waiting. What is ready is kept.
+    /// From any thread and without the lock: called before that is taken, it
+    /// leaves Stop less to wait for.
     void Cancel();
 
     /// Gives it up, ready or not, and returns once no worker reads the stage.
     void Stop();
+
+    /// Stop, for an owner about to let go of the stage: returns once nothing
+    /// that was made holds it, so that the worker is not the last to and does
+    /// not close it. That is as long as it takes to clear a half made program
+    /// away.
+    void ReleaseStage();
 
     /// Has the evaluator run the program that is ready. False when none is,
     /// or when the rig was edited since it was begun, which drops it.

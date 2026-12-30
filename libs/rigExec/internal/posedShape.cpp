@@ -292,6 +292,8 @@ struct RigExecSculptSession::_Impl {
     /// The time a shape was measured at last. The rig is made ready there: at
     /// another one every input that may vary is read again.
     UsdTimeCode time = UsdTimeCode::Default();
+    /// How the shapes on the session hear of the source stage.
+    std::set<TfNotice::Key *> listening;
 
     /// Puts one value on the layer. The private stage has no other writer and
     /// its edit target is never used, so nothing can reach the layers it
@@ -509,6 +511,25 @@ RigExecSculptSession::GetRoomRefill() const
     return *_impl->refill;
 }
 
+void
+RigExecSculptSession::ReleaseStage()
+{
+    _Impl &I = *_impl;
+    if (!I.source) {
+        return;
+    }
+    // Its worker is joined by the destructor.
+    I.refill->ReleaseStage();
+    for (TfNotice::Key *const key : I.listening) {
+        TfNotice::Revoke(*key);
+    }
+    I.listening.clear();
+    I.evaluator->ReleaseStage();
+    I.stage.Reset();
+    I.layer.Reset();
+    I.source.Reset();
+}
+
 struct RigExecPosedShape::_Impl : public TfWeakBase {
     explicit _Impl(std::shared_ptr<RigExecSculptSession> held)
         : owner(std::move(held)), session(*owner->_impl), source(session.source)
@@ -516,7 +537,12 @@ struct RigExecPosedShape::_Impl : public TfWeakBase {
     }
     ~_Impl()
     {
+        // Once the session let go of the stage, shapes may go side by side.
+        if (!source) {
+            return;
+        }
         TfNotice::Revoke(notices);
+        session.listening.erase(&notices);
         if (session.standing == this) {
             session.standing = nullptr;
         }
@@ -524,7 +550,8 @@ struct RigExecPosedShape::_Impl : public TfWeakBase {
 
     const std::shared_ptr<RigExecSculptSession> owner;
     RigExecSculptSession::_Impl &session;
-    const UsdStageRefPtr source;
+    /// The session's, so that it can let go of the stage for all.
+    const UsdStageRefPtr &source;
     /// What each sample sculpts, the lead first.
     SdfPathVector samples;
     struct Held {
@@ -1038,6 +1065,7 @@ RigExecPosedShape::Open(const std::shared_ptr<RigExecSculptSession> &session,
     }
     impl->notices = TfNotice::Register(TfCreateWeakPtr(impl.get()),
                                        &_Impl::OnChanged, session->GetStage());
+    session->_impl->listening.insert(&impl->notices);
     return std::make_unique<RigExecPosedShape>(_Key(0), std::move(impl));
 }
 

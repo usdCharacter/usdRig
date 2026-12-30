@@ -220,9 +220,12 @@ libs/rigExec/internal/rigEvaluatorRoom.cpp | env | const bool _verifySplice = Tf
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | mutable std::mutex mutex;
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::condition_variable ended;
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::unique_lock<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::unique_lock<std::mutex> lock(_impl->mutex);
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
 libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
