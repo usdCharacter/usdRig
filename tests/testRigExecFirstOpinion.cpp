@@ -437,15 +437,15 @@ TestBrought(Arc arc, bool held)
         std::string(arc == Arc::Sublayer ? "in a sublayer" : "referenced") +
         (held ? ", held" : "");
     // \p value: no step compiles. \p quiet: none asks the digest either.
-    // Over animation the file brought, a first opinion still rebuilds the
-    // program: the poses are what is asked here.
+    // The channel a mover is connected to compiles for now: the digest
+    // writes how many samples it has, and is asked when that moves.
     for (const auto &[what, avar, value, quiet] :
          std::vector<std::tuple<const char *, UsdAttribute, bool, bool>>{
-             {"a control's channel", here(rig.channel), false, false},
+             {"a control's channel", here(rig.channel), true, true},
              {"a channel a mover is connected to", here(reach), false, false},
-             {"a dial a weight reads", here(rig.dial), false, false},
-             {"a dial a chain's mover reads", here(rig.pin), false, false},
-             {"a dial nothing reads", here(rig.idle), false, false}}) {
+             {"a dial a weight reads", here(rig.dial), true, false},
+             {"a dial a chain's mover reads", here(rig.pin), true, true},
+             {"a dial nothing reads", here(rig.idle), true, false}}) {
         Counts counts;
         Opinions(s, living, snapshot, avar, Under::Brought, what, quiet, value,
                  &counts);

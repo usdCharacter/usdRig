@@ -36,6 +36,7 @@
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/loops.h"
 #include "pxr/base/gf/rotation.h"
+#include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
@@ -182,6 +183,57 @@ _LiveInputResync(const RigExecBakedProgramImpl &B,
                  const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
 {
     return B.liveInputPaths.count(path) && _ValueSpecResync(B, notice, path);
+}
+
+// Whether nothing reads \p path but inputs with a route, none of which
+// folded its value, and the structure digest counts no time samples of it:
+// what moves there is a value, and where it is read from.
+bool
+_ReadThroughQueries(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.overridableInputs.find(path);
+    if (found == B.overridableInputs.end() || found->second.empty() ||
+        !B.stage || !B.evaluator || B.sourceBackedPaths.count(path) ||
+        B.rebuild.count(path) || _ComposesJudgedXform(B, path))
+        return false;
+    for (const int index : found->second)
+        if (index < 0 || size_t(index) >= B.cones.editRoute.size() ||
+            !B.cones.editRoute[size_t(index)])
+            return false;
+    return !B.evaluator->DigestCountsSamplesOf(path);
+}
+
+// A value spec appearing or going on the walk of such inputs: a channel
+// or a dial that held time samples when the program was built, which a
+// layer now gives its first opinion over, or takes its last one from. No
+// one folded its value (_ValueSpecResync), and each input it feeds has a
+// route, so ApplyValueEdits selects their queries again over the walk as it
+// stands and runs their cone.
+bool
+_QueriedInputResync(const RigExecBakedProgramImpl &B,
+                    const UsdNotice::ObjectsChanged &notice,
+                    const SdfPath &path)
+{
+    if (!_ReadThroughQueries(B, path) || !_ValueSpecResync(B, notice, path))
+        return false;
+    // A spec that states another type, variability or custom than the
+    // others is no value coming: the attribute is another one.
+    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+    SdfAttributeSpecHandle first;
+    for (const SdfPropertySpecHandle &property :
+         attribute.GetPropertyStack(UsdTimeCode::Default())) {
+        const SdfAttributeSpecHandle spec =
+            TfDynamic_cast<SdfAttributeSpecHandle>(property);
+        if (!spec)
+            return false;
+        if (!first)
+            first = spec;
+        else if (spec->GetTypeName() != first->GetTypeName() ||
+                 spec->GetVariability() != first->GetVariability() ||
+                 spec->IsCustom() != first->IsCustom())
+            return false;
+    }
+    return true;
 }
 
 // Whether only geometry movers' leaves read \p path, each from the attribute
@@ -382,7 +434,8 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
             continue;
         if (_FixedNumericSourceResync(B, notice, path))
             continue;
-        if (_LiveInputResync(B, notice, path))
+        if (_LiveInputResync(B, notice, path) ||
+            _QueriedInputResync(B, notice, path))
             continue;
         if (overlaps(path)) {
             return true;
@@ -725,13 +778,21 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
     // A spec that appeared on a per-frame input's walk: the input's query is
     // re-selected over the walk as it stands now, as the bake selected it.
     std::set<int> requery;
-    for (const SdfPath &path : notice.GetResyncedPaths()) {
+    const auto reselect = [&](const SdfPath &path) {
         if (skip && skip->count(path))
-            continue;
+            return;
         const auto found = B.overridableInputs.find(path);
         if (found != B.overridableInputs.end())
             requery.insert(found->second.begin(), found->second.end());
-    }
+    };
+    for (const SdfPath &path : notice.GetResyncedPaths())
+        reselect(path);
+    // And a value given to a spec that had none, or taken from it: a first
+    // value arrives as a spec and then its default, and it is the default
+    // that moves where the value is read from.
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths())
+        if (path.IsPropertyPath())
+            reselect(path);
     if (!requery.empty()) {
         frozenDetail::_ForEachPatchableInput(B, [&](auto &input) {
             using T = std::decay_t<decltype(input.constant)>;
@@ -743,8 +804,16 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
             RigExecBakedClassifyInput<T>(input.head, UsdTimeCode::Default(),
                                          B.chainTargets, &viaChain, &varying,
                                          &selected);
-            if (selected)
+            if (!selected)
+                return;
+            // As the bake binds it: a curve is read the long way, which a
+            // query does not follow.
+            if (selected.HasSpline()) {
+                input.query = UsdAttributeQuery();
+                input.resolvedAttr = input.head;
+            } else {
                 input.query = UsdAttributeQuery(selected);
+            }
         });
     }
     // The leaves the edit reached, re-read by the next sample: every leaf
@@ -867,6 +936,12 @@ RigExecProgramAvarPatch(RigExecBakedProgramImpl *B, size_t bindingIndex,
 }
 
 } // namespace
+
+bool
+RigExecBakedProgram::ReadsThroughQueries(const SdfPath &property) const
+{
+    return _ReadThroughQueries(*_impl, property);
+}
 
 bool
 RigExecBakedProgram::IsPatchableAvarPath(const SdfPath &path) const

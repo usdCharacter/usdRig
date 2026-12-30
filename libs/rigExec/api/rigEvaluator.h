@@ -827,6 +827,11 @@ public:
         const UsdNotice::ObjectsChanged &notice,
         std::vector<SdfPath> *patchedPaths = nullptr) const;
 
+    /// Whether the structure digest wrote how many time samples
+    /// \p attribute has, so that one coming or going may be structure.
+    /// True while no digest stands.
+    bool DigestCountsSamplesOf(const SdfPath &attribute) const;
+
     /// The last notice's disposition and patched paths, as classified when
     /// the notice handler ran. None/empty before any notice, or when the
     /// last notice found no program.

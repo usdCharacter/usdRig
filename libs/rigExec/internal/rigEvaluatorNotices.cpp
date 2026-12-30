@@ -258,6 +258,23 @@ RigExecRigEvaluator::_NoticeMovesCountedSamples(
     return false;
 }
 
+bool
+RigExecRigEvaluator::DigestCountsSamplesOf(const SdfPath &attribute) const
+{
+    const _DigestGate &gate = _rigState.digestGate;
+    if (!gate.valid) {
+        return true;
+    }
+    for (const _CertainFootprint &certain : gate.certain) {
+        const auto found = certain.sampleCountReads.find(attribute);
+        if (found != certain.sampleCountReads.end() &&
+            found->second.samples != _CertainFootprint::SampleRead::kLive) {
+            return true;
+        }
+    }
+    return false;
+}
+
 RigExecNoticeDisposition
 RigExecRigEvaluator::ClassifyNoticeDisposition(
     const UsdNotice::ObjectsChanged &notice,
@@ -675,6 +692,7 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     for (const SdfPath &path : notice.GetResyncedPaths()) {
         if (!path.IsPropertyPath() || valueRead(path) || !_bakedProgram ||
             !(replaced.count(path) || _bakedProgram->ReadsLive(path) ||
+              _bakedProgram->ReadsThroughQueries(path) ||
               _bakedProgram->IsPatchableAvarPath(path))) {
             return false;
         }
