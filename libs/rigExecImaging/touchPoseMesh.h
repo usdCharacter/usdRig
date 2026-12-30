@@ -6,6 +6,9 @@
 // hierarchy built ONCE per topology and REFIT per pose, so a pose change is
 // one parallel pass over the triangle bounds plus a bottom-up sweep of the
 // nodes, and a ray is a few dozen box tests and a handful of triangle tests.
+// A pose far from the one the hierarchy was built for makes it slower, never
+// wrong, so a better one is built on a thread aside and taken by the first
+// query after that: only the first query of a topology ever builds.
 // WHICH POINTS. The mesh is posed by RigExec, and the posed points never
 // reach the stage: `points` on the stage is the rest mesh. The caller hands
 // this class whatever the viewport is drawing (see touchPoseApi.cpp, which
@@ -24,7 +27,10 @@
 #include "pxr/base/vt/array.h"
 #include "pxr/base/vt/types.h"
 
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -35,6 +41,11 @@ namespace rigExec {
 class RigExecTouchPoseMesh {
 public:
     RigExecTouchPoseMesh() = default;
+    /// Does not wait for a hierarchy that is being built aside: that build has
+    /// copies of all it reads, and is told to stop.
+    ~RigExecTouchPoseMesh();
+    RigExecTouchPoseMesh(const RigExecTouchPoseMesh &) = delete;
+    RigExecTouchPoseMesh &operator=(const RigExecTouchPoseMesh &) = delete;
 
     /// Fan-triangulates the faces and remembers which face each triangle
     /// belongs to. Returns false (and holds no topology) when the arrays do
@@ -112,7 +123,8 @@ public:
     /// One face's centroid in world space.
     GfVec3d FaceCentroid(int face) const;
 
-    /// The bounds of the posed mesh in world space. False when empty.
+    /// The bounds of the posed mesh in world space: the box around its box in
+    /// local space. False when empty. Reads the points, not the acceleration.
     bool GetWorldBounds(GfVec3d *lo, GfVec3d *hi) const;
 
     /// Makes the acceleration current for the last SetPoints. Called lazily
@@ -120,7 +132,8 @@ public:
     void Prepare() const;
 
     /// Diagnostics for tests and the benchmark: how often the hierarchy was
-    /// built from scratch and how often it was only refit.
+    /// built from scratch, one built aside counting once it is taken, and how
+    /// often it was only refit.
     size_t GetBuildCount() const
     {
         return _buildCount;
@@ -129,6 +142,13 @@ public:
     {
         return _refitCount;
     }
+    /// Whether a hierarchy is being built aside, or built and not yet taken.
+    bool IsRebuilding() const;
+    /// Whether the next query takes one that was built aside.
+    bool IsRebuilt() const;
+    /// How many are being built aside for all meshes, those that were
+    /// destroyed since included.
+    static int GetRebuildsRunning();
 
 private:
     struct _Node {
@@ -142,7 +162,33 @@ private:
         uint32_t count;
     };
 
-    void _Build() const;
+    struct _Tree {
+        std::vector<_Node> nodes;
+        std::vector<uint32_t> order;
+        /// What a ray paid when it was built (_Cost).
+        double builtCost = 0.0;
+    };
+    /// All that a build aside reads and writes.
+    struct _Rebuild {
+        std::shared_ptr<const std::vector<uint32_t>> tris;
+        std::vector<GfVec3f> points;
+        uint64_t pointsVersion = 0;
+        _Tree tree;
+        std::atomic<bool> stop{false};
+        /// Set last: with \p tree, or without one where it could not be built.
+        std::atomic<bool> done{false};
+        bool built = false;
+    };
+
+    static double _Cost(const std::vector<_Node> &nodes);
+    static bool _Build(const std::vector<uint32_t> &tris,
+                       const std::vector<float> &bounds,
+                       const std::atomic<bool> *stop, _Tree *tree);
+    static void _RunRebuild(_Rebuild *rebuild);
+    void _BeginRebuild() const;
+    void _DropRebuild() const;
+    bool _TakeRebuild() const;
+    std::shared_ptr<const _Tree> _Current() const;
     void _Refit() const;
     void _ComputeTriangleBounds(std::vector<float> *bounds) const;
     void _ComputeCentroids() const;
@@ -153,8 +199,11 @@ private:
     std::vector<int> _faceStarts;
     std::vector<int> _faceCounts;
     VtIntArray _indices;
-    std::vector<uint32_t> _tris; // 3 point indices per triangle
-    std::vector<int> _triFace;   // triangle -> face
+    // 3 point indices per triangle; shared with a build aside, never changed
+    std::shared_ptr<const std::vector<uint32_t>> _tris =
+        std::make_shared<const std::vector<uint32_t>>();
+    std::vector<int> _triFace;    // triangle -> face
+    std::vector<uint32_t> _drawn; // the points some triangle has
     std::vector<int> _faceRegion;
     size_t _pointCount = 0;
 
@@ -167,13 +216,16 @@ private:
 
     // acceleration, rebuilt/refit lazily under _mutex
     mutable std::mutex _mutex;
-    mutable std::vector<_Node> _nodes;
-    mutable std::vector<uint32_t> _order;
+    // the tree of _bvhVersion, or null; a cast keeps the one it walks
+    mutable std::shared_ptr<_Tree> _tree;
     mutable uint64_t _bvhVersion = ~uint64_t(0);
-    mutable bool _bvhBuilt = false;
-    mutable double _builtCost = 0.0;
+    mutable std::shared_ptr<_Rebuild> _rebuild;
     mutable size_t _buildCount = 0;
     mutable size_t _refitCount = 0;
+
+    // the local box, per pose, lazily
+    mutable GfVec3f _boxLo{0.0f}, _boxHi{0.0f};
+    mutable uint64_t _boxVersion = ~uint64_t(0);
 
     // world centroids and face normals, per pose, lazily
     mutable std::vector<GfVec3f> _centroids;

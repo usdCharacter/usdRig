@@ -3,7 +3,9 @@
 //   1. THE CAST. The BVH answer must equal the brute-force answer for every
 //      ray -- at rest, after a pose that only refits, after a pose so large
 //      it forces a rebuild, and through a non-identity mesh transform.
-//      Casts that run in parallel right after a pose hit too.
+//      Casts that run in parallel right after a pose hit too. The rebuild is
+//      done aside: no query but a topology's first builds, a cast is right
+//      before, during and after it, and a mesh may go while it runs.
 //   2. MARQUEE and BRUSH on a cube whose answers are known by hand.
 //   3. THE C SURFACE composes the highlight table in the documented order
 //      (edit < selected < lead < hover) and reports no change for a state
@@ -49,9 +51,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <memory>
 #include <random>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 PXR_NAMESPACE_USING_DIRECTIVE
@@ -696,11 +701,195 @@ TestParallelCasts()
     _Check(missed == 0, "parallel casts hit");
 }
 
+// The points moved to where the tree of the others is no good; \p k tells
+// one such pose from the next.
+VtVec3fArray
+_Scrambled(const VtVec3fArray &points, int k)
+{
+    VtVec3fArray scrambled = points;
+    for (size_t i = 0; i < scrambled.size(); ++i) {
+        scrambled[i] = -scrambled[i] * (1.0f + 0.5f * float((i + k) % 7));
+    }
+    return scrambled;
+}
+
+bool
+_WaitFor(const std::function<bool()> &done)
+{
+    for (int i = 0; i < 20000; ++i) {
+        if (done()) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return false;
+}
+
+void
+TestRebuildAside()
+{
+    std::mt19937 rng(11);
+    const Sphere s = _MakeSphere(160, 160, &rng);
+    RigExecTouchPoseMesh mesh;
+    double bvh, brute;
+    // A tree of the mesh at rest, which a scrambled one stretches.
+    const auto atRest = [&] {
+        const size_t before = mesh.GetBuildCount();
+        _Check(mesh.SetTopology(s.counts, s.indices, s.points.size()) &&
+                   mesh.SetPoints(s.points),
+               "aside: the mesh");
+        mesh.Prepare();
+        _Check(mesh.GetBuildCount() == before + 1 && !mesh.IsRebuilding(),
+               "aside: the first is built");
+        return before + 1;
+    };
+    int during = 0;
+    for (int round = 0; round < 6; ++round) {
+        const size_t builds = atRest();
+        const VtVec3fArray pose = _Scrambled(s.points, round);
+        mesh.SetPoints(pose);
+        mesh.Prepare();
+        _Check(mesh.GetBuildCount() == builds,
+               "aside: a stretched pose built nothing in the query");
+        _Check(mesh.IsRebuilding(), "aside: a better tree is on its way");
+        _Check(_CompareCasts(mesh, &rng, 50, &bvh, &brute) == 0,
+               "aside: the stretched tree == brute force");
+        // Poses go on while it is built.
+        for (int k = 1; k < 200 && !mesh.IsRebuilt(); ++k) {
+            VtVec3fArray moved = pose;
+            for (GfVec3f &point : moved) {
+                point += GfVec3f(0.001f * float(k), 0.0f, 0.0f);
+            }
+            mesh.SetPoints(moved);
+            const GfVec3d from(4.0, 0.3, 0.2);
+            double a = -1.0, b = -1.0;
+            mesh.Cast(from, -from, &a);
+            mesh.CastBruteForce(from, -from, &b);
+            _Check(std::fabs(a - b) < 1e-6, "aside: a cast while it is built");
+            ++during;
+        }
+        _Check(
+            _WaitFor([&] { return !mesh.IsRebuilding() || mesh.IsRebuilt(); }),
+            "aside: it is built");
+        // It is taken for points it was not built from.
+        VtVec3fArray later = pose;
+        for (GfVec3f &point : later) {
+            point *= 1.1f;
+        }
+        mesh.SetPoints(later);
+        _Check(_CompareCasts(mesh, &rng, 200, &bvh, &brute) == 0,
+               "aside: the taken tree == brute force");
+        _Check(mesh.GetBuildCount() == builds + 1, "aside: it was taken once");
+        _Check(!mesh.IsRebuilding(), "aside: and is good for the pose");
+    }
+    std::printf("cast: %d poses while a tree was built aside\n", during);
+
+    // Taken by one of many casts at once, while others walk the old tree.
+    for (int round = 0; round < 40; ++round) {
+        const size_t builds = atRest();
+        mesh.SetPoints(_Scrambled(s.points, round));
+        std::vector<double> right(64);
+        const auto from = [](size_t i) {
+            const double angle = 0.1 * double(i % 64);
+            return GfVec3d(9.0 * std::cos(angle), 0.4, 9.0 * std::sin(angle));
+        };
+        for (size_t i = 0; i < right.size(); ++i) {
+            mesh.CastBruteForce(from(i), -from(i), &right[i]);
+        }
+        std::atomic<int> wrong{0};
+        std::vector<std::thread> threads;
+        for (int k = 0; k < 4; ++k) {
+            threads.emplace_back([&] {
+                size_t i = 0;
+                do {
+                    double t = -1.0;
+                    mesh.Cast(from(i), -from(i), &t);
+                    wrong += std::fabs(t - right[i % 64]) > 1e-6;
+                } while (++i < 64 || (mesh.IsRebuilding() && i < 1000000));
+            });
+        }
+        for (std::thread &thread : threads) {
+            thread.join();
+        }
+        _Check(wrong == 0, "aside: casts while the tree is taken");
+        mesh.Prepare();
+        _Check(mesh.GetBuildCount() == builds + 1, "aside: one was taken");
+    }
+}
+
+// Neither the end of a mesh nor another topology waits for the build.
+void
+TestGoneWhileRebuilding()
+{
+    std::mt19937 rng(13);
+    const Sphere s = _MakeSphere(200, 200, &rng);
+    const VtVec3fArray scrambled = _Scrambled(s.points, 0);
+    int outlived = 0;
+    for (int round = 0; round < 30; ++round) {
+        auto mesh = std::make_unique<RigExecTouchPoseMesh>();
+        mesh->SetTopology(s.counts, s.indices, s.points.size());
+        mesh->SetPoints(s.points);
+        mesh->Prepare();
+        mesh->SetPoints(scrambled);
+        mesh->Prepare();
+        _Check(mesh->IsRebuilding(), "gone: a better tree is on its way");
+        std::this_thread::sleep_for(std::chrono::microseconds(300 * round));
+        if (round % 3 == 2) {
+            VtIntArray counts, indices;
+            VtVec3fArray points;
+            _Cube(&counts, &indices, &points);
+            mesh->SetTopology(counts, indices, points.size());
+            outlived += RigExecTouchPoseMesh::GetRebuildsRunning() > 0;
+            mesh->SetPoints(points);
+            _Check(!mesh->IsRebuilding() &&
+                       mesh->Cast(GfVec3d(0, 0, 9), GfVec3d(0, 0, -1)) == 0,
+                   "gone: the other topology is cast at");
+        } else {
+            mesh.reset();
+            outlived += RigExecTouchPoseMesh::GetRebuildsRunning() > 0;
+        }
+    }
+    _Check(outlived > 0, "gone: nothing waited for a build");
+    _Check(_WaitFor(
+               [] { return RigExecTouchPoseMesh::GetRebuildsRunning() == 0; }),
+           "gone: every build ended");
+    std::printf("cast: %d of 30 builds outlived their mesh\n", outlived);
+}
+
+// The bounds are those of the points a triangle has, and build no tree.
+void
+TestBounds()
+{
+    VtIntArray counts, indices;
+    VtVec3fArray points;
+    _Cube(&counts, &indices, &points);
+    points.push_back(GfVec3f(50.0f));
+    RigExecTouchPoseMesh mesh;
+    GfVec3d lo, hi;
+    mesh.SetTopology(counts, indices, points.size());
+    _Check(!mesh.GetWorldBounds(&lo, &hi), "bounds: none without points");
+    mesh.SetPoints(points);
+    _Check(mesh.GetWorldBounds(&lo, &hi) && lo == GfVec3d(-1) &&
+               hi == GfVec3d(1),
+           "bounds: a point no face has is not in them");
+    points[6] = GfVec3f(3, 4, 5);
+    mesh.SetPoints(points);
+    mesh.SetTransform(GfMatrix4d().SetTranslate(GfVec3d(1, 0, 0)));
+    _Check(mesh.GetWorldBounds(&lo, &hi) && lo == GfVec3d(0, -1, -1) &&
+               hi == GfVec3d(4, 4, 5),
+           "bounds: of the pose, where the mesh is");
+    _Check(mesh.GetBuildCount() + mesh.GetRefitCount() == 0,
+           "bounds: no tree was built for them");
+}
+
 int
 main(int, char **)
 {
     TestCast();
     TestParallelCasts();
+    TestRebuildAside();
+    TestGoneWhileRebuilding();
+    TestBounds();
     TestMarqueeAndBrush();
     TestCApi();
     TestShader();
