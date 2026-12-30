@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -139,6 +140,41 @@ GroupsFit(const Indices &groups, size_t joints, std::string *error)
     return true;
 }
 
+/// Whether \p count integers are in [0, \p size). An edit of a few rows has
+/// every one looked at again, so neither scan branches: the top bit of `bad`
+/// is set by one that is not.
+bool
+AllBelow(const int32_t *values, size_t count, size_t size)
+{
+    if (size == 0)
+        return count == 0;
+    const uint32_t last = uint32_t(std::min(size - 1, size_t(INT32_MAX)));
+    uint32_t bad = 0;
+    for (size_t i = 0; i < count; ++i)
+        bad |= uint32_t(values[i]) | (last - uint32_t(values[i]));
+    return !(bad >> 31);
+}
+
+/// Whether \p count weights are finite and none is below zero.
+bool
+AllWeights(const float *weights, size_t count)
+{
+    constexpr size_t kBlock = 1024;
+    constexpr uint32_t kMagnitude = 0x7fffffffu, kLargest = 0x7f7fffffu;
+    uint32_t bits[kBlock];
+    uint32_t bad = 0;
+    for (size_t begin = 0; begin < count; begin += kBlock) {
+        const size_t n = std::min(kBlock, count - begin);
+        std::memcpy(bits, weights + begin, n * sizeof(float));
+        for (size_t i = 0; i < n; ++i) {
+            const uint32_t magnitude = bits[i] & kMagnitude;
+            // Beyond the largest finite one; a sign on what is not zero.
+            bad |= (kLargest - magnitude) | (bits[i] & (0u - magnitude));
+        }
+    }
+    return !(bad >> 31);
+}
+
 /// Whether every index names an entry of its point's group list.
 bool
 GroupIndicesFit(const Indices &indices, const Indices &groups, int elementSize,
@@ -149,10 +185,10 @@ GroupIndicesFit(const Indices &indices, const Indices &groups, int elementSize,
     for (size_t k = 0; k < g; ++k) {
         const size_t count = size_t(groups[3 + g + k] - groups[2 + g + k]);
         const size_t end = std::min(size_t(groups[2 + k]) * e, indices.Size());
-        for (size_t i = size_t(groups[1 + k]) * e; i < end; ++i)
-            if (indices[i] < 0 || size_t(indices[i]) >= count)
-                return Fail(error, "Skin",
-                            "an index is outside the influences");
+        const size_t begin = size_t(groups[1 + k]) * e;
+        if (begin < end &&
+            !AllBelow(indices.Data() + begin, end - begin, count))
+            return Fail(error, "Skin", "an index is outside the influences");
     }
     return true;
 }
@@ -227,20 +263,15 @@ LayoutOf(const rigExec::RigExecOpBatch &batch, size_t k, int elementSize)
 bool
 IndicesFit(const Indices &indices, size_t transforms, std::string *error)
 {
-    for (size_t i = 0; i < indices.Size(); ++i)
-        if (indices[i] < 0 || size_t(indices[i]) >= transforms)
-            return Fail(error, "Skin", "an index is outside the influences");
-    return true;
+    return AllBelow(indices.Data(), indices.Size(), transforms) ||
+           Fail(error, "Skin", "an index is outside the influences");
 }
 
 bool
 WeightsFit(const Envelope &weights, std::string *error)
 {
-    for (size_t i = 0; i < weights.Size(); ++i)
-        if (!std::isfinite(weights[i]) || weights[i] < 0.0f)
-            return Fail(error, "Skin",
-                        "weights must be finite and non-negative");
-    return true;
+    return AllWeights(weights.Data(), weights.Size()) ||
+           Fail(error, "Skin", "weights must be finite and non-negative");
 }
 
 bool
