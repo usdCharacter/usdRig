@@ -44,7 +44,10 @@ endif()
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 if (MSVC)
-    add_compile_options(/permissive- /Zc:__cplusplus /bigobj /W3
+    # /Zc:inline leaves out inline functions that nothing calls once they are
+    # inlined. Without it CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS exports each of
+    # them, and rigExec.dll passes the 65535 symbols a library can export.
+    add_compile_options(/permissive- /Zc:__cplusplus /Zc:inline /bigobj /W3
         /wd4244 /wd4305 /wd4267)
     add_compile_definitions(NOMINMAX _USE_MATH_DEFINES
         WIN32_LEAN_AND_MEAN)
