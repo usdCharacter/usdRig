@@ -285,6 +285,12 @@ public:
         return _evaluator;
     }
 
+    /// The same, to evaluate and to freeze.
+    RigExecRigEvaluator &Live()
+    {
+        return _evaluator;
+    }
+
     RigExecNoticeDisposition Disposition() const
     {
         return _evaluator.GetLastNoticeDisposition();
