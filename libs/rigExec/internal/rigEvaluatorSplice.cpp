@@ -670,6 +670,8 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
 {
     _spliceUnverified = false;
     RigExecRigEvaluator fresh(_stage, _rigPath);
+    // A wire writes the groups beside its own only with room.
+    fresh.SetEditRoom(_editRoom);
     fresh.SetHeldEdits(_heldEdits);
     std::string differs;
     if (!fresh.Compile(nullptr) || !fresh._bakedProgram)
