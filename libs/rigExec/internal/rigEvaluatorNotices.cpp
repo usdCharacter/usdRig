@@ -853,7 +853,8 @@ RigExecRigEvaluator::_NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
         return false;
     };
     // What a compile would say of the skin's data now, empty for nothing, when
-    // the notice names some of it.
+    // the notice names some of it. How many points the mesh has is structure,
+    // which the digest covers.
     const auto says = [&](const SdfPath &mover, std::string *error) {
         const UsdPrim prim = _stage->GetPrimAtPath(mover);
         const RigExecMoverHandler *handler =
@@ -863,12 +864,11 @@ RigExecRigEvaluator::_NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
         SdfPathVector targets;
         if (!handler || !handler->validate ||
             !RigExecMoverTargets(prim, &targets) ||
-            !(std::any_of(targets.begin(), targets.end(), names) ||
-              std::any_of(handler->layoutAttributes.begin(),
-                          handler->layoutAttributes.end(),
-                          [&](const TfToken &name) {
-                              return names(mover.AppendProperty(name));
-                          })))
+            std::none_of(handler->layoutAttributes.begin(),
+                         handler->layoutAttributes.end(),
+                         [&](const TfToken &name) {
+                             return names(mover.AppendProperty(name));
+                         }))
             return false;
         const RigExecMoverValidateContext context{_stage, prim, targets,
                                                   handler};
