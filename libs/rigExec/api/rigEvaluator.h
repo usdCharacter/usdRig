@@ -335,6 +335,18 @@ public:
     /// _CompileUnlessKnownBroken) is forgotten, never replayed, here.
     bool Compile(std::vector<std::string> *errors = nullptr);
 
+    /// Lets go of the stage, for an owner that closes it under a lock and
+    /// destroys the evaluator without: hears its notices no more, and holds
+    /// no stage or layer. All that is left to do is to destroy it, on any
+    /// thread, while others close the stage or write its layers. Nothing may
+    /// compile or evaluate meanwhile, and a refill of its room
+    /// (RigExecRoomRefill), which has a program of the stage of its own, is
+    /// destroyed first.
+    ///
+    /// The prims, attributes and queries it bound are destroyed with it. They
+    /// own no stage, and letting them go counts references and reads nothing.
+    void ReleaseStage();
+
     /// For an owner that serializes the calls and the stage's edits itself,
     /// such as with a lock, and makes them from more than one thread.
     void UseFromAnyThread()
@@ -1408,6 +1420,7 @@ private:
     {
         assert(_ownerThread == std::thread::id() ||
                std::this_thread::get_id() == _ownerThread);
+        assert(!_released);
     }
     void _OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                            const UsdStageWeakPtr &sender);
@@ -2171,6 +2184,8 @@ private:
     /// See GetSkippedOperations. Rebuilt by every compile.
     std::map<SdfPath, std::string> _skippedOperations;
     TfNotice::Key _noticeKey;
+    /// Whether ReleaseStage was called.
+    bool _released = false;
     /// Scoped phase timings for Compile and Evaluate. Off unless profiling
     /// is enabled; see SetProfilingEnabled.
     RigExecProfiler _profiler;
