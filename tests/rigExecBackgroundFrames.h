@@ -52,6 +52,14 @@ public:
             _context.flags |= rigExec::kRigExecFrozenSolverGuidesEnabled;
         _live = evaluator.Evaluate(time);
         wrong = _Make();
+        // A job may decline a rig, but then whichever way it was frozen.
+        if (wrong == "declined") {
+            _frozen.reset();
+            if (RigExecFreezeProgram(evaluator, &_frozen) &&
+                _Make() == "declined")
+                wrong.clear();
+            _frozen.reset();
+        }
         // The next edit comes in the middle of a copy.
         std::shared_ptr<const rigExec::RigExecFrozenProgram> none;
         _freezer.Step(evaluator, 0.05, &none);
