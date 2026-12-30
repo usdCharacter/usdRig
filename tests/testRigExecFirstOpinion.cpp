@@ -116,8 +116,10 @@ Opinions(Scene &s, Living &living, Snapshot &snapshot, UsdAttribute avar,
             std::printf("FAIL %s%s: compiled\n", at.c_str(), name.c_str());
         }
         // And over what the file brought, read through a query, nothing a
-        // layer says of the value asks the digest either.
-        if (read && under == Under::Brought && suspect) {
+        // layer says of the value asks the digest either; nor does a dial
+        // that is read, whatever it is given over: a mover's leaf asks
+        // again whether it varies when its value is edited.
+        if (read && (dial || under == Under::Brought) && suspect) {
             ++failures;
             std::printf("FAIL %s%s: left to the structure digest\n", at.c_str(),
                         name.c_str());

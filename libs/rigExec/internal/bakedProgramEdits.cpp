@@ -237,8 +237,10 @@ _QueriedInputResync(const RigExecBakedProgramImpl &B,
 }
 
 // Whether only geometry movers' leaves read \p path, each from the attribute
-// itself, and its value holds over time now and before: a leaf keeps no query,
-// but whether it varies is settled when it is bound.
+// itself. A leaf keeps no query, and whether it varies is asked again with
+// the value: the edit marks it (RigExecBakedMarkLeaf), and its next sample
+// binds it anew, so a first key over a held value, and the last one going,
+// are values too.
 bool
 _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
 {
@@ -254,14 +256,12 @@ _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
         const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
         const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
         if (ref.owner != RigExecBakedPathLeafOwner::Revision || !leaves ||
-            leaves->varying[ref.key] || leaves->compiledRig[ref.key] ||
-            !leaves->attributes[ref.key] ||
+            leaves->compiledRig[ref.key] || !leaves->attributes[ref.key] ||
             leaves->decl.keys[ref.key].flavour ==
                 RigExecRevisionLeafFlavour::Present)
             return false;
     }
-    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
-    return attribute && !attribute.ValueMightBeTimeVarying();
+    return bool(B.stage->GetAttributeAtPath(path));
 }
 
 // Whether only head leaves read \p path, and no one who asks for it by
