@@ -9,7 +9,9 @@
 #include "pxr/base/gf/vec3f.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/base/tf/pathUtils.h"
+#include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
 
 #include <cstdio>
@@ -177,7 +179,7 @@ struct Rig {
     }
 
     // The living evaluator against one that opens the stage as it is.
-    RigExecRigPose Check(const std::string &what)
+    RigExecRigPose Check(const std::string &what, bool whole = true)
     {
         RigExecRigEvaluator fresh(stage, kRig);
         std::vector<std::string> said;
@@ -189,11 +191,12 @@ struct Rig {
             RigExecComparePoses(Unsaid(wanted), Unsaid(pose), &differ);
         // The control moves the meshes that have nothing wrong with them.
         const VtVec3fArray other = Points(pose, "/Asset/OtherMesh"),
-                           whole = Points(pose, "/Asset/WholeMesh");
+                           full = Points(pose, "/Asset/WholeMesh");
         if (!wanted.valid || !pose.valid || differ.comparisonMismatches ||
             evaluator->GetSkippedOperations() != fresh.GetSkippedOperations() ||
             other != VtVec3fArray{GfVec3f(1, 2, 0), GfVec3f(2, 2, 0)} ||
-            whole != VtVec3fArray{GfVec3f(0.5f, 1, 0), GfVec3f(2, 2, 0)}) {
+            (whole &&
+             full != VtVec3fArray{GfVec3f(0.5f, 1, 0), GfVec3f(2, 2, 0)})) {
             ++failures;
             std::printf("FAIL %s: opened %s, living %s, %zu difference(s), "
                         "%zu and %zu set aside\n",
@@ -202,6 +205,8 @@ struct Rig {
                         size_t(differ.comparisonMismatches),
                         fresh.GetSkippedOperations().size(),
                         evaluator->GetSkippedOperations().size());
+            for (const std::string &line : differ.diagnostics)
+                std::printf("    %s\n", line.c_str());
             for (const std::string &line : pose.diagnostics)
                 std::printf("    %s\n", line.c_str());
         }
@@ -297,6 +302,151 @@ TestWholeBinds()
     std::printf("  a bind coordinate for every point\n");
 }
 
+// Typed under a living evaluator, twice, and taken back the ways an editor
+// does: the opinion goes and its spec stays, the spec goes with it, the
+// layer is as it was, or what stood before is typed in.
+void
+TestTyped()
+{
+    for (const Fault &fault : Faults()) {
+        Rig rig;
+        const RigExecRigPose before = rig.Check("as it was");
+        const UsdAttribute attribute = rig.At(fault.attribute);
+        const SdfPath path = attribute.GetPath();
+        const SdfLayerHandle layer = rig.stage->GetSessionLayer();
+        VtValue good;
+        attribute.Get(&good);
+        const auto back = [&](const char *how) {
+            const RigExecRigPose pose =
+                rig.Check(std::string(fault.name) + ", " + how);
+            CHECK(rig.evaluator->GetSkippedOperations().empty());
+            RigExecRigPose differ;
+            RigExecComparePoses(Unsaid(before), Unsaid(pose), &differ);
+            CHECK(!differ.comparisonMismatches);
+            for (const char *mesh : {"/Asset/WireMesh", "/Asset/WholeMesh",
+                                     "/Asset/DenseMesh", "/Asset/OtherMesh"}) {
+                const VtVec3fArray a = Points(before, mesh),
+                                   b = Points(pose, mesh);
+                CHECK(!a.empty() && a.size() == b.size() &&
+                      !std::memcmp(a.cdata(), b.cdata(),
+                                   a.size() * sizeof(GfVec3f)));
+            }
+        };
+        const auto set = [&](const char *how) {
+            attribute.Set(fault.value);
+            rig.Check(std::string(fault.name) + ", " + how);
+            CHECK(rig.Reason(fault.mover).find(fault.says) !=
+                  std::string::npos);
+        };
+        set("typed");
+        // Again is no edit: nothing is compiled for it.
+        const size_t builds = rig.evaluator->GetBakedProgramBuildCount();
+        set("typed again");
+        CHECK(rig.evaluator->GetBakedProgramBuildCount() <= builds + 1);
+        layer->GetAttributeAtPath(path)->ClearDefaultValue();
+        back("undone, the spec staying");
+        set("redone");
+        layer->Clear();
+        back("the layer as it was");
+        set("typed into an empty layer");
+        rig.stage->RemovePrim(path.GetPrimPath());
+        back("the spec gone");
+        set("typed once more");
+        attribute.Set(good);
+        back("what stood before typed in");
+        // A value that is no fault is a value.
+        rig.At("/Asset/Rig/Weights/Dense.rigExec:values")
+            .Set(VtFloatArray{1, 0, 0.5f, 1});
+        rig.Check(std::string(fault.name) + ", then other weights");
+        CHECK(rig.evaluator->GetSkippedOperations().empty());
+        std::printf("  typed %s\n", fault.name);
+    }
+}
+
+// One fault put right while another stands, and a fault in a weight read
+// through another one.
+void
+TestTwo()
+{
+    Rig rig;
+    const UsdAttribute dense = rig.At(
+                           "/Asset/Rig/Weights/Dense.rigExec:defaultWeight"),
+                       sparse = rig.At(
+                           "/Asset/Rig/Weights/Sparse.rigExec:defaultWeight");
+    dense.Set(0.5f);
+    rig.Check("the dense one");
+    sparse.Set(0.25f);
+    rig.Check("and the sparse one");
+    CHECK(rig.evaluator->GetSkippedOperations().size() == 2);
+    const std::string reason = rig.Reason(kWire);
+    sparse.Set(0.5f);
+    rig.Check("another number");
+    CHECK(rig.Reason(kWire) != reason);
+    dense.Set(0.0f);
+    rig.Check("the dense one put right");
+    CHECK(rig.evaluator->GetSkippedOperations().size() == 1);
+    sparse.Set(0.0f);
+    rig.Check("both put right");
+    CHECK(rig.evaluator->GetSkippedOperations().empty());
+    const UsdPrim over = rig.stage->DefinePrim(
+        SdfPath("/Asset/Rig/Weights/Over"), TfToken("RigExecCombineWeight"));
+    over.CreateRelationship(TfToken("rigExec:weightTarget"))
+        .SetTargets({SdfPath("/Asset/DenseMesh.points")});
+    over.CreateRelationship(TfToken("rigExec:inputWeights"))
+        .SetTargets({SdfPath("/Asset/Rig/Weights/Dense")});
+    rig.stage->GetPrimAtPath(kDense)
+        .GetRelationship(TfToken("rigExec:weightObject"))
+        .SetTargets({over.GetPath()});
+    rig.Check("read through another");
+    CHECK(rig.evaluator->GetSkippedOperations().empty());
+    dense.Set(0.5f);
+    rig.Check("a fault read through another");
+    CHECK(rig.evaluator->GetSkippedOperations().size() == 1);
+    dense.Set(0.0f);
+    rig.Check("and put right");
+    CHECK(rig.evaluator->GetSkippedOperations().empty());
+    std::printf("  two at once, and one through another\n");
+}
+
+// A default with samples or a source is the compile's to judge too, whether it
+// takes it or not.
+void
+TestRead()
+{
+    for (const char *weight : {"Sparse", "Whole", "Dense"}) {
+        Rig rig;
+        const RigExecRigPose before = rig.Check("as it was");
+        const UsdAttribute attribute =
+            rig.At((std::string("/Asset/Rig/Weights/") + weight +
+                    ".rigExec:defaultWeight")
+                       .c_str());
+        attribute.Set(0.5f, UsdTimeCode(1));
+        attribute.Set(0.25f, UsdTimeCode(2));
+        rig.Check(std::string(weight) + "'s default with samples", false);
+        rig.stage->GetSessionLayer()->Clear();
+        rig.Check(std::string(weight) + "'s samples gone");
+        CHECK(rig.evaluator->GetSkippedOperations().empty());
+        const UsdAttribute source =
+            rig.stage->GetPrimAtPath(kRig).CreateAttribute(
+                TfToken("dial"), SdfValueTypeNames->Float);
+        source.Set(0.5f);
+        rig.Check(std::string(weight) + ", a dial beside it");
+        attribute.SetConnections({source.GetPath()});
+        rig.Check(std::string(weight) + "'s default connected", false);
+        source.Set(0.25f);
+        rig.Check(std::string(weight) + "'s source moved", false);
+        attribute.ClearConnections();
+        rig.stage->GetSessionLayer()->Clear();
+        const RigExecRigPose after =
+            rig.Check(std::string(weight) + "'s connection gone");
+        CHECK(rig.evaluator->GetSkippedOperations().empty());
+        RigExecRigPose differ;
+        RigExecComparePoses(Unsaid(before), Unsaid(after), &differ);
+        CHECK(!differ.comparisonMismatches);
+        std::printf("  a default read from elsewhere: %s\n", weight);
+    }
+}
+
 } // namespace
 
 int
@@ -313,6 +463,9 @@ main()
     RigExecRegisterScene();
     TestOpened();
     TestWholeBinds();
+    TestTyped();
+    TestTwo();
+    TestRead();
     std::printf("testRigExecBadMover: %s\n", failures ? "FAILED" : "OK");
     return failures ? 1 : 0;
 }

@@ -433,6 +433,7 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     auto &newPhaseCheckpoints = attempt.newPhaseCheckpoints;
     // Publish descriptor facts atomically before graph translation.
     _movers = std::move(newMovers);
+    _weightReaders.reset();
     _jointPaths = std::move(newJointPaths);
     _controlPaths = std::move(newControlPaths);
     _poseInterpolators = std::move(newPoseInterpolators);

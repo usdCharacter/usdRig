@@ -39,6 +39,13 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
     (RigExecControl)
     (RigExecPoseInterpolator)
     ((rigExecJointElements, SchemaAttrText::rigExecJointElements))
+    ((rigExecInputWeights, SchemaAttrText::rigExecInputWeights))
+    ((rigExecBaseWeight, SchemaAttrText::rigExecBaseWeight))
+    ((rigExecValues, SchemaAttrText::rigExecValues))
+    ((rigExecIndices, SchemaAttrText::rigExecIndices))
+    ((rigExecDefaultWeight, SchemaAttrText::rigExecDefaultWeight))
+    ((rigExecRepresentation, SchemaAttrText::rigExecRepresentation))
+    ((rigExecRangePolicy, SchemaAttrText::rigExecRangePolicy))
     ((avarsTx, SchemaAttrText::avarsTx))
     ((avarsTy, SchemaAttrText::avarsTy))
     ((avarsTz, SchemaAttrText::avarsTz))
@@ -917,12 +924,121 @@ RigExecRigEvaluator::_EditIsCertainlyStructural() const
     return false;
 }
 
-bool
-RigExecRigEvaluator::_NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
-                                      bool absorbs) const
+/// Whether \p notice names more than values: a prim or a property that came or
+/// went, the targets of a relationship, or a mover's mode.
+static bool
+RewiresAnything(const UsdNotice::ObjectsChanged &notice)
 {
-    if (!_rigState.Compiled() || !_stage ||
-        (absorbs && _skippedOperations.empty()))
+    const auto resynced = notice.GetResyncedPaths();
+    if (resynced.begin() != resynced.end())
+        return true;
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+        if (!path.IsPropertyPath())
+            continue;
+        if (path.GetNameToken() == SchemaAttrText::rigExecMode)
+            return true;
+        for (const TfToken &field : notice.GetChangedFields(path))
+            if (field != _tokens->defaultToken &&
+                field != _tokens->timeSamples && field != _tokens->spline)
+                return true;
+    }
+    return false;
+}
+
+// The movers whose weight's data, or whose wire's bind coordinates, an edit can
+// reach.
+struct RigExecRigEvaluator::_WeightReaders {
+    /// By the path of each weight object, one read through others too, and of
+    /// each attribute of bind coordinates.
+    std::map<SdfPath, std::vector<SdfPath>> of;
+    std::map<SdfPath, _WeightedDomain> domains;
+};
+
+const RigExecRigEvaluator::_WeightReaders &
+RigExecRigEvaluator::_GetWeightReaders() const
+{
+    if (_weightReaders)
+        return *_weightReaders;
+    const auto made = std::make_shared<_WeightReaders>();
+    auto &readers = made->of;
+    const auto add = [&](const SdfPath &path) {
+        const UsdPrim mover = _stage->GetPrimAtPath(path);
+        SdfPathVector targets;
+        _WeightedDomain domain;
+        std::string error;
+        if (!mover || !RigExecMoverTargets(mover, &targets) ||
+            !_ResolveWeightedDomain(_stage, mover, targets, &domain, &error))
+            return;
+        if (domain.weight.IsEmpty() && domain.wireBinds.IsEmpty())
+            return;
+        if (!domain.wireBinds.IsEmpty())
+            readers[domain.wireBinds].push_back(path);
+        std::set<SdfPath> seen;
+        SdfPathVector weights;
+        if (!domain.weight.IsEmpty())
+            weights.push_back(domain.weight);
+        while (!weights.empty()) {
+            const UsdPrim weight = _stage->GetPrimAtPath(weights.back());
+            weights.pop_back();
+            if (!weight || !seen.insert(weight.GetPath()).second)
+                continue;
+            readers[weight.GetPath()].push_back(path);
+            for (const TfToken &name :
+                 {_tokens->rigExecInputWeights, _tokens->rigExecBaseWeight})
+                for (const SdfPath &input :
+                     RigExecRelationshipTargets(weight, name))
+                    weights.push_back(input);
+        }
+        made->domains.emplace(path, std::move(domain));
+    };
+    for (const RigExecMoverRecord &mover : _movers)
+        add(mover.moverPath);
+    for (const auto &[mover, reason] : _skippedOperations)
+        add(mover);
+    _weightReaders = made;
+    return *made;
+}
+
+bool
+RigExecRigEvaluator::_NoticeMovesOperation(
+    const UsdNotice::ObjectsChanged &notice, bool absorbs) const
+{
+    if (!_rigState.Compiled() || !_stage)
+        return false;
+    // The movers whose weight, or a wire's bind coordinates, it names.
+    std::set<SdfPath> weighted;
+    const TfType coordinates = TfType::Find<VtVec2fArray>();
+    const auto weighs = [&](const SdfPath &path) {
+        if (!path.IsPropertyPath()) {
+            const auto &readers = _GetWeightReaders().of;
+            for (auto at = readers.lower_bound(path);
+                 at != readers.end() && at->first.HasPrefix(path); ++at)
+                weighted.insert(at->second.begin(), at->second.end());
+            return;
+        }
+        const TfToken &name = path.GetNameToken();
+        const bool data = name == _tokens->rigExecValues ||
+                          name == _tokens->rigExecIndices ||
+                          name == _tokens->rigExecDefaultWeight ||
+                          name == _tokens->rigExecRepresentation ||
+                          name == _tokens->rigExecRangePolicy;
+        // Told by its type, so that no other edit looks for the readers.
+        if (!data) {
+            const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
+            if (attribute && attribute.GetTypeName().GetType() != coordinates)
+                return;
+        }
+        const auto &readers = _GetWeightReaders().of;
+        const auto found = readers.find(data ? path.GetPrimPath() : path);
+        if (found != readers.end())
+            weighted.insert(found->second.begin(), found->second.end());
+    };
+    for (const SdfPath &path : notice.GetResyncedPaths())
+        weighs(path);
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths())
+        if (path.IsPropertyPath())
+            weighs(path);
+    if (weighted.empty() && absorbs && _skippedOperations.empty())
         return false;
     const auto names = [&notice](const SdfPath &path) {
         for (const SdfPath &moved : notice.GetResyncedPaths())
@@ -933,33 +1049,51 @@ RigExecRigEvaluator::_NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
                 return true;
         return false;
     };
-    // What a compile would say of the skin's data now, empty for nothing, when
-    // the notice names some of it. How many points the mesh has is structure,
-    // which the digest covers.
+    // What a compile would say of the mover's data now, empty for nothing,
+    // when the notice names some of it. How many points the mesh has is
+    // structure, which the digest covers.
     const auto says = [&](const SdfPath &mover, std::string *error) {
+        error->clear();
         const UsdPrim prim = _stage->GetPrimAtPath(mover);
         const RigExecMoverHandler *handler =
             prim && prim.GetTypeName() == SchemaTypeName::RigExecSkinMover
                 ? RigExecFindMoverHandler(prim.GetTypeName())
                 : nullptr;
         SdfPathVector targets;
-        if (!handler || !handler->validate ||
-            !RigExecMoverTargets(prim, &targets) ||
-            std::none_of(handler->layoutAttributes.begin(),
-                         handler->layoutAttributes.end(),
-                         [&](const TfToken &name) {
-                             return names(mover.AppendProperty(name));
-                         }))
+        if (!prim || !RigExecMoverTargets(prim, &targets))
             return false;
-        const RigExecMoverValidateContext context{_stage, prim, targets,
-                                                  handler};
-        if (handler->validate(context, error))
+        const bool layout =
+            handler && handler->validate &&
+            std::any_of(handler->layoutAttributes.begin(),
+                        handler->layoutAttributes.end(),
+                        [&](const TfToken &name) {
+                            return names(mover.AppendProperty(name));
+                        });
+        const bool weight = weighted.count(mover) != 0;
+        if (!layout && !weight)
+            return false;
+        // In the compile's order. A skipped skin's reason may be its layout's
+        // while the notice names its weight.
+        if (handler && handler->validate &&
+            (layout || _IsSkippedOperation(mover))) {
+            const RigExecMoverValidateContext context{_stage, prim, targets,
+                                                      handler};
+            if (!handler->validate(context, error))
+                return true;
             error->clear();
+        }
+        const auto &domains = _GetWeightReaders().domains;
+        if (const auto domain = domains.find(mover); domain != domains.end())
+            _ValidateMoverWeight(_stage, prim, domain->second, error);
         return true;
     };
     std::string error;
     for (const auto &[mover, reason] : _skippedOperations)
         if (says(mover, &error) && error != reason)
+            return true;
+    for (const SdfPath &mover : weighted)
+        if (!_IsSkippedOperation(mover) && says(mover, &error) &&
+            !error.empty())
             return true;
     if (absorbs || !_bakedProgram)
         return false;
@@ -1039,8 +1173,9 @@ RigExecRigEvaluator::_ClassifyNotice(
                                !_NoticeIsDigestValueNeutral(notice) &&
                                _NoticeIsDigestSuspect(notice);
     if (!verdict.avarValuesOnly &&
-        _NoticeMovesSkin(notice, verdict.Patched() || verdict.ValueEdits())) {
-        verdict.skinMoved = true;
+        _NoticeMovesOperation(notice,
+                              verdict.Patched() || verdict.ValueEdits())) {
+        verdict.operationMoved = true;
         verdict.disposition = RigExecNoticeDisposition::Stale;
     }
     return verdict;
@@ -1091,7 +1226,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     // the digest has moved, and the settle compiles without computing it.
     // What an earlier notice left for the settle to judge is no splice's.
     const bool spliceable = !_rigState.StructureDirty() || _pendingSplice.any;
-    if (verdict.captureMoved || verdict.skinMoved) {
+    if (verdict.captureMoved || verdict.operationMoved) {
         _rigState.Transition(_CompiledRigState::Edge::CaptureMoved);
     }
     if (verdict.chainReadsAvar) {
@@ -1109,6 +1244,10 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             _VerifyNeutralNotice(notice);
         }
     }
+    // Who reads a weight goes by prims and by relationships: a value moves
+    // neither, and a compile finds them again.
+    if (_weightReaders && !verdict.avarValuesOnly && RewiresAnything(notice))
+        _weightReaders.reset();
     // The compiled rig's rest frames answer to their own gate, not to the
     // digest: the digest reads no rest:* value, so a rest:rx edit is not a
     // structural edit and never recompiles.
@@ -1121,7 +1260,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     _ClearValueCaches(notice, verdict.avarValuesOnly);
     // Signature excludes values; the bake read-index decides rebuilds.
     bool held = false;
-    if (verdict.captureMoved || verdict.skinMoved) {
+    if (verdict.captureMoved || verdict.operationMoved) {
         _ReleaseSplice();
     } else if (!verdict.avarValuesOnly && verdict.structureSuspect) {
         held = spliceable && _HoldForSplice(notice, verdict.disposition);

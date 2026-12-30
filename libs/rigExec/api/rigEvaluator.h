@@ -1390,9 +1390,10 @@ private:
         bool displayOnly = false;
         /// Moved a projector's captured mesh transform.
         bool captureMoved = false;
-        /// Made a skin's arrays unusable, or usable again: whether the skin
-        /// is compiled is decided anew, as when the stage is opened.
-        bool skinMoved = false;
+        /// Made the data of a skin, of a mover's weight or of a wire's binds
+        /// unusable, or usable again: whether the mover is compiled is
+        /// decided anew, as when the stage is opened.
+        bool operationMoved = false;
         /// Nothing but values on the numeric avar channels.
         bool avarValuesOnly = false;
         /// One of those avars is one a property chain reads.
@@ -1405,7 +1406,7 @@ private:
 
         bool Structural() const
         {
-            return captureMoved || skinMoved || structureSuspect;
+            return captureMoved || operationMoved || structureSuspect;
         }
         bool Patched() const
         {
@@ -1423,10 +1424,14 @@ private:
     };
     _NoticeVerdict
     _ClassifyNotice(const UsdNotice::ObjectsChanged &notice) const;
-    /// _NoticeVerdict::skinMoved, for a notice that the program \p absorbs as
-    /// new values or does not.
-    bool _NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
-                          bool absorbs) const;
+    /// _NoticeVerdict::operationMoved, for a notice that the program
+    /// \p absorbs as new values or does not.
+    bool _NoticeMovesOperation(const UsdNotice::ObjectsChanged &notice,
+                               bool absorbs) const;
+    /// Which movers read each weight object and each wire's bind coordinates;
+    /// made when first asked for.
+    struct _WeightReaders;
+    const _WeightReaders &_GetWeightReaders() const;
     /// Tells the author of skins with weights that an edit left below zero by
     /// rounding, once a program.
     void _NoteRoundedSkins();
@@ -2203,6 +2208,8 @@ private:
     _CompiledRigState _rigState;
     /// See GetSkippedOperations. Rebuilt by every compile.
     std::map<SdfPath, std::string> _skippedOperations;
+    /// _GetWeightReaders, until the structure moves.
+    mutable std::shared_ptr<const _WeightReaders> _weightReaders;
     TfNotice::Key _noticeKey;
     /// Whether ReleaseStage was called.
     bool _released = false;

@@ -528,6 +528,7 @@ RigExecRigEvaluator::_CommitChainSplice(_ChainSplice *plan)
     for (const auto &entry : _propertyChains)
         _propertyChainOrder.push_back(entry.first);
     _movers = std::move(plan->movers);
+    _weightReaders.reset();
     // What the chains' movers are connected to, as a compile lists it
     // (_CompileCommit): the movers that stay read what they read.
     for (const SdfPath &mover : plan->out)
