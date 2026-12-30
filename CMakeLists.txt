@@ -3087,6 +3087,12 @@ rigexec_add_test(NAME testRigExecFirstOpinionPose
 set_property(TEST testRigExecFirstOpinionPose APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
 
+add_executable(testRigExecBadMover tests/testRigExecBadMover.cpp)
+target_link_libraries(testRigExecBadMover PRIVATE rigExec rigExecScene)
+rigexec_add_test(NAME testRigExecBadMover COMMAND testRigExecBadMover)
+target_compile_definitions(testRigExecBadMover PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecStaleQueries tests/testRigExecStaleQueries.cpp)
 target_link_libraries(testRigExecStaleQueries PRIVATE
     rigExecAuthoring rigExec rigExecScene)

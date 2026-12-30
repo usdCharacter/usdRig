@@ -281,6 +281,26 @@ bool _ValidateWeightObjectDomain(const UsdStageRefPtr &stage,
                                  std::set<SdfPath> *visiting,
                                  std::string *error);
 
+// What a mover's weight is a weight of.
+struct _WeightedDomain {
+    SdfPath weight;    ///< rigExec:weightObject, empty when it binds none
+    SdfPath wireBinds; ///< a wire's bind coordinates, empty for the others
+    SdfPath target;    ///< what it moves, or the mover when that is several
+    bool pointDomain = false;
+    bool operationDomain = false;
+    size_t count = 1; ///< the target's points, or 1
+};
+
+// Fills \p domain from the mover's relationships and its target's points.
+bool _ResolveWeightedDomain(const UsdStageRefPtr &stage, const UsdPrim &mover,
+                            const SdfPathVector &targets,
+                            _WeightedDomain *domain, std::string *error);
+
+// Whether the mover's weight, and a wire's bind coordinates with it, are
+// usable over \p domain. The error names the mover.
+bool _ValidateMoverWeight(const UsdStageRefPtr &stage, const UsdPrim &mover,
+                          const _WeightedDomain &domain, std::string *error);
+
 // Every authored input computeRestFrame reads: exactly the seven
 // AttributeValue inputs of the computation (computations.cpp,
 // RIGEXEC_REGISTER_XFORMABLE) -- rest:space and the six rest avars. Its
