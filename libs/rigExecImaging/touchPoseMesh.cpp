@@ -33,7 +33,8 @@ constexpr double _kRebuildRatio = 1.6;
 // the surface does not hit the face it starts on.
 constexpr double _kMinT = 1e-4;
 
-inline double _Area(const float lo[3], const float hi[3])
+inline double
+_Area(const float lo[3], const float hi[3])
 {
     const double x = std::max(0.0f, hi[0] - lo[0]);
     const double y = std::max(0.0f, hi[1] - lo[1]);
@@ -41,7 +42,8 @@ inline double _Area(const float lo[3], const float hi[3])
     return 2.0 * (x * y + y * z + z * x);
 }
 
-inline void _Empty(float lo[3], float hi[3])
+inline void
+_Empty(float lo[3], float hi[3])
 {
     for (int k = 0; k < 3; ++k) {
         lo[k] = std::numeric_limits<float>::max();
@@ -49,7 +51,8 @@ inline void _Empty(float lo[3], float hi[3])
     }
 }
 
-inline void _Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
+inline void
+_Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
 {
     for (int k = 0; k < 3; ++k) {
         lo[k] = std::min(lo[k], blo[k]);
@@ -60,7 +63,8 @@ inline void _Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
 // Callers hold the mesh's mutex. A thread that waits here must take nothing but
 // this loop's own work: another task may be a cast on the same mesh, which
 // would lock that mutex twice.
-void _ParallelFor(size_t n, const std::function<void(size_t, size_t)> &body)
+void
+_ParallelFor(size_t n, const std::function<void(size_t, size_t)> &body)
 {
     if (n < _kParallelGrain) {
         body(0, n);
@@ -71,11 +75,11 @@ void _ParallelFor(size_t n, const std::function<void(size_t, size_t)> &body)
     }
 }
 
-}  // namespace
+} // namespace
 
 bool
-RigExecTouchPoseMesh::SetTopology(
-    const VtIntArray &counts, const VtIntArray &indices, size_t pointCount)
+RigExecTouchPoseMesh::SetTopology(const VtIntArray &counts,
+                                  const VtIntArray &indices, size_t pointCount)
 {
     std::lock_guard<std::mutex> lock(_mutex);
     _faceStarts.clear();
@@ -374,7 +378,8 @@ RigExecTouchPoseMesh::_Refit() const
                     continue;
                 }
                 _Empty(node.lo, node.hi);
-                for (uint32_t j = node.first; j < node.first + node.count; ++j) {
+                for (uint32_t j = node.first; j < node.first + node.count;
+                     ++j) {
                     const uint32_t t = order[j];
                     _Grow(node.lo, node.hi, bb + 6 * t, bb + 6 * t + 3);
                 }
@@ -426,9 +431,9 @@ RigExecTouchPoseMesh::Prepare() const
 // the cast
 
 bool
-RigExecTouchPoseMesh::_HitTriangle(
-    size_t tri, const GfVec3d &o, const GfVec3d &d, double tMax,
-    double *tOut) const
+RigExecTouchPoseMesh::_HitTriangle(size_t tri, const GfVec3d &o,
+                                   const GfVec3d &d, double tMax,
+                                   double *tOut) const
 {
     // Moller-Trumbore in double: the triangle is in float, but a ray from a
     // camera a few metres away across a centimetre-scale face is exactly
@@ -462,9 +467,8 @@ RigExecTouchPoseMesh::_HitTriangle(
 }
 
 int
-RigExecTouchPoseMesh::Cast(
-    const GfVec3d &worldOrigin, const GfVec3d &worldDirection,
-    double *tOut) const
+RigExecTouchPoseMesh::Cast(const GfVec3d &worldOrigin,
+                           const GfVec3d &worldDirection, double *tOut) const
 {
     if (tOut) {
         *tOut = -1.0;
@@ -573,9 +577,9 @@ RigExecTouchPoseMesh::Cast(
 }
 
 int
-RigExecTouchPoseMesh::CastBruteForce(
-    const GfVec3d &worldOrigin, const GfVec3d &worldDirection,
-    double *tOut) const
+RigExecTouchPoseMesh::CastBruteForce(const GfVec3d &worldOrigin,
+                                     const GfVec3d &worldDirection,
+                                     double *tOut) const
 {
     if (tOut) {
         *tOut = -1.0;
@@ -683,9 +687,10 @@ RigExecTouchPoseMesh::FaceCentroid(int face) const
 }
 
 std::vector<int>
-RigExecTouchPoseMesh::RegionsInRect(
-    const GfMatrix4d &viewProjection, double width, double height,
-    const GfVec3d &eye, double x0, double y0, double x1, double y1) const
+RigExecTouchPoseMesh::RegionsInRect(const GfMatrix4d &viewProjection,
+                                    double width, double height,
+                                    const GfVec3d &eye, double x0, double y0,
+                                    double x1, double y1) const
 {
     std::vector<int> result;
     if (!HasPoints() || width <= 0.0 || height <= 0.0) {
@@ -711,11 +716,14 @@ RigExecTouchPoseMesh::RegionsInRect(
     const GfVec3f *centroids = _centroids.data();
     const GfVec3f *normals = _normals.data();
     const int *regionOf = _faceRegion.data();
-    const double m[4][4] = {
-        {viewProjection[0][0], viewProjection[0][1], viewProjection[0][2], viewProjection[0][3]},
-        {viewProjection[1][0], viewProjection[1][1], viewProjection[1][2], viewProjection[1][3]},
-        {viewProjection[2][0], viewProjection[2][1], viewProjection[2][2], viewProjection[2][3]},
-        {viewProjection[3][0], viewProjection[3][1], viewProjection[3][2], viewProjection[3][3]}};
+    const double m[4][4] = {{viewProjection[0][0], viewProjection[0][1],
+                             viewProjection[0][2], viewProjection[0][3]},
+                            {viewProjection[1][0], viewProjection[1][1],
+                             viewProjection[1][2], viewProjection[1][3]},
+                            {viewProjection[2][0], viewProjection[2][1],
+                             viewProjection[2][2], viewProjection[2][3]},
+                            {viewProjection[3][0], viewProjection[3][1],
+                             viewProjection[3][2], viewProjection[3][3]}};
 
     _ParallelFor(faces, [&](size_t b, size_t e) {
         std::vector<uint8_t> local(regionCount, 0);
@@ -727,12 +735,15 @@ RigExecTouchPoseMesh::RegionsInRect(
             }
             const GfVec3f &c = centroids[f];
             // Row-vector convention: clip = [x y z 1] * M.
-            const double cw = c[0] * m[0][3] + c[1] * m[1][3] + c[2] * m[2][3] + m[3][3];
+            const double cw =
+                c[0] * m[0][3] + c[1] * m[1][3] + c[2] * m[2][3] + m[3][3];
             if (!(cw > 1e-9)) {
-                continue;       // behind the eye: would project mirrored
+                continue; // behind the eye: would project mirrored
             }
-            const double cx = c[0] * m[0][0] + c[1] * m[1][0] + c[2] * m[2][0] + m[3][0];
-            const double cy = c[0] * m[0][1] + c[1] * m[1][1] + c[2] * m[2][1] + m[3][1];
+            const double cx =
+                c[0] * m[0][0] + c[1] * m[1][0] + c[2] * m[2][0] + m[3][0];
+            const double cy =
+                c[0] * m[0][1] + c[1] * m[1][1] + c[2] * m[2][1] + m[3][1];
             const double px = (cx / cw * 0.5 + 0.5) * width - 0.5;
             const double py = (0.5 - cy / cw * 0.5) * height - 0.5;
             if (px < loX || px > hiX || py < loY || py > hiY) {
@@ -764,8 +775,8 @@ RigExecTouchPoseMesh::RegionsInRect(
 }
 
 std::vector<int>
-RigExecTouchPoseMesh::Brush(
-    const GfVec3d &center, const GfVec3d &direction, double radius) const
+RigExecTouchPoseMesh::Brush(const GfVec3d &center, const GfVec3d &direction,
+                            double radius) const
 {
     std::vector<int> result;
     if (!HasPoints() || !(radius > 0.0)) {
@@ -792,7 +803,8 @@ RigExecTouchPoseMesh::Brush(
             if (useDirection) {
                 const GfVec3f &n = normals[f];
                 if (!(n[0] * direction[0] + n[1] * direction[1] +
-                      n[2] * direction[2] < 0.0)) {
+                          n[2] * direction[2] <
+                      0.0)) {
                     continue;
                 }
             }
@@ -838,4 +850,4 @@ RigExecTouchPoseMesh::GetWorldBounds(GfVec3d *lo, GfVec3d *hi) const
     return true;
 }
 
-}  // namespace rigExec
+} // namespace rigExec

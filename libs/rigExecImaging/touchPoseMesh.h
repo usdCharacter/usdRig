@@ -40,8 +40,7 @@ public:
     /// belongs to. Returns false (and holds no topology) when the arrays do
     /// not describe a valid polygon mesh over \p pointCount points.
     bool SetTopology(const VtIntArray &faceVertexCounts,
-                     const VtIntArray &faceVertexIndices,
-                     size_t pointCount);
+                     const VtIntArray &faceVertexIndices, size_t pointCount);
 
     /// The points the viewport draws, in the mesh's LOCAL space. Shares the
     /// array's storage; nothing is copied. Returns false on a size mismatch.
@@ -53,15 +52,35 @@ public:
     /// face -> region index, -1 for none. Shorter arrays leave the rest -1.
     void SetFaceRegions(const int32_t *regionOf, size_t count);
 
-    size_t GetFaceCount() const { return _faceStarts.size(); }
-    size_t GetTriangleCount() const { return _triFace.size(); }
-    size_t GetPointCount() const { return _pointCount; }
-    bool HasPoints() const { return _points.size() == _pointCount && _pointCount; }
-    const VtVec3fArray &GetPoints() const { return _points; }
-    const GfMatrix4d &GetTransform() const { return _xform; }
-    int GetFaceRegion(int face) const {
+    size_t GetFaceCount() const
+    {
+        return _faceStarts.size();
+    }
+    size_t GetTriangleCount() const
+    {
+        return _triFace.size();
+    }
+    size_t GetPointCount() const
+    {
+        return _pointCount;
+    }
+    bool HasPoints() const
+    {
+        return _points.size() == _pointCount && _pointCount;
+    }
+    const VtVec3fArray &GetPoints() const
+    {
+        return _points;
+    }
+    const GfMatrix4d &GetTransform() const
+    {
+        return _xform;
+    }
+    int GetFaceRegion(int face) const
+    {
         return (face >= 0 && size_t(face) < _faceRegion.size())
-            ? _faceRegion[face] : -1;
+                   ? _faceRegion[face]
+                   : -1;
     }
 
     /// Nearest hit along a WORLD ray, either side of the surface. Returns the
@@ -81,8 +100,7 @@ public:
     /// convention a Qt event uses. Sorted, unique.
     std::vector<int> RegionsInRect(const GfMatrix4d &viewProjection,
                                    double width, double height,
-                                   const GfVec3d &eye,
-                                   double x0, double y0,
+                                   const GfVec3d &eye, double x0, double y0,
                                    double x1, double y1) const;
 
     /// Faces whose world centroid lies within \p radius of \p center, and,
@@ -103,8 +121,14 @@ public:
 
     /// Diagnostics for tests and the benchmark: how often the hierarchy was
     /// built from scratch and how often it was only refit.
-    size_t GetBuildCount() const { return _buildCount; }
-    size_t GetRefitCount() const { return _refitCount; }
+    size_t GetBuildCount() const
+    {
+        return _buildCount;
+    }
+    size_t GetRefitCount() const
+    {
+        return _refitCount;
+    }
 
 private:
     struct _Node {
@@ -129,8 +153,8 @@ private:
     std::vector<int> _faceStarts;
     std::vector<int> _faceCounts;
     VtIntArray _indices;
-    std::vector<uint32_t> _tris;     // 3 point indices per triangle
-    std::vector<int> _triFace;       // triangle -> face
+    std::vector<uint32_t> _tris; // 3 point indices per triangle
+    std::vector<int> _triFace;   // triangle -> face
     std::vector<int> _faceRegion;
     size_t _pointCount = 0;
 
@@ -158,6 +182,6 @@ private:
     mutable GfMatrix4d _centroidXform{1.0};
 };
 
-}  // namespace rigExec
+} // namespace rigExec
 
-#endif  // RIGEXEC_IMAGING_TOUCH_POSE_MESH_H
+#endif // RIGEXEC_IMAGING_TOUCH_POSE_MESH_H
