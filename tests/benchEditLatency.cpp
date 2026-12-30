@@ -882,6 +882,39 @@ BuildScenarios(const UsdStageRefPtr &stage, const Targets &t, double held)
         out.push_back(std::move(s));
     }
     {
+        // A stroke on the mesh itself: its own points, which the skin moves.
+        Scenario s;
+        s.id = "base-points";
+        UsdAttribute points;
+        if (t.skin) {
+            SdfPathVector moved;
+            t.skin.GetRelationship(TfToken("rigExec:moves")).GetTargets(&moved);
+            for (const SdfPath &path : moved) {
+                if (path.IsPropertyPath() && path.GetName() == "points") {
+                    points = stage->GetAttributeAtPath(path);
+                }
+            }
+        }
+        s.missing = points ? "" : "no mesh points a skin moves";
+        if (points) {
+            VtVec3fArray v0;
+            points.Get(&v0);
+            s.what = TfStringPrintf("400 of the %zu points of %s", v0.size(),
+                                    points.GetPath().GetText());
+            s.setup = [points, v0](RigExecRigEvaluator &) {
+                return points.Set(v0);
+            };
+            s.edit = [points, v0](RigExecRigEvaluator &, size_t i) {
+                VtVec3fArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                }
+                return points.Set(v);
+            };
+        }
+        out.push_back(std::move(s));
+    }
+    {
         Scenario s;
         s.id = "shape-move";
         s.missing = t.shape ? "" : "no BlendShape under the rig";
