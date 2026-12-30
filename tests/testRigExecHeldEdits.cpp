@@ -19,6 +19,7 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/usd/editContext.h"
 #include "pxr/usd/usd/notice.h"
 
 #include <algorithm>
@@ -28,6 +29,7 @@
 #include <memory>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -178,12 +180,16 @@ struct Session {
     std::unique_ptr<RigExecRigEvaluator> evaluator;
     std::vector<RigExecHeldEdit> held;
     std::vector<RigExecValueOverride> drag;
+    // See Follow, and how often it patched.
+    std::shared_ptr<const RigExecFrozenProgram> base;
+    uint64_t baseRig = 0;
+    size_t patched = 0;
 
-    explicit Session(bool dualQuaternion = false)
+    explicit Session(bool dualQuaternion = false, int columns = kColumns)
     {
         ShapeStageOptions options;
         options.dualQuaternion = dualQuaternion;
-        options.columns = kColumns;
+        options.columns = columns;
         options.rows = 4;
         stage = ShapeStage(options);
         PoseShapeStage(stage, 70.0, 50.0);
@@ -202,13 +208,15 @@ struct Session {
         };
         const SdfPath sculpt = shape("Sculpt", 0.75f);
         full = sculpt.AppendChild(TfToken("Full"));
-        Author(stage, Dab(full, 12000, 500, 0.1f));
+        const bool small = columns != kColumns;
+        Author(stage,
+               small ? Dab(full, 2, 9, 0.1f) : Dab(full, 12000, 500, 0.1f));
         half = RigExecAddInBetween(stage, sculpt, 0.6f);
         empty = shape("Empty", 0.5f).AppendChild(TfToken("Full"));
         dense = shape("Dense", 0.25f).AppendChild(TfToken("Full"));
         VtVec3fArray points;
         CHECK(stage->GetAttributeAtPath(kShapeMeshPoints).Get(&points));
-        points[100][1] += 1.0f;
+        points[small ? 1 : 100][1] += 1.0f;
         const UsdAttribute target =
             stage->DefinePrim(kTarget, TfToken("Points"))
                 .GetAttribute(TfToken("points"));
@@ -248,21 +256,68 @@ struct Session {
         return copy;
     }
 
+    // The offsets that Full, the sample most edits are held of, reads.
+    UsdAttribute Offsets() const
+    {
+        SdfPathVector shapes;
+        stage->GetPrimAtPath(full)
+            .GetRelationship(TfToken("rigExec:blendShape"))
+            .GetTargets(&shapes);
+        CHECK(shapes.size() == 1);
+        return stage->GetPrimAtPath(shapes.at(0))
+            .GetAttribute(TfToken("offsets"));
+    }
+
     RigExecRigPose Warm(UsdTimeCode time)
     {
         std::shared_ptr<const RigExecFrozenProgram> frozen;
         std::string error;
         CHECK(RigExecFreezeProgram(*evaluator, &frozen, &error));
-        RigExecCancellationSource cancellation;
         RigExecFrameInputs inputs;
         CHECK(
             RigExecSampleFrameInputs(*evaluator, time, drag, &inputs, &error));
+        return Run(*frozen, nullptr, inputs);
+    }
+
+    // The same from the snapshot of an earlier call where the program can
+    // still patch it, sampled as a burst: how a player warms its frames.
+    RigExecRigPose Follow(UsdTimeCode time)
+    {
+        const RigExecBakedProgram &program = *evaluator->GetBakedProgram();
+        const uint64_t rig = evaluator->GetCompiledRigSignature();
+        std::shared_ptr<const RigExecFrozenAvarPatch> patch;
+        std::string error;
+        if (base && baseRig == rig &&
+            RigExecCaptureFrozenAvarPatch(*base, program, &patch, &error))
+            ++patched;
+        else
+            CHECK(RigExecFreezeProgram(*evaluator, &base, &error));
+        baseRig = rig;
+        RigExecChainSampleBindings bindings;
+        CHECK(RigExecBindChainSampleInputs(*evaluator, &bindings, &error));
+        RigExecBurstSampleCache burst;
+        RigExecBuildBurstSampleCache(
+            program, bindings, drag,
+            RigExecFrameCacheCompiledRigSignature(*evaluator), &burst, &error);
+        RigExecFrameInputs inputs;
+        CHECK(burst.usable &&
+              RigExecSampleFrameInputsWithBurstCache(*evaluator, time, drag,
+                                                     &burst, &inputs, &error));
+        return Run(*base, patch.get(), inputs);
+    }
+
+    RigExecRigPose Run(const RigExecFrozenProgram &frozen,
+                       const RigExecFrozenAvarPatch *patch,
+                       const RigExecFrameInputs &inputs) const
+    {
+        RigExecCancellationSource cancellation;
         RigExecFrozenEvalContext context;
         context.compiledRigSignature = evaluator->GetCompiledRigSignature();
         context.generation = cancellation.Serial();
         context.slotCount = evaluator->GetBakedProgram()->GetProviderCount();
         context.varyingInputCount = inputs.values.size();
-        context.frozen = frozen.get();
+        context.frozen = &frozen;
+        context.avarPatch = patch;
         return RigExecEvaluateFrozen(context, inputs,
                                      RigExecMakeProductionStepRunner(),
                                      cancellation.Token(context.generation));
@@ -314,14 +369,20 @@ struct Session {
             CHECK(live.valid && !live.comparisonMismatches);
             same("live", expected, PointsOf(live));
             same("frozen", expected, PointsOf(Warm(time)));
+            same("followed", expected, PointsOf(Follow(time)));
             evaluator->cpuReference = true;
             const RigExecRigPose walk = evaluator->Evaluate(time);
             evaluator->cpuReference = false;
-            CHECK(!walk.movedPropertiesCpu.empty());
-            if (walk.comparisonMismatches) {
+            CHECK(walk.referenceAgreements && !walk.comparisonMismatches);
+            if (walk.referenceMismatches) {
                 ++failures;
-                std::printf("FAIL %s: %zu mismatch(es) with the walk\n",
-                            what.c_str(), walk.comparisonMismatches);
+                std::printf("FAIL %s, time %s: %zu mismatch(es) with the walk"
+                            ": %s\n",
+                            what.c_str(), TfStringify(time).c_str(),
+                            walk.referenceMismatches,
+                            walk.diagnostics.empty()
+                                ? ""
+                                : walk.diagnostics.back().c_str());
             }
         }
     }
@@ -415,20 +476,42 @@ TestPosesAndEdits()
     s.Change("offsets of the same shape",
              [&] { Author(s.stage, Dab(s.full, 11950, 200, 0.3f)); });
     s.Change("offsets written as they were", [&] {
-        const UsdAttribute offsets =
-            s.stage
-                ->GetPrimAtPath(
-                    RigExecListShapes(s.stage, s.mover)[0].samples[0].source)
-                .GetAttribute(TfToken("offsets"));
+        const UsdAttribute offsets = s.Offsets();
         VtVec3fArray value;
         CHECK(offsets.Get(&value));
         SdfChangeBlock block;
         offsets.Clear();
         offsets.Set(value);
     });
+    s.Change("offsets changed and put back", [&] {
+        const UsdAttribute offsets = s.Offsets();
+        VtVec3fArray value;
+        CHECK(offsets.Get(&value));
+        VtVec3fArray other = value;
+        for (GfVec3f &offset : other)
+            offset *= 2.0f;
+        offsets.Set(other);
+        offsets.Set(value);
+    });
     s.Change("offsets of another shape",
              [&] { Author(s.stage, Dab(s.half, 11950, 200, 0.3f)); });
     CHECK(s.evaluator->GetBakedProgramBuildCount() == builds);
+    // The stage says so again from a stronger layer: nothing it says moved,
+    // but the program is given its offsets anew.
+    const auto again = [&](bool written) {
+        const UsdEditContext session(s.stage, s.stage->GetSessionLayer());
+        const UsdAttribute offsets = s.Offsets();
+        VtVec3fArray value;
+        CHECK(offsets.Get(&value));
+        if (written)
+            offsets.Set(value);
+        else
+            offsets.Clear();
+    };
+    s.Change("offsets said again by a stronger layer", [&] { again(true); });
+    s.Change("and by the weaker one alone", [&] { again(false); });
+    s.Change("and by both", [&] { again(true); });
+    s.Change("and by the weaker one", [&] { again(false); });
     // A shape more, spliced in, and one less.
     s.Change("a new shape", [&] {
         const SdfPath shape = RigExecCreateShape(s.stage, s.mover, "New");
@@ -445,6 +528,33 @@ TestPosesAndEdits()
     CHECK(s.evaluator->GetBakedProgramBuildCount() > builds);
     s.Hold("changed after it", {Dab(s.full, 12000, 200, 0.7f)});
     s.Hold("lifted after it", {});
+}
+
+// A mesh too small to be cut in groups looks its offsets up each frame, where
+// a larger one has captured them.
+void
+TestSmallMesh()
+{
+    Session s(false, 9);
+    const std::vector<uint64_t> untouched = s.Keys();
+    s.Check("a small mesh");
+    const auto base = s.base;
+    const size_t patched = s.patched;
+    s.Hold("points of a small mesh", {Dab(s.full, 5, 9, 0.2f)});
+    s.Hold("other points of it", {Dab(s.full, 1, 7, 0.3f)});
+    s.Hold("several shapes of it",
+           {Dab(s.empty, 3, 6, 0.2f), Dab(s.half, 4, 5, -0.2f)});
+    s.Hold("nothing on a small mesh", {});
+    CHECK(s.Keys() == untouched);
+    // One snapshot has followed a hold, others and none.
+    CHECK(s.base == base && s.patched == patched + 4 * kTimes.size());
+    s.Hold("held on it again", {Dab(s.empty, 3, 6, 0.2f)});
+    s.Change("its shape edited beneath",
+             [&] { Author(s.stage, Dab(s.empty, 4, 6, 0.3f)); });
+    s.Hold("a small mesh let go", {});
+    s.Hold("rows of its skin", {Rows(20, 9, 2, 1, 0.6f)});
+    s.Hold("its painted weight", {Paint(s.mask, 3, 9, 0.2f)});
+    s.Hold("both let go", {});
 }
 
 // The stage takes over what was held: one evaluation, the same points, no
@@ -478,6 +588,7 @@ TestSkin(bool dualQuaternion)
     const size_t builds = s.evaluator->GetBakedProgramBuildCount();
     s.Hold("weights of the joints a point has", {Rows(20000, 500, 1, 2, 0.6f)});
     s.Hold("a joint new to its group", {Rows(100, 200, 1, 0, 0.5f)});
+    s.Hold("other joints at the same weights", {Rows(100, 200, 2, 0, 0.5f)});
     s.Hold("another, beside it",
            {Rows(100, 200, 1, 0, 0.5f), Rows(5000, 300, 2, 0, 0.3f)});
     s.Hold("a joint that leaves", {Rows(24000, 900, 0, 0, 1.0f)});
@@ -521,6 +632,41 @@ TestSkin(bool dualQuaternion)
     row.weights = {0.5f, 0.25f, 0.25f, 0.0f};
     s.Hold("a row of four", {row});
     s.Hold("let go", {});
+}
+
+// A weight below zero is refused where it is held and by the one who writes
+// skins, and authored past that leaves nothing behind once it is taken back.
+void
+TestUnusableRows()
+{
+    Session s;
+    s.Hold("rows of a skin", {Rows(16500, 500, 2, 1, 0.6f)});
+    RigExecHeldEdit below = Rows(16500, 500, 2, 1, 0.6f);
+    below.weights[30] = -0.5f;
+    s.evaluator->SetHeldEdits({below});
+    s.held.clear();
+    s.Check("rows with a weight below zero");
+    s.evaluator->SetHeldEdits({});
+    s.Check("let go of them");
+    const RigExecSkinWeights skin = RigExecReadSkinWeights(s.stage, kSkin);
+    RigExecSkinWeights bad = skin;
+    bad.weights[30] = -0.5f;
+    bool refused = false;
+    try {
+        RigExecWriteSkinWeights(s.stage, kSkin, bad);
+    } catch (const std::invalid_argument &) {
+        refused = true;
+    }
+    CHECK(refused);
+    s.Check("refused");
+    CHECK(s.stage
+              ->GetAttributeAtPath(
+                  kSkin.AppendProperty(TfToken("rigExec:jointWeights")))
+              .Set(bad.weights));
+    s.evaluator->Evaluate(UsdTimeCode::Default());
+    RigExecWriteSkinWeights(s.stage, kSkin, skin);
+    s.Check("taken back");
+    std::printf("  a weight below zero, authored and taken back\n");
 }
 
 // A stroke of many dabs, one call each, with everything touched since it
@@ -779,18 +925,12 @@ TestRefusals()
             "is not on the mesh");
     // Held, then animated: what was held must not stay behind.
     s.Hold("held", {Dab(s.full, 12000, 100, 0.5f), Dab(s.empty, 10, 9, 0.5f)});
-    const UsdAttribute offsets =
-        s.stage
-            ->GetPrimAtPath(
-                RigExecListShapes(s.stage, s.mover)[0].samples[0].source)
-            .GetAttribute(TfToken("offsets"));
-    const SdfPath sample =
-        RigExecListShapes(s.stage, s.mover)[0].samples[0].path;
+    const UsdAttribute offsets = s.Offsets();
     VtVec3fArray value;
     CHECK(offsets.Get(&value));
     offsets.Set(value, UsdTimeCode(1.0));
     s.evaluator->SetHeldEdits(
-        {Dab(sample, 12000, 100, 0.5f), Dab(s.empty, 10, 9, 0.5f)});
+        {Dab(s.full, 12000, 100, 0.5f), Dab(s.empty, 10, 9, 0.5f)});
     s.held = {Dab(s.empty, 10, 9, 0.5f)};
     s.Check("offsets in time");
 }
@@ -841,6 +981,8 @@ main()
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     TestHolds();
     TestPosesAndEdits();
+    TestSmallMesh();
+    TestUnusableRows();
     TestTheStageTakesOver();
     TestSkin(false);
     TestSkin(true);

@@ -2772,11 +2772,12 @@ _SampleOracleReference(const RigExecRigEvaluator &evaluator,
     const auto noPlacement = [](const SdfPath &) -> const GfMatrix4d * {
         return nullptr;
     };
-    for (const auto &weight : B.weightObjects)
-        out->oracleWeightInputs.emplace(
-            weight.path,
-            RigExecDispatchCaptureWeightReference(
-                B.stage, weight.path, original, upstream, time, noPlacement));
+    for (const auto &weight : B.weightObjects) {
+        auto inputs = RigExecDispatchCaptureWeightReference(
+            B.stage, weight.path, original, upstream, time, noPlacement);
+        RigExecBakedHoldInOracle(B, &inputs);
+        out->oracleWeightInputs.emplace(weight.path, std::move(inputs));
+    }
 }
 
 // The constraint operator arrays, read raw off the prim as the prologue

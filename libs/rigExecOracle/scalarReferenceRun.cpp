@@ -145,10 +145,11 @@ RigExecOracleBeginBody(RigExecBakedProgramImpl *program, uint64_t generation,
             B.profiler && B.profiler->IsEnabled() ? B.profiler : nullptr,
             B.profiler && B.profiler->IsEnabled() ? "Oracle.CaptureWeight" : "",
             B.profiler && B.profiler->IsEnabled() ? "reference" : "");
-        B.oracleWeightInputs.emplace(
-            weight.path, RigExecCaptureWeightReference(
-                             B.stage, weight.path, *B.resolvedInputs,
-                             B.upstream, time, noPlacement));
+        auto inputs = RigExecCaptureWeightReference(
+            B.stage, weight.path, *B.resolvedInputs, B.upstream, time,
+            noPlacement);
+        RigExecBakedHoldInOracle(B, &inputs);
+        B.oracleWeightInputs.emplace(weight.path, std::move(inputs));
     }
 }
 

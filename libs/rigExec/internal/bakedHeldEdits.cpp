@@ -2,6 +2,7 @@
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/oracleInputs.h"
+#include "rigExec/internal/weightReference.h"
 #include "rigExecEvalCore/weights.h"
 #include "rigExecMath/blendLayoutKernel.h"
 #include "rigExecScene/geometryProgram.h"
@@ -886,6 +887,21 @@ RigExecBakedHoldInOracle(const Baked &B, RigExecOracleScene *scene)
         const auto at = prim->second.attributes.find(path.GetNameToken());
         if (at != prim->second.attributes.end())
             at->second.atTime = at->second.atDefault = value;
+    }
+}
+
+void
+RigExecBakedHoldInOracle(const Baked &B, RigExecWeightReferenceContext *weight)
+{
+    if (!B.held)
+        return;
+    for (const auto &[path, value] : B.held->arrays) {
+        const auto prim = weight->prims.find(path.GetPrimPath());
+        if (prim == weight->prims.end() || B.upstream.count(path))
+            continue;
+        const auto at = prim->second.attributes.find(path.GetNameToken());
+        if (at != prim->second.attributes.end())
+            at->second.raw = value;
     }
 }
 

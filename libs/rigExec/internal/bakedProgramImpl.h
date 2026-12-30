@@ -4227,6 +4227,8 @@ void RigExecBakedDeclareInputDependencies(RigExecBakedProgramImpl *program);
 /// the stage's.
 void RigExecBakedHoldInOracle(const RigExecBakedProgramImpl &program,
                               RigExecOracleScene *scene);
+void RigExecBakedHoldInOracle(const RigExecBakedProgramImpl &program,
+                              RigExecWeightReferenceContext *weight);
 
 struct RigExecBakedLadderTables {
     std::vector<RrMat4r> restM;
