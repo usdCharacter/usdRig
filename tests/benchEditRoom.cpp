@@ -28,6 +28,7 @@
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/primRange.h"
+#include "rigExec/internal/evaluatorTesting.h"
 #include "pxr/usd/usd/stage.h"
 
 #include <algorithm>
@@ -222,18 +223,15 @@ Writes(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &avar,
 
 /// The first opinion the session layer gives each avar under \p under, as
 /// a first key writes it, a spline of one knot, and the clearing of it: what
-/// the next evaluation costs, against a value over the first.
+/// the next evaluation costs, against a value over the first. \p sampled:
+/// over time samples the root layer holds of each, as baked or imported
+/// animation leaves them, and at a time among them. \p asValue: a default
+/// in place of the knot, as a drag without a key writes it. The transform
+/// channels are told apart from the dials.
 int
 Firsts(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &under,
-       bool room)
+       bool room, bool sampled, bool asValue)
 {
-    RigExecRigEvaluator evaluator(stage, rig);
-    evaluator.SetEditRoom(room);
-    const UsdTimeCode rest = UsdTimeCode::Default();
-    if (!evaluator.Compile() || !evaluator.Evaluate(rest).valid) {
-        return 1;
-    }
-    stage->SetEditTarget(stage->GetSessionLayer());
     const SdfLayerHandle session = stage->GetSessionLayer();
     std::vector<UsdAttribute> avars;
     for (const UsdPrim &prim : UsdPrimRange(stage->GetPrimAtPath(under))) {
@@ -247,6 +245,38 @@ Firsts(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &under,
             }
         }
     }
+    const auto shifted = [](const UsdAttribute &a, double shift) {
+        VtValue held;
+        a.Get(&held);
+        const double value =
+            (held.IsHolding<float>()    ? double(held.UncheckedGet<float>())
+             : held.IsHolding<double>() ? held.UncheckedGet<double>()
+                                        : 0.0) +
+            shift;
+        return a.GetTypeName().GetType() == TfType::Find<float>()
+                   ? VtValue(float(value))
+                   : VtValue(value);
+    };
+    if (sampled) {
+        stage->SetEditTarget(stage->GetRootLayer());
+        for (const UsdAttribute &a : avars)
+            for (const double time : {1.0, 5.0, 9.0})
+                a.Set(shifted(a, 0.0), UsdTimeCode(time));
+    }
+    RigExecRigEvaluator evaluator(stage, rig);
+    evaluator.SetEditRoom(room);
+    const UsdTimeCode rest =
+        sampled ? UsdTimeCode(5.0) : UsdTimeCode::Default();
+    std::vector<std::string> remarks;
+    const bool compiles = evaluator.Compile(&remarks);
+    const RigExecRigPose posed = evaluator.Evaluate(rest);
+    if (!compiles || !posed.valid) {
+        std::printf("the rig does not %s:\n", compiles ? "pose" : "compile");
+        for (const std::string &line : compiles ? posed.diagnostics : remarks)
+            std::printf("  %s\n", line.c_str());
+        return 1;
+    }
+    stage->SetEditTarget(session);
     const auto spline = [](const UsdAttribute &a, double shift) {
         VtValue held;
         a.Get(&held);
@@ -266,37 +296,63 @@ Firsts(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &under,
         curve.SetKnot(knot);
         return curve;
     };
-    size_t slow = 0, compiled = 0;
-    std::vector<double> firsts, seconds, clears;
+    // The transform channels, then the dials.
+    size_t slow[2] = {0, 0}, compiled[2] = {0, 0};
+    std::vector<double> firsts[2], seconds[2], clears[2];
+    const auto dial = [](const UsdAttribute &a) {
+        static const char *const channels[] = {"tx", "ty", "tz", "rx", "ry",
+                                               "rz", "sx", "sy", "sz"};
+        const std::string name = a.GetName().GetString().substr(6);
+        return std::find(std::begin(channels), std::end(channels), name) ==
+               std::end(channels);
+    };
     for (UsdAttribute a : avars) {
+        const size_t g = dial(a) ? 1 : 0;
         const auto step = [&](const std::function<void()> &edit,
                               std::string *said) {
             const size_t builds = evaluator.GetBakedProgramBuildCount();
             edit();
             *said = Name(evaluator.GetLastNoticeDisposition());
+            if (RigExecEvaluatorTesting::StructureDirty(evaluator))
+                *said += " digest";
             const double ms = Milliseconds([&] { evaluator.Evaluate(rest); });
             if (evaluator.GetBakedProgramBuildCount() != builds) {
-                *said += " COMPILED";
-                ++compiled;
+                *said += " COMPILED (" + evaluator.GetSpliceRefusal() + ")";
+                ++compiled[g];
             }
             return ms;
         };
         std::string f, s, c;
         const TsSpline same = spline(a, 0.0), moved = spline(a, 0.01);
-        const double first = step([&] { a.SetSpline(same); }, &f);
-        const double second = step([&] { a.SetSpline(moved); }, &s);
+        const VtValue one = shifted(a, 0.0), other = shifted(a, 0.01);
+        const double first = step(
+            [&] {
+                if (asValue)
+                    a.Set(one);
+                else
+                    a.SetSpline(same);
+            },
+            &f);
+        const double second = step(
+            [&] {
+                if (asValue)
+                    a.Set(other);
+                else
+                    a.SetSpline(moved);
+            },
+            &s);
         const double clear = step(
             [&] {
                 session->GetPrimAtPath(a.GetPrimPath())
                     ->RemoveProperty(session->GetAttributeAtPath(a.GetPath()));
             },
             &c);
-        firsts.push_back(first);
-        seconds.push_back(second);
-        clears.push_back(clear);
+        firsts[g].push_back(first);
+        seconds[g].push_back(second);
+        clears[g].push_back(clear);
         if (first > 3.0 * second + 5.0 || clear > 3.0 * second + 5.0) {
-            ++slow;
-            std::printf("%-70s first %7.1f ms %-12s over %6.1f ms %-8s clear "
+            ++slow[g];
+            std::printf("%-70s first %7.1f ms %s; over %6.1f ms %s; clear "
                         "%7.1f ms %s\n",
                         a.GetPath().GetText(), first, f.c_str(), second,
                         s.c_str(), clear, c.c_str());
@@ -308,10 +364,18 @@ Firsts(const UsdStageRefPtr &stage, const SdfPath &rig, const SdfPath &under,
         std::sort(v.begin(), v.end());
         return v[v.size() / 2];
     };
-    std::printf("%zu avars under %s: %zu slow, %zu compiles; medians: first "
-                "%.1f ms, a value over it %.1f ms, cleared %.1f ms\n",
-                avars.size(), under.GetText(), slow, compiled, median(firsts),
-                median(seconds), median(clears));
+    const auto worst = [](const std::vector<double> &v) {
+        return v.empty() ? 0.0 : *std::max_element(v.begin(), v.end());
+    };
+    for (size_t g = 0; g < 2; ++g)
+        std::printf("%zu %s under %s, over %s, a first %s: %zu slow, %zu "
+                    "compiles; medians: first %.1f ms, one over it %.1f ms, "
+                    "cleared %.1f ms; worst first %.1f ms, cleared %.1f ms\n",
+                    firsts[g].size(), g ? "dials" : "transform channels",
+                    under.GetText(), sampled ? "time samples" : "a default",
+                    asValue ? "value" : "knot", slow[g], compiled[g],
+                    median(firsts[g]), median(seconds[g]), median(clears[g]),
+                    worst(firsts[g]), worst(clears[g]));
     return 0;
 }
 
@@ -323,6 +387,7 @@ main(int argc, char **argv)
     std::string file, rig, mesh, avar;
     int rounds = 200, threads = 0;
     bool room = false, writes = false, knotsOnly = false, firsts = false;
+    bool sampled = false, asValue = false;
     for (int i = 1; i + 1 < argc; i += 2) {
         const std::string flag = argv[i], value = argv[i + 1];
         if (flag == "--stage") {
@@ -339,6 +404,10 @@ main(int argc, char **argv)
             writes = value != "0";
             knotsOnly = value == "knots";
             firsts = value == "firsts";
+        } else if (flag == "--over") {
+            sampled = value == "samples";
+        } else if (flag == "--first") {
+            asValue = value == "value";
         } else if (flag == "--rounds") {
             rounds = std::max(1, std::atoi(value.c_str()));
         } else if (flag == "--threads") {
@@ -355,7 +424,9 @@ main(int argc, char **argv)
     }
     if (firsts) {
         const UsdStageRefPtr each = UsdStage::Open(file);
-        return each ? Firsts(each, SdfPath(rig), SdfPath(avar), room) : 1;
+        return each ? Firsts(each, SdfPath(rig), SdfPath(avar), room, sampled,
+                             asValue)
+                    : 1;
     }
     if (writes) {
         for (int where = 3; where >= (knotsOnly ? 3 : 0); --where) {
