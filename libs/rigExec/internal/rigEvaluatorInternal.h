@@ -261,6 +261,10 @@ bool _IsPoseInputSeed(const UsdAttribute &attribute);
 /// structure, beside its type and sample count: whether a value is authored,
 /// whether it is blocked, and its variability.
 int _SampleState(const UsdAttribute &attribute);
+/// Whether \p name is one of the numeric transform channels, whose values
+/// a notice may bring without the structure digest being asked
+/// (_NoticeIsAvarValuesOnly).
+bool _IsAvarValueChannel(const TfToken &name);
 
 bool _IsWeightObjectType(const TfToken &typeName);
 

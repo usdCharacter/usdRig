@@ -349,6 +349,12 @@ public:
     /// stronger spec escapes.
     bool ReadsLive(const SdfPath &property) const;
 
+    /// Whether \p property is read only by inputs that hold a query and
+    /// have a route: a value spec that comes or goes there is taken by
+    /// ApplyValueEdits, which selects their queries again. False where
+    /// the structure digest counts the attribute's time samples.
+    bool ReadsThroughQueries(const SdfPath &property) const;
+
     /// Absorbs \p notice without a rebuild when it is nothing but new
     /// DEFAULT VALUES on avars the bake captured as constants, and says
     /// whether it did.

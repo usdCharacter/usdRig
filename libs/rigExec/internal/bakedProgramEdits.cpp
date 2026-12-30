@@ -36,6 +36,7 @@
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/loops.h"
 #include "pxr/base/gf/rotation.h"
+#include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
@@ -184,9 +185,63 @@ _LiveInputResync(const RigExecBakedProgramImpl &B,
     return B.liveInputPaths.count(path) && _ValueSpecResync(B, notice, path);
 }
 
-// Whether only geometry movers' leaves read \p path, each from the attribute
-// itself, and its value holds over time now and before: a leaf keeps no query,
-// but whether it varies is settled when it is bound.
+// Whether nothing reads \p path but inputs with a route, none of which
+// folded its value, and the structure digest counts no time samples of it:
+// what moves there is a value, and where it is read from.
+bool
+_ReadThroughQueries(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.overridableInputs.find(path);
+    if (found == B.overridableInputs.end() || found->second.empty() ||
+        !B.stage || !B.evaluator || B.sourceBackedPaths.count(path) ||
+        B.rebuild.count(path) || _ComposesJudgedXform(B, path))
+        return false;
+    for (const int index : found->second)
+        if (index < 0 || size_t(index) >= B.cones.editRoute.size() ||
+            !B.cones.editRoute[size_t(index)])
+            return false;
+    return !B.evaluator->DigestCountsSamplesOf(path);
+}
+
+// A value spec appearing or going on the walk of such inputs: a channel
+// or a dial that held time samples when the program was built, which a
+// layer now gives its first opinion over, or takes its last one from. No
+// one folded its value (_ValueSpecResync), and each input it feeds has a
+// route, so ApplyValueEdits selects their queries again over the walk as it
+// stands and runs their cone.
+bool
+_QueriedInputResync(const RigExecBakedProgramImpl &B,
+                    const UsdNotice::ObjectsChanged &notice,
+                    const SdfPath &path)
+{
+    if (!_ReadThroughQueries(B, path) || !_ValueSpecResync(B, notice, path))
+        return false;
+    // A spec that states another type, variability or custom than the
+    // others is no value coming: the attribute is another one.
+    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+    SdfAttributeSpecHandle first;
+    for (const SdfPropertySpecHandle &property :
+         attribute.GetPropertyStack(UsdTimeCode::Default())) {
+        const SdfAttributeSpecHandle spec =
+            TfDynamic_cast<SdfAttributeSpecHandle>(property);
+        if (!spec)
+            return false;
+        if (!first)
+            first = spec;
+        else if (spec->GetTypeName() != first->GetTypeName() ||
+                 spec->GetVariability() != first->GetVariability() ||
+                 spec->IsCustom() != first->IsCustom())
+            return false;
+    }
+    return true;
+}
+
+// Whether only geometry movers' leaves read \p path, or those of what is
+// derived from one (a projector's packed shader dials), each from the
+// attribute itself. A leaf keeps no query, and whether it varies is asked again with
+// the value: the edit marks it (RigExecBakedMarkLeaf), and its next sample
+// binds it anew, so a first key over a held value, and the last one going,
+// are values too.
 bool
 _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
 {
@@ -201,15 +256,15 @@ _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
             return false;
         const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
         const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
-        if (ref.owner != RigExecBakedPathLeafOwner::Revision || !leaves ||
-            leaves->varying[ref.key] || leaves->compiledRig[ref.key] ||
+        if ((ref.owner != RigExecBakedPathLeafOwner::Revision &&
+             ref.owner != RigExecBakedPathLeafOwner::Derived) ||
+            !leaves || leaves->compiledRig[ref.key] ||
             !leaves->attributes[ref.key] ||
             leaves->decl.keys[ref.key].flavour ==
                 RigExecRevisionLeafFlavour::Present)
             return false;
     }
-    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
-    return attribute && !attribute.ValueMightBeTimeVarying();
+    return bool(B.stage->GetAttributeAtPath(path));
 }
 
 // Whether only head leaves read \p path, and no one who asks for it by
@@ -382,7 +437,8 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
             continue;
         if (_FixedNumericSourceResync(B, notice, path))
             continue;
-        if (_LiveInputResync(B, notice, path))
+        if (_LiveInputResync(B, notice, path) ||
+            _QueriedInputResync(B, notice, path))
             continue;
         if (overlaps(path)) {
             return true;
@@ -931,6 +987,13 @@ RigExecBakedProgram::ReselectQueries(const UsdNotice::ObjectsChanged &notice)
 {
     _ReselectQueries(*_impl, notice, nullptr);
 }
+
+bool
+RigExecBakedProgram::ReadsThroughQueries(const SdfPath &property) const
+{
+    return _ReadThroughQueries(*_impl, property);
+}
+
 
 bool
 RigExecBakedProgram::IsPatchableAvarPath(const SdfPath &path) const
