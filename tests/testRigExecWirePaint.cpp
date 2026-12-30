@@ -151,6 +151,7 @@ struct Rig {
     SdfLayerRefPtr layer = SdfLayer::CreateAnonymous(".usda");
     UsdStageRefPtr stage;
     std::unique_ptr<RigExecRigEvaluator> evaluator;
+    bool room = false;
 
     Rig()
     {
@@ -169,6 +170,7 @@ struct Rig {
     void Live()
     {
         evaluator = std::make_unique<RigExecRigEvaluator>(stage, kRig);
+        evaluator->SetEditRoom(room);
         CHECK(evaluator->Compile());
         CHECK(evaluator->Evaluate(UsdTimeCode::Default()).valid);
     }
@@ -689,6 +691,73 @@ TestPatched()
     std::printf("  strokes taken in place\n");
 }
 
+// With edit room a wire is ready for a stroke into the vertex groups its mesh
+// joins to those it writes, and no further.
+void
+TestRoomBeside()
+{
+    TfSetenv("RIGEXEC_BAKED_GROUP_VERTS", "2");
+    // Of the six groups the wire writes the third and the fourth.
+    const std::vector<double> stroke{0,    0,   0,   0.5, 0.25, 1,
+                                     0.75, 0.5, 0.5, 0,   0,    0};
+    const std::vector<double> next{0,    0,   0.25, 0.5, 0.25, 1,
+                                   0.75, 0.5, 0.5,  1,   0,    0};
+    enum class Kind { Joined, NoRoom, NoFaces };
+    for (const Kind kind : {Kind::Joined, Kind::NoRoom, Kind::NoFaces}) {
+        Rig rig;
+        rig.room = kind != Kind::NoRoom;
+        if (kind != Kind::NoFaces) {
+            const UsdPrim mesh =
+                rig.stage->GetPrimAtPath(SdfPath("/Asset/Strip"));
+            VtIntArray corners;
+            for (int i = 0; i + 2 < int(kPoints); ++i)
+                for (int k = 0; k < 3; ++k)
+                    corners.push_back(i + k);
+            CHECK(mesh.GetAttribute(TfToken("faceVertexCounts"))
+                      .Set(VtIntArray(kPoints - 2, 3)) &&
+                  mesh.GetAttribute(TfToken("faceVertexIndices")).Set(corners));
+        }
+        rig.Live();
+        RigExecRigEvaluator &evaluator = *rig.evaluator;
+        const size_t builds = evaluator.GetBakedProgramBuildCount();
+        const VtVec3fArray before = rig.Check("room beside", kBefore);
+        const auto was = Values(rig, {kWeight, kBind.GetPrimPath()});
+        rig.Edit(Op::Values, stroke);
+        const bool taken = evaluator.TakeUpEdits();
+        const VtVec3fArray after = rig.Check("beside", stroke);
+        CHECK(taken == (kind == Kind::Joined));
+        if (kind != Kind::Joined)
+            continue;
+        const auto now = Values(rig, {kWeight, kBind.GetPrimPath()});
+        for (int turn = 0; turn < 2; ++turn) {
+            Put(rig, was);
+            CHECK(evaluator.TakeUpEdits());
+            CHECK(Same(rig.Check("beside, undone", kBefore), before));
+            Put(rig, now);
+            CHECK(evaluator.TakeUpEdits());
+            CHECK(Same(rig.Check("beside, redone", stroke), after));
+        }
+        rig.Edit(Op::Values, next);
+        CHECK(evaluator.TakeUpEdits());
+        rig.Check("beside twice", next);
+        CHECK(evaluator.GetBakedProgramBuildCount() == builds);
+        for (const size_t past : {size_t(0), kPoints - 1}) {
+            Rig other;
+            other.room = true;
+            other.stage->GetRootLayer()->TransferContent(rig.layer);
+            Put(other, was);
+            other.Live();
+            std::vector<double> out = stroke;
+            out[past] = 0.5;
+            other.Edit(Op::Values, out);
+            CHECK(!other.evaluator->TakeUpEdits());
+            other.Check("past the groups beside", out);
+        }
+    }
+    TfUnsetenv("RIGEXEC_BAKED_GROUP_VERTS");
+    std::printf("  strokes into the groups beside\n");
+}
+
 // A stroke that changes the list beside the first keys of a dial, one straight
 // after the other in both orders, with a pose between them and without. Both
 // are values, and what stands is what a compile makes of the stage.
@@ -960,6 +1029,7 @@ main()
     RigExecRegisterScene();
     TestStrokes();
     TestPatched();
+    TestRoomBeside();
     TestStrokeBesideKeys();
     TestStrokesOn();
     TestRest();

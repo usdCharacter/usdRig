@@ -50,6 +50,7 @@
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/attributeQuery.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usdGeom/tokens.h"
 
 #include <algorithm>
 #include <chrono>
@@ -912,17 +913,83 @@ GateDefault(const RoleReads &reads, int object, float *value, SdfPath *head)
     return true;
 }
 
+/// The vertex group of \p chain that holds \p point, one of its points.
+size_t
+GroupOf(const RigExecBakedProgramImpl::GeomChain &chain, int point)
+{
+    const std::vector<int> &bounds = chain.groupBounds;
+    return size_t(std::upper_bound(bounds.begin(), bounds.end(), point) -
+                  bounds.begin()) -
+           1;
+}
+
+/// Per vertex group of a chain, the groups the faces of its mesh join it to.
+struct JoinedGroups {
+    std::vector<std::vector<char>> of;
+    bool read = false;
+};
+
+/// Reads them once for \p chain. None where the mesh has no faces that fit.
+void
+ReadJoinedGroups(const RigExecBakedProgramImpl &B,
+                 const RigExecBakedProgramImpl::GeomChain &chain,
+                 JoinedGroups *joined)
+{
+    if (joined->read)
+        return;
+    joined->read = true;
+    const UsdPrim mesh =
+        B.stage ? B.stage->GetPrimAtPath(chain.target.GetPrimPath())
+                : UsdPrim();
+    if (!mesh)
+        return;
+    const auto read = [&mesh](const TfToken &name, VtIntArray *values) {
+        const UsdAttribute attribute = mesh.GetAttribute(name);
+        return attribute && attribute.Get(values);
+    };
+    VtIntArray counts, corners;
+    if (!read(UsdGeomTokens->faceVertexCounts, &counts) ||
+        !read(UsdGeomTokens->faceVertexIndices, &corners))
+        return;
+    std::vector<size_t> group(chain.groupPointCount);
+    for (size_t i = 0; i < group.size(); ++i)
+        group[i] = GroupOf(chain, int(i));
+    const size_t groups = chain.groupBounds.size() - 1;
+    std::vector<std::vector<char>> of(groups, std::vector<char>(groups, 0));
+    size_t at = 0;
+    for (const int count : counts.AsConst()) {
+        if (count < 0 || size_t(count) > corners.size() - at)
+            return;
+        const int *const face = corners.cdata() + at;
+        for (int k = 0; k < count; ++k)
+            if (face[k] < 0 || size_t(face[k]) >= group.size())
+                return;
+        for (int k = 1; k < count; ++k)
+            for (int j = 0; j < k; ++j) {
+                const size_t a = group[size_t(face[j])],
+                             b = group[size_t(face[k])];
+                of[a][b] = of[b][a] = 1;
+            }
+        at += size_t(count);
+    }
+    joined->of = std::move(of);
+}
+
 /// Gates a Range \p revision: a static sparse weight object with an
 /// exactly-zero resolved default the pins can hold, a packet the kernel half
 /// (RigExecRevisionGateHolds) admits, and no current-phase or operation-
 /// domain weighting. Writes the groups the authored indices inside
 /// [0, N0) touch into \p written, pins the default and, in Export, adds its
-/// read to \p pinned.
+/// read to \p pinned. With edit room a wire writes the groups \p joined to
+/// those too: a stroke that goes on past the listed points is then taken
+/// (RigExecBakedWeightsReach), and until one does their steps hand on what
+/// they are given.
 bool
 GateRevision(const RoleReads &reads,
              const RigExecBakedProgramImpl::GeomChain &chain,
              RigExecBakedProgramImpl::GeomRevision *revision,
-             std::vector<char> *written, std::vector<SdfPath> *pinned)
+             JoinedGroups *joined, std::vector<char> *written,
+             std::vector<SdfPath> *pinned)
 {
     const RigExecBakedProgramImpl &B = reads.B;
     if (!B.groupGates || revision->weightObject < 0 ||
@@ -959,13 +1026,18 @@ GateRevision(const RoleReads &reads,
         if (index < 0 || size_t(index) >= chain.groupPointCount) {
             continue;
         }
-        const size_t g =
-            size_t(std::upper_bound(bounds.begin(), bounds.end(), index) -
-                   bounds.begin()) -
-            1;
+        const size_t g = GroupOf(chain, index);
         if (g < written->size()) {
             (*written)[g] = 1;
         }
+    }
+    if (B.editRoom && revision->op == RigExecRevisionOp::Wire) {
+        ReadJoinedGroups(B, chain, joined);
+        const std::vector<char> listed = *written;
+        for (size_t g = 0; g < joined->of.size(); ++g)
+            for (size_t h = 0; listed[g] && h < listed.size(); ++h)
+                if (joined->of[g][h])
+                    (*written)[h] = 1;
     }
     RolePin pin;
     pin.kind = RolePin::Kind::WeightDefaultZero;
@@ -1357,6 +1429,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     chain->resultIds.assign(groups, RigExecGroupSource());
     chain->spareIds.assign(groups, RigExecGroupSource());
     std::vector<int> lastWriter(groups, -1);
+    JoinedGroups joined;
     for (size_t r = 0; r < chain->revisions.size(); ++r) {
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
         revision.groupWritten.assign(groups, 1);
@@ -1433,7 +1506,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         if (split && !revision.opExternal &&
             !(revision.blendChunked && revision.opWhole) &&
             !(skin && revision.opWhole) &&
-            GateRevision(reads, *chain, &revision, &written, &pinned[r])) {
+            GateRevision(reads, *chain, &revision, &joined, &written,
+                         &pinned[r])) {
             revision.groupWritten = std::move(written);
         }
         // Each group smooths the points around it too, a ring more per

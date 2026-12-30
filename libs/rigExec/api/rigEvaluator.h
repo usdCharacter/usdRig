@@ -628,7 +628,9 @@ public:
     }
 
     /// Whether this evaluator's programs keep room for poses made later: a
-    /// new pose is then taken up without a compile. Costs a few empty steps.
+    /// new pose is then taken up without a compile, and so is a stroke of a
+    /// wire's weight into the vertex groups beside those it moves. Costs a
+    /// few empty steps.
     /// A change builds the program again. A bake keeps none.
     void SetEditRoom(bool room);
     bool GetEditRoom() const
