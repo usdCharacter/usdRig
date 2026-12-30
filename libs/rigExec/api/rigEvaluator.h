@@ -1372,6 +1372,9 @@ private:
         bool displayOnly = false;
         /// Moved a projector's captured mesh transform.
         bool captureMoved = false;
+        /// Made a skin's arrays unusable, or usable again: whether the skin
+        /// is compiled is decided anew, as when the stage is opened.
+        bool skinMoved = false;
         /// Nothing but values on the numeric avar channels.
         bool avarValuesOnly = false;
         /// One of those avars is one a property chain reads.
@@ -1384,7 +1387,7 @@ private:
 
         bool Structural() const
         {
-            return captureMoved || structureSuspect;
+            return captureMoved || skinMoved || structureSuspect;
         }
         bool Patched() const
         {
@@ -1402,6 +1405,13 @@ private:
     };
     _NoticeVerdict
     _ClassifyNotice(const UsdNotice::ObjectsChanged &notice) const;
+    /// _NoticeVerdict::skinMoved, for a notice that the program \p absorbs as
+    /// new values or does not.
+    bool _NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
+                          bool absorbs) const;
+    /// Tells the author of skins with weights that an edit left below zero by
+    /// rounding, once a program.
+    void _NoteRoundedSkins();
     /// The thread that built the evaluator, or none after UseFromAnyThread.
     /// Debug builds check that the public entry points and the notice handler
     /// run on it.
@@ -2023,6 +2033,8 @@ private:
     /// What a compile would have remarked on what was spliced, for the next
     /// settle's diagnostics.
     std::vector<std::string> _splicedNotes;
+    /// The skins _NoteRoundedSkins told of since the last compile.
+    std::set<SdfPath> _roundedSkinsNoted;
     /// Holds a suspect notice of \p disposition back when all it names is
     /// shapes of blend shape movers. False: the notice takes the full way,
     /// and so does whatever was held back.

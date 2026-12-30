@@ -1,7 +1,9 @@
 #include "rigExec/internal/bakedHeldEdits.h"
+#include "rigExec/internal/bakedGeometryShared.h"
 #include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/oracleInputs.h"
+#include "rigExec/internal/moverGraph.h"
 #include "rigExec/internal/weightReference.h"
 #include "rigExecEvalCore/weights.h"
 #include "rigExecMath/blendLayoutKernel.h"
@@ -17,6 +19,7 @@
 #include <iterator>
 #include <numeric>
 #include <set>
+#include <type_traits>
 
 using namespace pxr;
 
@@ -118,6 +121,10 @@ ReadStatic(const Baked &B, const SdfPath &path, T *value)
         attribute.GetNumTimeSamples() != 0)
         return false;
     attribute.Get(value, UsdTimeCode::Default());
+    if constexpr (std::is_same_v<T, VtFloatArray>)
+        if (path.GetNameToken() ==
+            RigExecBakedGeometryTokens->rigExecJointWeights)
+            RigExecRoundSkinWeights(value);
     return true;
 }
 
@@ -503,7 +510,7 @@ Refusal(const RigExecHeldEdit &edit, size_t influences, const SkinTable &skin)
         if (influence < 0 || size_t(influence) >= influences)
             return "the skin has no influence " + std::to_string(influence);
     for (const float weight : edit.weights)
-        if (!std::isfinite(weight) || weight < 0.0f)
+        if (!RigExecSkinWeightIsUsable(weight))
             return "a weight is negative or not finite";
     return std::string();
 }
@@ -519,7 +526,9 @@ Put(const RigExecHeldEdit &edit, SkinTable *skin)
     int *indices = skin->indices.data();
     for (size_t k = 0; k < edit.points.size(); ++k) {
         const size_t to = size_t(edit.points[k]) * size;
-        std::copy_n(edit.weights.data() + k * size, size, weights + to);
+        std::transform(edit.weights.data() + k * size,
+                       edit.weights.data() + (k + 1) * size, weights + to,
+                       [](float weight) { return std::max(weight, 0.0f); });
         std::copy_n(edit.influences.data() + k * size, size, indices + to);
     }
 }

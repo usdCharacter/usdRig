@@ -3091,6 +3091,14 @@ rigexec_add_test(NAME testRigExecHeldEditsVerified
 set_property(TEST testRigExecHeldEditsVerified APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_FROZEN_STATIC=1;RIGEXEC_VERIFY_SCOPED_CLEARS=1;RIGEXEC_VERIFY_LEAF_VERSIONS=1;RIGEXEC_VERIFY_PATH_LEAF_GATING=1;RIGEXEC_VERIFY_CHAIN_VERSIONS=1;RIGEXEC_VERIFY_SOURCE_KEYS=1")
 
+# Skins whose data is no good, authored under a living evaluator.
+add_executable(testRigExecSkinData tests/testRigExecSkinData.cpp)
+target_link_libraries(testRigExecSkinData PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecSkinData PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecSkinData COMMAND testRigExecSkinData)
+rigexec_add_graph_test(testRigExecSkinData CONE_VERIFY)
+
 add_executable(testRigExecPaintedEditsCache tests/testRigExecPaintedEditsCache.cpp)
 target_link_libraries(testRigExecPaintedEditsCache PRIVATE
     rigExecAuthoring rigExecImaging rigExecBake)
@@ -3957,7 +3965,7 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecPartialEvaluation testRigExecPatchMover testRigExecPhaseBindings
     testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
     testRigExecPropertyOps testRigExecReleaseStage testRigExecRestOps testRigExecRuntimeInputs
-    testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinTopology
+    testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinData testRigExecSkinTopology
     testRigExecSolverBake
     testRigExecSolverStacking testRigExecSurfaceBinding testRigExecSurfaceProjector
     testRigExecSurfaceSnap testRigExecValueEdits testRigExecVolumeWeights
@@ -3983,7 +3991,7 @@ foreach(_rigexec_oracle_exe IN ITEMS
     testRigExecHeldEdits testRigExecOpTrace testRigExecOracleInputs
     testRigExecPaintedEdits
     testRigExecPatchMover testRigExecPhaseBindings
-    testRigExecPropertyOps testRigExecRestOps testRigExecSkinTopology
+    testRigExecPropertyOps testRigExecRestOps testRigExecSkinData testRigExecSkinTopology
     testRigExecSolverStacking testRigExecVolumeWeights testRigExecWrinkle)
     if (TARGET ${_rigexec_oracle_exe})
         target_link_libraries(${_rigexec_oracle_exe} PRIVATE rigExecOracle)

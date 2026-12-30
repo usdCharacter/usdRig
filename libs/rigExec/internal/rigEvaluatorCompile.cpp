@@ -121,6 +121,7 @@ RigExecRigEvaluator::_CompileRig(std::vector<std::string> *errors)
     static constexpr size_t kMaxSkippedOperations = 64;
 
     _skippedOperations.clear();
+    _roundedSkinsNoted.clear();
     std::vector<std::string> attempt;
     for (;;) {
         attempt.clear();

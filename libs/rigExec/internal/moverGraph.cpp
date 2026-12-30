@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -1263,6 +1264,45 @@ _LeafSample(const RigExecRevisionLeafKey &key, const UsdAttribute &a,
 
 } // namespace
 
+bool
+RigExecRoundSkinWeights(VtFloatArray *weights)
+{
+    // Every read of a skin comes through here, so the scan does not branch:
+    // from just below zero down to the limit, the bits count up from those of
+    // minus zero.
+    constexpr uint32_t kMinusZero = 0x80000000u;
+    uint32_t limit;
+    const float lowest = -kRigExecSkinWeightRounding;
+    std::memcpy(&limit, &lowest, sizeof(limit));
+    limit -= kMinusZero;
+    constexpr size_t kBlock = 1024;
+    uint32_t bits[kBlock];
+    const float *from = weights->cdata();
+    const size_t count = weights->size();
+    uint32_t any = 0;
+    for (size_t begin = 0; begin < count && !any; begin += kBlock) {
+        const size_t n = std::min(kBlock, count - begin);
+        std::memcpy(bits, from + begin, n * sizeof(float));
+        for (size_t i = 0; i < n; ++i)
+            any |= uint32_t(bits[i] - kMinusZero - 1u < limit);
+    }
+    if (!any)
+        return false;
+    for (float &weight : *weights)
+        if (weight < 0.0f && weight >= lowest)
+            weight = 0.0f;
+    return true;
+}
+
+std::string
+RigExecRoundedSkinLine(const SdfPath &mover, const SdfPath &target)
+{
+    return "SkinMover " + mover.GetString() +
+           ": some rigExec:jointWeights of " +
+           target.GetPrimPath().GetString() +
+           " are below zero by a rounding error and count as zero";
+}
+
 VtValue
 RigExecSampleRevisionLeaf(const RigExecRevisionLeafKey &key,
                           const UsdAttribute &attribute,
@@ -1296,9 +1336,17 @@ RigExecSampleRevisionLeaf(const RigExecRevisionLeafKey &key,
         return _LeafSample<TfToken>(key, attribute, resolved, upstream, at);
     case RigExecRevisionLeafType::IntArray:
         return _LeafSample<VtIntArray>(key, attribute, resolved, upstream, at);
-    case RigExecRevisionLeafType::FloatArray:
-        return _LeafSample<VtFloatArray>(key, attribute, resolved, upstream,
-                                         at);
+    case RigExecRevisionLeafType::FloatArray: {
+        VtValue value =
+            _LeafSample<VtFloatArray>(key, attribute, resolved, upstream, at);
+        if (key.path.GetNameToken() == _attrTokens->jointWeights &&
+            value.IsHolding<VtFloatArray>()) {
+            VtFloatArray weights = value.UncheckedGet<VtFloatArray>();
+            if (RigExecRoundSkinWeights(&weights))
+                value = VtValue::Take(weights);
+        }
+        return value;
+    }
     case RigExecRevisionLeafType::Vec2fArray:
         return _LeafSample<VtArray<GfVec2f>>(key, attribute, resolved, upstream,
                                              at);

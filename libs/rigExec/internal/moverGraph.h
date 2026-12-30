@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <iterator>
@@ -325,14 +326,32 @@ void RigExecDeclareRevisionLeaves(RigExecRevisionOp op,
 void RigExecDeclareSkinLayoutLeaves(const SdfPath &moverPath,
                                     RigExecRevisionLeafDecl *decl);
 
+/// How far below zero a skin weight may be for it to be rounding, which
+/// counts as zero. Anything lower is refused, as what is not finite is.
+inline constexpr float kRigExecSkinWeightRounding = 1e-6f;
+
+inline bool
+RigExecSkinWeightIsUsable(float weight)
+{
+    return std::isfinite(weight) && weight >= -kRigExecSkinWeightRounding;
+}
+
+/// Makes the weights that are below zero by rounding zero, for whoever reads
+/// a skin off a stage or is handed one. False when there are none, and the
+/// array is left shared as it is.
+bool RigExecRoundSkinWeights(VtFloatArray *weights);
+
+/// What the author is told once of such a skin.
+std::string RigExecRoundedSkinLine(const SdfPath &mover, const SdfPath &target);
+
 /// The value \p key's read site answers at \p time (Default for an
 /// AtDefault key) through \p resolved, or the key's fallback when it finds
 /// nothing. \p attribute is the attribute at the key's path, invalid when
 /// none stands there. A non-empty \p upstream is the upstream layer: every
 /// stage read a connection-following flavour (and its head fallback) makes
 /// answers from it first (GetAttributeOverStageLayer); Raw and
-/// OverlayThenRaw reads never consult it. Reads the stage: owning thread
-/// only.
+/// OverlayThenRaw reads never consult it. Skin weights come rounded
+/// (RigExecRoundSkinWeights). Reads the stage: owning thread only.
 VtValue RigExecSampleRevisionLeaf(
     const RigExecRevisionLeafKey &key, const UsdAttribute &attribute,
     const RigExecResolvedInputs *resolved, UsdTimeCode time,

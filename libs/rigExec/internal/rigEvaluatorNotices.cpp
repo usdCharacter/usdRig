@@ -1,8 +1,11 @@
 // USD notice classification and compiled rig invalidation.
 
 #include "rigExecSchema/schemaNames.h"
+#include "rigExec/api/moverRegistry.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/compileMemo.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
@@ -833,6 +836,68 @@ RigExecRigEvaluator::_EditIsCertainlyStructural() const
     return false;
 }
 
+bool
+RigExecRigEvaluator::_NoticeMovesSkin(const UsdNotice::ObjectsChanged &notice,
+                                      bool absorbs) const
+{
+    if (!_rigState.Compiled() || !_stage ||
+        (absorbs && _skippedOperations.empty()))
+        return false;
+    const auto names = [&notice](const SdfPath &path) {
+        for (const SdfPath &moved : notice.GetResyncedPaths())
+            if (path.HasPrefix(moved))
+                return true;
+        for (const SdfPath &moved : notice.GetChangedInfoOnlyPaths())
+            if (path == moved)
+                return true;
+        return false;
+    };
+    // What a compile would say of the skin's data now, empty for nothing, when
+    // the notice names some of it.
+    const auto says = [&](const SdfPath &mover, std::string *error) {
+        const UsdPrim prim = _stage->GetPrimAtPath(mover);
+        const RigExecMoverHandler *handler =
+            prim && prim.GetTypeName() == SchemaTypeName::RigExecSkinMover
+                ? RigExecFindMoverHandler(prim.GetTypeName())
+                : nullptr;
+        SdfPathVector targets;
+        if (!handler || !handler->validate ||
+            !RigExecMoverTargets(prim, &targets) ||
+            !(std::any_of(targets.begin(), targets.end(), names) ||
+              std::any_of(handler->layoutAttributes.begin(),
+                          handler->layoutAttributes.end(),
+                          [&](const TfToken &name) {
+                              return names(mover.AppendProperty(name));
+                          })))
+            return false;
+        const RigExecMoverValidateContext context{_stage, prim, targets,
+                                                  handler};
+        if (handler->validate(context, error))
+            error->clear();
+        return true;
+    };
+    std::string error;
+    for (const auto &[mover, reason] : _skippedOperations)
+        if (says(mover, &error) && error != reason)
+            return true;
+    if (absorbs || !_bakedProgram)
+        return false;
+    for (const auto &chain : _bakedProgram->_impl->chains)
+        for (const auto &revision : chain.revisions)
+            if (revision.op == RigExecRevisionOp::Skin &&
+                says(revision.moverPath, &error) && !error.empty())
+                return true;
+    return false;
+}
+
+void
+RigExecRigEvaluator::_NoteRoundedSkins()
+{
+    for (const auto &[mover, target] : _bakedProgram->_impl->roundedSkins)
+        if (_roundedSkinsNoted.insert(mover).second)
+            _splicedNotes.push_back(RigExecRoundedSkinLine(mover, target));
+}
+
 RigExecRigEvaluator::_NoticeVerdict
 RigExecRigEvaluator::_ClassifyNotice(
     const UsdNotice::ObjectsChanged &notice) const
@@ -891,6 +956,11 @@ RigExecRigEvaluator::_ClassifyNotice(
     verdict.structureSuspect = !verdict.avarValuesOnly &&
                                !_NoticeIsDigestValueNeutral(notice) &&
                                _NoticeIsDigestSuspect(notice);
+    if (!verdict.avarValuesOnly &&
+        _NoticeMovesSkin(notice, verdict.Patched() || verdict.ValueEdits())) {
+        verdict.skinMoved = true;
+        verdict.disposition = RigExecNoticeDisposition::Stale;
+    }
     return verdict;
 }
 
@@ -939,7 +1009,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     // the digest has moved, and the settle compiles without computing it.
     // What an earlier notice left for the settle to judge is no splice's.
     const bool spliceable = !_rigState.StructureDirty() || _pendingSplice.any;
-    if (verdict.captureMoved) {
+    if (verdict.captureMoved || verdict.skinMoved) {
         _rigState.Transition(_CompiledRigState::Edge::CaptureMoved);
     }
     if (verdict.chainReadsAvar) {
@@ -969,7 +1039,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     _ClearValueCaches(notice, verdict.avarValuesOnly);
     // Signature excludes values; the bake read-index decides rebuilds.
     bool held = false;
-    if (verdict.captureMoved) {
+    if (verdict.captureMoved || verdict.skinMoved) {
         _ReleaseSplice();
     } else if (!verdict.avarValuesOnly && verdict.structureSuspect) {
         held = spliceable && _HoldForSplice(notice, verdict.disposition);
@@ -1004,6 +1074,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                 verdict.disposition = RigExecNoticeDisposition::Stale;
                 _rigState.lastNoticeDisposition = verdict.disposition;
             }
+            _NoteRoundedSkins();
         } else if (verdict.disposition == RigExecNoticeDisposition::Stale) {
             // The rebuild is allowed to refuse where the standing program did
             // not, and a refusal remembered from before this notice would

@@ -219,6 +219,7 @@ DecideSkin(const Baked &B, const Pinned &owner, RigExecBakedRepin *repin)
         !ReadFixed(B, LeafPath(revision, decl.Role(Role::JointIndices)),
                    &repin->indices))
         return false;
+    repin->rounded = RigExecRoundSkinWeights(&repin->weights);
     ReadFixed(B, LeafPath(revision, decl.Role(Role::ElementSize)),
               &repin->elementSize);
     return RigExecBakedJudgeSkin(B, repin);
@@ -528,6 +529,8 @@ ApplySkin(Baked *B, const RigExecBakedRepin &repin,
     }
     revision.partitionIndices = repin.indices;
     revision.opSkinWeights = repin.weights;
+    if (repin.rounded)
+        B->roundedSkins.emplace(revision.moverPath, revision.binding.target);
     std::vector<char> grown(revision.chunks.size(), resized ? 1 : 0);
     if (!repin.influences.empty()) {
         std::vector<NewRead> reads;

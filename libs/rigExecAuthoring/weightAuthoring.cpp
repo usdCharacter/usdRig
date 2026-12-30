@@ -1073,8 +1073,9 @@ RigExecWriteSkinWeights(const UsdStagePtr &stagePtr, const SdfPath &mover,
     for (size_t i = 0; i < weights.indices.size(); ++i) {
         const int index = weights.indices.AsConst()[i];
         const float weight = weights.weights.AsConst()[i];
+        // An evaluation counts a rounding error below zero as zero.
         if (index >= 0 && size_t(index) < influences && std::isfinite(weight) &&
-            weight >= 0.0f) {
+            weight >= -1e-6f) {
             continue;
         }
         if (held(i / size_t(weights.elementSize), index, weight)) {

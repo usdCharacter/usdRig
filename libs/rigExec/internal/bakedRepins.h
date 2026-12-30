@@ -23,6 +23,8 @@ namespace rigExec {
 struct RigExecBakedRepin {
     RigExecBakedPinnedValue owner;
     pxr::VtFloatArray weights;
+    /// Whether some were below zero by rounding (RigExecRoundSkinWeights).
+    bool rounded = false;
     pxr::VtIntArray indices;
     int elementSize = 1;
     /// The influences a skin's vertex groups read from now on, as (group,

@@ -2097,6 +2097,9 @@ struct RigExecBakedProgramImpl {
     std::shared_ptr<RigExecBakedPatchedSkins> patchedSkins;
     /// Notice-only memo, written on the owning thread.
     mutable RigExecBakedJudgedSkin judgedSkin;
+    /// The skins, with the points they move, that an edit left with weights
+    /// below zero by rounding: the author is told once of each.
+    std::map<SdfPath, SdfPath> roundedSkins;
     /// RIGEXEC_VERIFY_CHAIN_VERSIONS, read at compile. After a run, the
     /// owner rebuilds each published point-version key over the points'
     /// bytes (RigExecBakedChainContentKey) and checks the two told the same
