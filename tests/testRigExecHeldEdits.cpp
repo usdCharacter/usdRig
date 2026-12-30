@@ -184,7 +184,7 @@ struct Session {
     std::shared_ptr<const RigExecFrozenProgram> base;
     uint64_t baseRig = 0;
     size_t patched = 0;
-    // See Warm, and how often it ran.
+    // See Freeze, and how often it ran.
     RigExecProgramFreezer freezer;
     size_t warmed = 0;
 
@@ -271,29 +271,34 @@ struct Session {
             .GetAttribute(TfToken("offsets"));
     }
 
-    // A frozen copy made in steps, and so is what its samples share. Both go
-    // on from where the last call left the next ones.
-    RigExecRigPose Warm(UsdTimeCode time)
+    // A copy made in steps, from where the last call left the next one.
+    std::shared_ptr<const RigExecFrozenProgram> Freeze()
     {
         using State = RigExecProgramFreezer::State;
-        std::shared_ptr<const RigExecFrozenProgram> frozen;
+        std::shared_ptr<const RigExecFrozenProgram> frozen, next;
         std::string error;
-        while (!RigExecPrepareFrameSampling(*evaluator, time, 0.05))
-            ;
         State state = State::Working;
         while (state == State::Working)
             state = freezer.Step(*evaluator, 0.05, &frozen, &error);
         CHECK(state == State::Done && frozen);
-        RigExecFrameInputs inputs;
-        CHECK(
-            RigExecSampleFrameInputs(*evaluator, time, drag, &inputs, &error));
-        const RigExecRigPose pose = Run(*frozen, nullptr, inputs);
         for (size_t step = 0; step < warmed % 40; ++step)
-            if (freezer.Step(*evaluator, 0.05, &frozen, &error) !=
-                State::Working)
+            if (freezer.Step(*evaluator, 0.05, &next, &error) != State::Working)
                 break;
         ++warmed;
-        return pose;
+        return frozen;
+    }
+
+    // A frozen copy made in steps, and so is what its samples share.
+    RigExecRigPose Warm(UsdTimeCode time)
+    {
+        while (!RigExecPrepareFrameSampling(*evaluator, time, 0.05))
+            ;
+        const std::shared_ptr<const RigExecFrozenProgram> frozen = Freeze();
+        RigExecFrameInputs inputs;
+        std::string error;
+        CHECK(
+            RigExecSampleFrameInputs(*evaluator, time, drag, &inputs, &error));
+        return frozen ? Run(*frozen, nullptr, inputs) : RigExecRigPose();
     }
 
     // The same from the snapshot of an earlier call where the program can
@@ -739,7 +744,7 @@ TestStroke(bool dualQuaternion)
             continue;
         kept.emplace_back();
         std::string error;
-        CHECK(RigExecFreezeProgram(*s.evaluator, &kept.back().frozen, &error));
+        kept.back().frozen = s.Freeze();
         CHECK(RigExecSampleFrameInputs(*s.evaluator, UsdTimeCode(1.0), {},
                                        &kept.back().inputs, &error));
         kept.back().points = run(kept.back());
@@ -862,6 +867,56 @@ TestSparseWeight()
     s.Check("sparse");
     s.Hold("a sparse weight", {Paint(s.mask, 12000, 400, 0.1f)});
     s.Hold("let go", {});
+}
+
+// Another edit held between two steps of a freeze, wherever that is: the copy
+// is of the program after it. Every other time the live one runs on as well.
+void
+TestHeldBetweenFreezeSteps()
+{
+    using State = RigExecProgramFreezer::State;
+    Session s;
+    const std::vector<std::pair<const char *, std::vector<RigExecHeldEdit>>>
+        kinds = {{"offsets", {Dab(s.full, 12100, 300, 0.2f)}},
+                 {"rows", {Rows(12000, 400, 1, 0, 0.5f)}},
+                 {"weights", {Paint(s.mask, 12000, 400, 0.1f)}}};
+    const UsdTimeCode time(3.0);
+    for (const auto &[what, edits] : kinds) {
+        int before = 0, wrong = 0;
+        for (bool between = true; between && before < 10000; ++before) {
+            RigExecProgramFreezer freezer;
+            std::shared_ptr<const RigExecFrozenProgram> frozen;
+            std::string error;
+            State state = State::Working;
+            for (int step = 0; step < before && state == State::Working; ++step)
+                state = freezer.Step(*s.evaluator, 1e-6, &frozen, &error);
+            between = state == State::Working;
+            s.evaluator->SetHeldEdits(
+                before % 2 ? std::vector<RigExecHeldEdit>() : edits);
+            if (before % 4 < 2)
+                CHECK(s.evaluator->Evaluate(time).valid);
+            if (!between)
+                break;
+            CHECK(freezer.Step(*s.evaluator, 0.0, &frozen, &error) ==
+                  State::Done);
+            RigExecFrameInputs inputs;
+            CHECK(RigExecSampleFrameInputs(*s.evaluator, time, {}, &inputs,
+                                           &error));
+            const VtVec3fArray live = PointsOf(s.evaluator->Evaluate(time));
+            wrong += !frozen ||
+                     !SameBits(live, PointsOf(s.Run(*frozen, nullptr, inputs)));
+        }
+        CHECK(before > 10 && before < 10000);
+        if (wrong) {
+            ++failures;
+            std::printf("FAIL %s held between two steps: %d of %d frames of "
+                        "the copy differ\n",
+                        what, wrong, before);
+        }
+        std::printf("  %s held at %d places of a freeze\n", what, before);
+        s.evaluator->SetHeldEdits({});
+        CHECK(s.evaluator->Evaluate(time).valid);
+    }
 }
 
 // Before anything is compiled, and for a consumer that goes by the serials.
@@ -1008,6 +1063,7 @@ main()
     TestPatchedArray();
     TestWeights();
     TestSparseWeight();
+    TestHeldBetweenFreezeSteps();
     TestSerials();
     TestRefusals();
     TestAnyOrder();
