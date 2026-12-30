@@ -1043,13 +1043,14 @@ RigExecCanFreezeProgram(const RigExecRigEvaluator &evaluator,
 struct RigExecProgramFreezer::Impl {
     /// What the copy is of. An edit moves one of these, and so does another
     /// program.
-    using Source = std::array<uint64_t, 5>;
+    using Source = std::array<uint64_t, 6>;
 
     static Source SourceOf(const RigExecRigEvaluator &evaluator,
                            const RigExecBakedProgramImpl &B)
     {
-        return {B.instance, evaluator.GetCompiledRigSignature(), B.programStamp,
-                B.valueEditSerial, B.spliceSerial};
+        return {B.instance,           evaluator.GetCompiledRigSignature(),
+                B.programStamp,       B.valueEditSerial,
+                B.avarConstantSerial, B.spliceSerial};
     }
 
     Source source{};

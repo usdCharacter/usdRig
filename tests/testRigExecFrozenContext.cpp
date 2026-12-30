@@ -10968,6 +10968,62 @@ TestAPatchSharesTheProgram()
                            patchedWarm3);
 }
 
+// An avar edited in place while a program is frozen in steps: wherever the
+// edit falls, the snapshot is of the program after it. The avar is given
+// another value, then keys, then its value alone again.
+void
+TestAnAvarEditedBetweenFreezeSteps()
+{
+    _TinyRigOptions options;
+    options.staticTx = true;
+    const SdfPath rig("/Asset/Rig");
+    UsdStageRefPtr stage = MakeTinyRigWith(options);
+    const UsdAttribute tx =
+        stage->GetAttributeAtPath(SdfPath("/Asset/Rig/AlongX.avars:tx"));
+    RigExecRigEvaluator evaluator(stage, rig);
+    CHECK(evaluator.Compile());
+    const UsdTimeCode time(3.0);
+    CHECK(evaluator.Evaluate(time).valid);
+    const size_t builds = evaluator.GetBakedProgramBuildCount();
+    RigExecCancellationSource cancellation;
+    using State = RigExecProgramFreezer::State;
+    bool between = true;
+    int before = 0;
+    for (; between && before < 10000; ++before) {
+        for (int edit = 0; edit < 3; ++edit) {
+            RigExecProgramFreezer freezer;
+            std::shared_ptr<const RigExecFrozenProgram> frozen;
+            std::string error;
+            State state = State::Working;
+            for (int step = 0; step < before && state == State::Working; ++step)
+                state = freezer.Step(evaluator, 1e-6, &frozen, &error);
+            between = between && state == State::Working;
+            if (edit == 0)
+                tx.Set(TinyTx(2.0) + 0.5 * double(before % 7 + 1));
+            else if (edit == 1)
+                tx.Set(TinyTx(5.0), time);
+            else
+                tx.ClearAtTime(time);
+            const RigExecRigPose live = evaluator.Evaluate(time);
+            CHECK(live.valid);
+            if (state != State::Working)
+                continue;
+            state = freezer.Step(evaluator, 0.0, &frozen, &error);
+            CHECK(state == State::Done);
+            RigExecFrameInputs inputs;
+            CHECK(
+                RigExecSampleFrameInputs(evaluator, time, {}, &inputs, &error));
+            CheckPosesBitIdentical("an avar edited between freeze steps", live,
+                                   RunWarmingJob(&evaluator, rig, frozen,
+                                                 inputs, &cancellation,
+                                                 nullptr));
+        }
+    }
+    // Every place between two steps had its edit, and all were in place.
+    CHECK(!between && before > 10);
+    CHECK(evaluator.GetBakedProgramBuildCount() == builds);
+}
+
 // Recomputed normals warm bit-identically in their authored layout:
 // faceVarying normals on a leftHanded mesh, one per corner, and
 // primvars:normals over a stale constant normals.
@@ -11457,6 +11513,7 @@ main(int argc, char **argv)
     // Clone verdicts, shared cones, blend delta buffers and
     // clone scratch.
     TestAPatchSharesTheProgram();
+    TestAnAvarEditedBetweenFreezeSteps();
     if (argc > 1) {
         TestAFreezeSharesTheConeTable(argv[1]);
     }
