@@ -11047,13 +11047,12 @@ TestAMoverDialKeyedBetweenFreezeSteps(const std::string &examplesDir)
     CHECK(control && projector);
     if (!control || !projector)
         return;
-    const UsdAttribute dial = control.CreateAttribute(
-        TfToken("avars:pupil"), SdfValueTypeNames->Float);
+    const UsdAttribute dial = control.CreateAttribute(TfToken("avars:pupil"),
+                                                      SdfValueTypeNames->Float);
     CHECK(dial.Set(0.3f));
     projector
         .CreateAttribute(TfToken("rigExec:shaderDialPrimvar"),
-                         SdfValueTypeNames->Token, false,
-                         SdfVariabilityUniform)
+                         SdfValueTypeNames->Token, false, SdfVariabilityUniform)
         .Set(TfToken("keyedDials"));
     projector.CreateRelationship(TfToken("rigExec:shaderDialSources"))
         .SetTargets({dial.GetPath()});
@@ -11113,11 +11112,10 @@ TestAMoverDialKeyedBetweenFreezeSteps(const std::string &examplesDir)
             RigExecFrameInputs inputs;
             CHECK(RigExecSampleFrameInputs(evaluator, asked, {}, &inputs,
                                            &error));
-            CheckPosesBitIdentical("a mover's dial keyed between freeze steps",
-                                   live,
-                                   RunWarmingJob(&evaluator, rig, frozen,
-                                                 inputs, &cancellation,
-                                                 nullptr));
+            CheckPosesBitIdentical(
+                "a mover's dial keyed between freeze steps", live,
+                RunWarmingJob(&evaluator, rig, frozen, inputs, &cancellation,
+                              nullptr));
         }
     }
     // Every place between two steps had its keys, and all were values.
