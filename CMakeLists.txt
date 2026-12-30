@@ -3087,6 +3087,22 @@ rigexec_add_test(NAME testRigExecFirstOpinionPose
 set_property(TEST testRigExecFirstOpinionPose APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
 
+add_executable(testRigExecStaleQueries tests/testRigExecStaleQueries.cpp)
+target_link_libraries(testRigExecStaleQueries PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecStaleQueries PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecStaleQueries COMMAND testRigExecStaleQueries)
+# Between them: joints and an IK chain, blend shapes, a ribbon's driver
+# curve, a lattice, property movers, volume weights, patches and read phases.
+foreach(_rigexec_example 02_TwoBoneIkLeg 04_BlendShapeFace
+        05_TwistRibbonSpine 06_LatticeBulge 09_PropertyMathMovers
+        11_VolumeWeights 13_ReadPhases 17_PatchCurveShapes)
+    rigexec_add_test(NAME testRigExecStaleQueries_${_rigexec_example}
+        COMMAND testRigExecStaleQueries
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/${_rigexec_example}.usda")
+endforeach()
+
 add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
 target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecPaintedEdits PRIVATE
