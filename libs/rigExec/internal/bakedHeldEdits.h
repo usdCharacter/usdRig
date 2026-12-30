@@ -30,6 +30,9 @@ struct RigExecBakedHeldEdits {
         return std::any_of(refused.begin(), refused.end(),
                            [](const std::string &why) { return !why.empty(); });
     }
+    /// Digest of the arrays the program looks up each frame, zero for none:
+    /// no sampled input and no replaced value a frame is keyed by holds them.
+    uint64_t lookedUp = 0;
     /// The stage edits and splices the arrays were made after.
     uint64_t stageSerial = 0, spliceSerial = 0;
 };

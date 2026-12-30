@@ -1,5 +1,6 @@
 #include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedRepins.h"
+#include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/oracleInputs.h"
 #include "rigExecEvalCore/weights.h"
 #include "rigExecMath/blendLayoutKernel.h"
@@ -180,6 +181,32 @@ Placeable(const Baked &B, const Shape &shape, const Pinned &owner)
            IsPinned(B, shape.indicesPath, owner);
 }
 
+/// Whether \p owner's sample is read from its leaves each frame, not captured.
+bool
+LookedUp(const Baked &B, const Pinned &owner)
+{
+    const auto &revision = RevisionOf(B, owner);
+    const int at =
+        RigExecBakedOpSampleOf(revision, owner.channel, owner.sample);
+    return at >= 0 &&
+           revision.opBlendSamples[size_t(owner.channel)][size_t(at)].sparse >=
+               0;
+}
+
+/// \p digest with \p shape's arrays.
+uint64_t
+Digest(uint64_t digest, const Shape &shape)
+{
+    std::string text;
+    const uint64_t sizes[2] = {shape.offsets.size(), shape.indices.size()};
+    digest = frozenDetail::_HashPathText(digest, shape.offsetsPath, &text);
+    digest = frozenDetail::_HashBytes(digest, sizes, sizeof(sizes));
+    digest = frozenDetail::_HashBytes(digest, shape.offsets.cdata(),
+                                      shape.offsets.size() * sizeof(GfVec3f));
+    return frozenDetail::_HashBytes(digest, shape.indices.cdata(),
+                                    shape.indices.size() * sizeof(int));
+}
+
 /// Adds \p edit to \p shape's arrays, or says why not.
 std::string
 Add(const RigExecHeldEdit &edit, Shape *shape)
@@ -332,6 +359,10 @@ PlaceShapes(const Baked &B, Placing *placing)
         if (edited.count(path)) {
             held.arrays[shape.offsetsPath] = VtValue(shape.offsets);
             held.arrays[shape.indicesPath] = VtValue(shape.indices);
+            if (std::any_of(
+                    shape.owners.begin(), shape.owners.end(),
+                    [&B](const Pinned &owner) { return LookedUp(B, owner); }))
+                held.lookedUp = Digest(held.lookedUp, shape);
         }
         auto layout = std::make_shared<RigExecBlendSampleLayout>();
         if (!RigExecBuildGeometryBlendLayout(shape.offsets, shape.indices,
