@@ -21,6 +21,8 @@
 #include "pxr/base/tf/errorMark.h"
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/base/tf/stringUtils.h"
+#include "pxr/base/ts/knot.h"
+#include "pxr/base/ts/spline.h"
 #include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/primSpec.h"
@@ -92,6 +94,21 @@ Other(VtValue value, float by)
         Nudge(&value, GfVec2f(by)) || Nudge(&value, GfVec3f(by)) ||
         Nudge(&value, GfVec3d(by));
     return value;
+}
+
+/// From \p a at 1 to \p b at 9, both floats or doubles.
+TsSpline
+Curve(const VtValue &a, const VtValue &b)
+{
+    TsSpline curve(a.GetType());
+    for (const auto &[time, value] : {std::pair(1.0, a), std::pair(9.0, b)}) {
+        TsKnot knot(a.GetType());
+        knot.SetTime(time);
+        knot.SetValue(value);
+        knot.SetNextInterpolation(TsInterpLinear);
+        curve.SetKnot(knot);
+    }
+    return curve;
 }
 
 const std::vector<UsdTimeCode> kTimes = {UsdTimeCode::Default(),
@@ -202,9 +219,26 @@ FrozenPoses(RigExecRigEvaluator &evaluator, const Snapshot &snapshot)
     return poses;
 }
 
+/// \p pose with no report of the generation's own work, which differs, and
+/// no negative zero: summed by groups or at once a point may have either.
+RigExecRigPose
+Comparable(RigExecRigPose pose)
+{
+    pose.diagnostics.clear();
+    for (auto &[path, value] : pose.movedProperties)
+        if (value.IsHolding<VtVec3fArray>()) {
+            VtVec3fArray array = value.UncheckedGet<VtVec3fArray>();
+            for (GfVec3f &v : array)
+                v += GfVec3f(0.0f);
+            value = VtValue(array);
+        }
+    return pose;
+}
+
 void
 Compare(const std::string &where, const char *what,
-        std::vector<RigExecRigPose> wanted, std::vector<RigExecRigPose> got)
+        const std::vector<RigExecRigPose> &wanted,
+        const std::vector<RigExecRigPose> &got)
 {
     for (size_t i = 0; i < got.size(); ++i) {
         const std::string at =
@@ -222,11 +256,9 @@ Compare(const std::string &where, const char *what,
         }
         if (!wanted[i].valid)
             continue;
-        // What a generation reports of its own work differs.
-        wanted[i].diagnostics.clear();
-        got[i].diagnostics.clear();
         RigExecRigPose compared;
-        RigExecComparePoses(wanted[i], got[i], &compared);
+        RigExecComparePoses(Comparable(wanted[i]), Comparable(got[i]),
+                            &compared);
         if (compared.comparisonMismatches || !compared.diagnostics.empty())
             Fail(where, at + ": " +
                             (compared.diagnostics.empty()
@@ -280,6 +312,8 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
     // What is uniform has no value over time; a solver so animated is
     // another rig, or none.
     const bool varies = attribute.GetVariability() == SdfVariabilityVarying;
+    const bool curved =
+        varies && (held.IsHolding<double>() || held.IsHolding<float>());
     if (from == From::EmptySpec) {
         attribute.Set(held, UsdTimeCode::Default());
         attribute.ClearDefault();
@@ -348,7 +382,25 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
             {"and unmuted", true, [&] { stage->UnmuteLayer(layer); }},
             {"done after that", false, [&] { set(0.25f); }},
             {"undone after that", true, [&] { attribute.ClearDefault(); }},
-            {"the empty spec gone", true, gone}};
+            // A curve is read another way than through a query, and has to
+            // give way to a value again.
+            {"a value before a curve", false, [&] { set(0.25f); }},
+            {"a curve over it", false,
+             [&] {
+                 if (curved)
+                     attribute.SetSpline(Curve(other(0.125f), other(0.5f)));
+             }},
+            {"the curve gone from over it", false,
+             [&] {
+                 if (const SdfAttributeSpecHandle spec =
+                         strong->GetAttributeAtPath(path))
+                     spec->ClearField(TfToken("spline"));
+             }},
+            {"a new value there", false, [&] { set(0.125f); }},
+            {"the prims' specs gone", true, [&] {
+                 strong->GetPseudoRoot()->RemoveNameChild(
+                     strong->GetPrimAtPath(path.GetPrefixes().front()));
+             }}};
     const std::string over = from == From::EmptySpec ? " (an empty spec)"
                              : from == From::Samples ? " (over time samples)"
                                                      : "";

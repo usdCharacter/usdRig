@@ -2226,6 +2226,10 @@ struct RigExecBakedProgramImpl {
     std::vector<char> overridden;
     /// Property path -> the inputs reading it, for the placeable case.
     std::map<SdfPath, std::vector<int>> overridableInputs;
+    /// Per override number: its binding was bound to a query that no source
+    /// backs (RigExecBakedProgram::ReselectQueries goes through the bindings
+    /// only for one that was).
+    std::vector<char> queriedOverrides;
 
     /// The sampled leaves (RigExecBakedNumberLeaves, RigExecBakedSampleLeaves).
     /// Prologue state: the sampler writes them before the region, on the

@@ -3559,6 +3559,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
     B.leafRefs.clear();
     B.sourceBackedPaths.clear();
     B.leafOfOverride.assign(B.overridden.size(), -1);
+    B.queriedOverrides.assign(B.overridden.size(), 0);
     frozenDetail::_ForEachPatchableInput(B, [&B](auto &input) {
         using T = std::decay_t<decltype(input.constant)>;
         using Stored = typename RigExecBakedLeafTraits<T>::Stored;
@@ -3576,6 +3577,8 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
         if (input.overrideIndex >= 0 &&
             size_t(input.overrideIndex) < B.leafOfOverride.size()) {
             B.leafOfOverride[size_t(input.overrideIndex)] = int(id);
+            if (input.query.IsValid() && !input.sourceBacked)
+                B.queriedOverrides[size_t(input.overrideIndex)] = 1;
         }
     });
     // RigExecBakedRecordBind files every hop of a registered binding's walk

@@ -447,6 +447,12 @@ public:
     /// may stand: the caller rebuilds the program.
     bool ApplyValueEdits(const UsdNotice::ObjectsChanged &notice);
 
+    /// Selects again every query the program holds on a property \p notice
+    /// names, as ApplyValueEdits does, for a notice that is answered by a
+    /// whole run instead: a query keeps the spec it resolved, and a value
+    /// that came or went elsewhere escapes it.
+    void ReselectQueries(const UsdNotice::ObjectsChanged &notice);
+
     /// The read-only half of ApplyValueEdits: whether it would route
     /// \p notice, and in \p readPaths the property paths the notice names
     /// that anything in the program can read -- the paths a frame cache must

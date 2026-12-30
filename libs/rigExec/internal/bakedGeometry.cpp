@@ -591,8 +591,10 @@ RigExecBakedBuildGeometry(RigExecBakedBuildContext *ctx,
         const SdfPath &target = spec.target;
         RigExecBakedProgramImpl::GeomChain chain;
         chain.target = target;
-        // The base points are read per frame through a query, so only the
-        // query's own validity depends on this surviving a resync.
+        // The base points are read per frame through a query, which keeps the
+        // spec it resolved: a resync rebuilds it with the program, and any
+        // other notice that names the points selects it again
+        // (RigExecBakedProgram::ReselectQueries).
         B.prims.insert(target.GetPrimPath());
         B.named.insert(target);
         if (const UsdAttribute a = B.stage->GetAttributeAtPath(target)) {

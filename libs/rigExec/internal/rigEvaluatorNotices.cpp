@@ -1126,7 +1126,11 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     } else if (!verdict.avarValuesOnly && verdict.structureSuspect) {
         held = spliceable && _HoldForSplice(notice, verdict.disposition);
     }
-    if (_bakedProgram && !held) {
+    if (_bakedProgram && held) {
+        // Where the settle finds the rig as it was, the program runs on.
+        if (verdict.disposition != RigExecNoticeDisposition::Stale)
+            _bakedProgram->ReselectQueries(notice);
+    } else if (_bakedProgram) {
         if (verdict.Patched()) {
             // Patched in place: the program's avar table already holds the
             // new constants, and its by-value slot comparison re-runs only
@@ -1177,6 +1181,9 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             // sources by value from then on. Avars the bake captured and the
             // notice also moved take their new values here.
             _bakedProgram->ApplyAvarValuesBesideOthers(notice);
+            // The whole run reads through the queries, and a value that came
+            // or went in a spec that stays moves what they resolved.
+            _bakedProgram->ReselectQueries(notice);
             _bakedProgram->BumpProgramStamp();
         }
     }

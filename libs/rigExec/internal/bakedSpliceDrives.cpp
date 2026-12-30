@@ -194,6 +194,7 @@ BindEnabled(Baked *B, Drive *drive)
     // The registration of any other input, but for the number.
     RigExecBakedRecordBind(&sink, prim, kEnabled, &drive->enabled, walk);
     drive->enabled.overrideIndex = sink.number;
+    B->queriedOverrides[size_t(sink.number)] = drive->enabled.query.IsValid();
     B->leafByPath[prim.GetPath().AppendProperty(kEnabled)].push_back(
         uint32_t(B->leafOfOverride[size_t(sink.number)]));
     RigExecBakedMarkLeaf(B, uint32_t(B->leafOfOverride[size_t(sink.number)]));

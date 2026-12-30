@@ -705,6 +705,94 @@ RigExecBakedProgram::DryRunPinnedValueEdits(
 
 namespace {
 
+// A UsdAttributeQuery keeps the spec it resolved. Each query the program
+// holds on a property \p notice names is selected again as the bake selected
+// it: a spec that came or went, and a value given to a spec that had none or
+// taken from one that stays, which USD reports as changed info alone.
+void
+_ReselectQueries(RigExecBakedProgramImpl &B,
+                 const UsdNotice::ObjectsChanged &notice,
+                 const std::set<SdfPath> *skip)
+{
+    const auto resynced = notice.GetResyncedPaths();
+    const auto changed = notice.GetChangedInfoOnlyPaths();
+    const auto named = [&](const SdfPath &path) {
+        if (changed.find(path) != changed.end())
+            return true;
+        if (!resynced.empty())
+            for (const SdfPath &above : path.GetAncestorsRange())
+                if (resynced.find(above) != resynced.end())
+                    return true;
+        return false;
+    };
+    // The base points of the chains and of what is derived from them.
+    const auto again = [&](UsdAttributeQuery *query, const SdfPath &path) {
+        if (!named(path))
+            return;
+        const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+        *query = attribute ? UsdAttributeQuery(attribute) : UsdAttributeQuery();
+    };
+    if (B.stage) {
+        for (auto &chain : B.chains) {
+            again(&chain.baseQuery, chain.target);
+            for (auto &derived : chain.derived)
+                if (!derived.matrixTarget)
+                    again(&derived.baseQuery, derived.target);
+        }
+    }
+    // The fixed sources, and the per-frame inputs by every hop of their
+    // walks: the inputs are gone through only where an edit names one.
+    std::vector<SdfPath> fixed;
+    std::set<int> requery;
+    const auto reselect = [&](const SdfPath &path) {
+        if (B.sourceBackedPaths.count(path))
+            fixed.push_back(path);
+        if (skip && skip->count(path))
+            return;
+        const auto found = B.overridableInputs.find(path);
+        if (found == B.overridableInputs.end())
+            return;
+        for (const int index : found->second)
+            if (index >= 0 && size_t(index) < B.queriedOverrides.size() &&
+                B.queriedOverrides[size_t(index)])
+                requery.insert(index);
+    };
+    for (const SdfPath &path : resynced)
+        reselect(path);
+    for (const SdfPath &path : changed)
+        if (path.IsPropertyPath())
+            reselect(path);
+    if (!fixed.empty())
+        _ForEachFixedNumericSource(B, [&](auto &input) {
+            if (std::find(fixed.begin(), fixed.end(), input.head.GetPath()) !=
+                fixed.end())
+                input.query = UsdAttributeQuery(input.head);
+        });
+    if (requery.empty())
+        return;
+    frozenDetail::_ForEachPatchableInput(B, [&](auto &input) {
+        using T = std::decay_t<decltype(input.constant)>;
+        if (!input.query.IsValid() || !input.head ||
+            !requery.count(input.overrideIndex))
+            return;
+        bool viaChain = false, varying = false;
+        UsdAttribute selected;
+        RigExecBakedClassifyInput<T>(input.head, UsdTimeCode::Default(),
+                                     B.chainTargets, &viaChain, &varying,
+                                     &selected);
+        if (!selected)
+            return;
+        // As the bake binds it: a curve is read the long way, which a query
+        // does not follow.
+        if (selected.HasSpline()) {
+            input.query = UsdAttributeQuery();
+            input.resolvedAttr = input.head;
+        } else {
+            input.query = UsdAttributeQuery(selected);
+        }
+    });
+}
+
 bool
 _ApplyValueEdits(RigExecBakedProgramImpl &B,
                  const UsdNotice::ObjectsChanged &notice,
@@ -715,38 +803,8 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
     if (!_RouteValueEdits(B, notice, &indices, &read, &leafOnly, skip)) {
         return false;
     }
-    // UsdAttributeQuery caches resolve information. Refresh only named direct
-    // source bindings on this owning thread before sampling their exact leaves.
-    _ForEachFixedNumericSource(B, [&](auto &input) {
-        if (std::find(read.begin(), read.end(), input.head.GetPath()) !=
-            read.end())
-            input.query = UsdAttributeQuery(input.head);
-    });
-    // A spec that appeared on a per-frame input's walk: the input's query is
-    // re-selected over the walk as it stands now, as the bake selected it.
-    std::set<int> requery;
-    for (const SdfPath &path : notice.GetResyncedPaths()) {
-        if (skip && skip->count(path))
-            continue;
-        const auto found = B.overridableInputs.find(path);
-        if (found != B.overridableInputs.end())
-            requery.insert(found->second.begin(), found->second.end());
-    }
-    if (!requery.empty()) {
-        frozenDetail::_ForEachPatchableInput(B, [&](auto &input) {
-            using T = std::decay_t<decltype(input.constant)>;
-            if (!input.query.IsValid() || !input.head ||
-                !requery.count(input.overrideIndex))
-                return;
-            bool viaChain = false, varying = false;
-            UsdAttribute selected;
-            RigExecBakedClassifyInput<T>(input.head, UsdTimeCode::Default(),
-                                         B.chainTargets, &viaChain, &varying,
-                                         &selected);
-            if (selected)
-                input.query = UsdAttributeQuery(selected);
-        });
-    }
+    // On this owning thread, before the leaves are read.
+    _ReselectQueries(B, notice, skip);
     // The leaves the edit reached, re-read by the next sample: every leaf
     // filed under an edited path, and on a routed prim -- whose edits carry
     // no number -- every leaf with a path on that prim.
@@ -867,6 +925,12 @@ RigExecProgramAvarPatch(RigExecBakedProgramImpl *B, size_t bindingIndex,
 }
 
 } // namespace
+
+void
+RigExecBakedProgram::ReselectQueries(const UsdNotice::ObjectsChanged &notice)
+{
+    _ReselectQueries(*_impl, notice, nullptr);
+}
 
 bool
 RigExecBakedProgram::IsPatchableAvarPath(const SdfPath &path) const
