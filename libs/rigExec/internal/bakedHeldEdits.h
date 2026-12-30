@@ -24,6 +24,9 @@ struct RigExecBakedHeldEdits {
     std::map<pxr::SdfPath, pxr::VtValue> stage;
     /// A line for each edit that is not held, and why.
     std::vector<std::string> refused;
+    /// Digest of the arrays the program looks up each frame, zero for none:
+    /// no sampled input and no replaced value a frame is keyed by holds them.
+    uint64_t lookedUp = 0;
     /// The stage edits and splices the arrays were made after.
     uint64_t stageSerial = 0, spliceSerial = 0;
 };
