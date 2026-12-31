@@ -2524,18 +2524,19 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
     const OpChainLayout &chain = layout.chains[index];
     const uint32_t groups = chain.Groups();
     const RigExecChainDesc &desc = layout.chainDescs[index];
-    // A chain with no base to move runs no range. Its head still runs: the
-    // head reads none of the base, and a run in which the base is there
-    // again (points that hold time samples and no default, asked at the
-    // default time and then at a frame) reruns the ranges alone, which need
-    // the groups the head gave.
-    if (kind != OpStepKind::ChainHead)
-        for (const RigExecNodeId member : desc.members)
-            for (const uint32_t o : layout.hostOutputsOf[member])
-                if (layout.hostOutputs[o].target ==
-                        uint8_t(OpOutputTarget::ChainGroup) &&
-                    !host.RevisionChainHasBase(layout.hostOutputs[o].object))
-                    return true;
+    // A chain with no base to move runs no range. Its head still runs: a run
+    // in which the base is there again (points that hold time samples and no
+    // default, asked at the default time and then at a frame) reruns the
+    // ranges alone, which need the groups the head gave.
+    bool hasBase = true;
+    for (const RigExecNodeId member : desc.members)
+        for (const uint32_t o : layout.hostOutputsOf[member])
+            if (layout.hostOutputs[o].target ==
+                    uint8_t(OpOutputTarget::ChainGroup) &&
+                !host.RevisionChainHasBase(layout.hostOutputs[o].object))
+                hasBase = false;
+    if (!hasBase && kind != OpStepKind::ChainHead)
+        return true;
     if (kind == OpStepKind::ChainHead) {
         // The plan moves, and every range step reruns, only when a member's
         // looked-up input does: range steps read everything else themselves.
@@ -2589,8 +2590,21 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (state->versions[layout.PlanSlot(index)] == 0)
             moved = true;
         if (!run.RunChainHead(index, chain.bounds.data(), groups, error,
-                              failedNode))
-            return false;
+                              failedNode)) {
+            if (hasBase)
+                return false;
+            // A head that measures the base (a lattice's rest points against
+            // the points) refuses when there is none. Nothing is moved, so
+            // that is no failure, and it reads the base, so it runs again
+            // when the base is there.
+            if (error)
+                error->clear();
+            if (failedNode)
+                *failedNode = kRigExecInvalidIndex;
+            if (moved)
+                ++state->versions[layout.PlanSlot(index)];
+            return true;
+        }
         for (const uint32_t i : layout.groupedOf[index]) {
             const uint32_t node = layout.hostInputs[i].node;
             if (layout.grouped[i] != 2)
