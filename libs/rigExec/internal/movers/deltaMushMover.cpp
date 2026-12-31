@@ -199,6 +199,12 @@ Handler()
     h.singleTarget = true;
     h.bind = &Bind;
     h.validate = &Validate;
+    h.staticAttributes = {_mush->rest,
+                          _mush->smoothing,
+                          _mush->transport,
+                          _mush->edges,
+                          _mush->computationToTarget,
+                          _mush->onlySmooth};
     h.oracle = &Oracle;
     return h;
 }

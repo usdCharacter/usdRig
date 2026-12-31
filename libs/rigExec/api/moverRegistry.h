@@ -176,6 +176,10 @@ struct RigExecMoverHandler {
     /// Mover attributes the compiled rig layout is assembled from (skin only):
     /// override tracking re-reads exactly these on a notice.
     std::vector<TfToken> layoutAttributes;
+    /// Mover attributes validate() refuses when animated or connected, or
+    /// whose value it judges: an edit that names one asks validate() again,
+    /// so that a mover comes and goes as a compile would have it.
+    std::vector<TfToken> staticAttributes;
     /// False when the mover has no scalar oracle: parity reports that
     /// the chain was skipped instead of claiming a reference comparison.
     bool hasScalarOracle = true;

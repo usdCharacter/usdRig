@@ -1099,12 +1099,79 @@ RigExecRigEvaluator::_GetWeightReaders() const
     return *made;
 }
 
+// Whether an input a mover takes only as a held value is now one that a
+// compile answers otherwise: time samples come over a delta mush's rest
+// points and the compile leaves the mover out, or go and it takes it again.
+// Told by the names a notice holds, so an edit of anything else costs a
+// lookup of its prim's type.
+bool
+RigExecRigEvaluator::_NoticeMovesStaticInput(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    std::set<SdfPath> asked;
+    // \p name is the input that is named, or empty for all of the mover.
+    const auto moves = [&](const SdfPath &mover, const TfToken &name) {
+        const UsdPrim prim = _stage->GetPrimAtPath(mover);
+        const RigExecMoverHandler *handler =
+            prim ? RigExecFindMoverHandler(prim.GetTypeName()) : nullptr;
+        if (!handler || !handler->validate)
+            return false;
+        const std::vector<TfToken> &names = handler->staticAttributes;
+        if (names.empty() ||
+            (!name.IsEmpty() &&
+             std::find(names.begin(), names.end(), name) == names.end()) ||
+            !asked.insert(mover).second)
+            return false;
+        const auto skipped = _skippedOperations.find(mover);
+        const bool left = skipped != _skippedOperations.end();
+        if (!left && std::none_of(_movers.begin(), _movers.end(),
+                                  [&](const RigExecMoverRecord &record) {
+                                      return record.moverPath == mover;
+                                  }))
+            return false;
+        SdfPathVector targets;
+        if (!RigExecMoverTargets(prim, &targets) || targets.empty())
+            return false;
+        std::string error;
+        const RigExecMoverValidateContext context{_stage, prim, targets,
+                                                  handler};
+        if (handler->validate(context, &error))
+            error.clear();
+        return left ? error != skipped->second : !error.empty();
+    };
+    const auto named = [&](const SdfPath &path) {
+        return path.IsPropertyPath() &&
+               moves(path.GetPrimPath(), path.GetNameToken());
+    };
+    // A prim's spec that goes takes what it said of the inputs with it, and
+    // the notice names the prim, or one above it.
+    const auto under = [&](const SdfPath &path) {
+        if (path.IsPropertyPath())
+            return named(path);
+        for (const auto &operation : _skippedOperations)
+            if (operation.first.HasPrefix(path) &&
+                moves(operation.first, TfToken()))
+                return true;
+        return std::any_of(_movers.begin(), _movers.end(),
+                           [&](const RigExecMoverRecord &record) {
+                               return record.moverPath.HasPrefix(path) &&
+                                      moves(record.moverPath, TfToken());
+                           });
+    };
+    const auto resynced = notice.GetResyncedPaths();
+    const auto changed = notice.GetChangedInfoOnlyPaths();
+    return std::any_of(resynced.begin(), resynced.end(), under) ||
+           std::any_of(changed.begin(), changed.end(), named);
+}
+
 bool
 RigExecRigEvaluator::_NoticeMovesOperation(
     const UsdNotice::ObjectsChanged &notice, bool absorbs) const
 {
     if (!_rigState.Compiled() || !_stage)
         return false;
+    if (_NoticeMovesStaticInput(notice))
+        return true;
     // The movers whose weight, or a wire's bind coordinates, it names.
     std::set<SdfPath> weighted;
     const TfType coordinates = TfType::Find<VtVec2fArray>();
