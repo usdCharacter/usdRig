@@ -430,14 +430,16 @@ TestStopped()
     source.SetEditRoom(true);
     CHECK(source.Evaluate(kRest).valid);
     const size_t held = scene.stage->GetCurrentCount();
-    // Up to the time one takes.
-    std::chrono::nanoseconds whole;
-    {
+    // Up to the time one takes: the shortest of a few, for the first also
+    // loads what the others find in place.
+    std::chrono::nanoseconds whole = std::chrono::nanoseconds::max();
+    for (int k = 0; k < 3; ++k) {
         const std::shared_ptr<RigExecRigCopy> copy = CopyOf(source);
         const auto start = std::chrono::steady_clock::now();
         CHECK(
             RigExecSculptSession::Open(scene.stage, kShapeRig, copy, nullptr));
-        whole = std::chrono::steady_clock::now() - start;
+        whole = std::min<std::chrono::nanoseconds>(
+            whole, std::chrono::steady_clock::now() - start);
     }
     int stops = 0, opened = 0;
     for (int k = 0; k < 60; ++k) {
@@ -458,7 +460,11 @@ TestStopped()
                 ++stops;
             }
         });
-        std::this_thread::sleep_for(whole * k / 60);
+        // Not a sleep: one may last a clock tick of 15 ms, by when the
+        // session is open.
+        const auto until = std::chrono::steady_clock::now() + whole * k / 60;
+        while (std::chrono::steady_clock::now() < until)
+            std::this_thread::yield();
         reading->Stop();
         reading->WaitUntilLeft();
         worker.join();
