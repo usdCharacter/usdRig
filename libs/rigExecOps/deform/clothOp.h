@@ -29,8 +29,10 @@ const rigExec::RigExecOpHandle &Cloth();
 
 // Points (Vec3fArray, a neighbourhood), the parameters (Float each, Gravity
 // Vec3f), Colliders (optional Vec3fArray: every collider's points joined in
-// compiled rig order), Out (the full-strength candidate). A history tick
-// that only records, or a solve deferred to the publication boundary,
+// compiled rig order), Out (the full-strength candidate), Enabled (optional
+// Bool, on when unfed). A tick at which the cloth is disabled records nothing,
+// so the history of a later one begins after it. A history tick that only
+// records, or a solve deferred to the publication boundary,
 // passes the points through; a solve that fails fails the evaluation, the
 // tick staying recorded.
 const rigExec::RigExecPortHandle &ClothPoints();
@@ -44,6 +46,7 @@ const rigExec::RigExecPortHandle &ClothCollisionDepth();
 const rigExec::RigExecPortHandle &ClothFriction();
 const rigExec::RigExecPortHandle &ClothColliders();
 const rigExec::RigExecPortHandle &ClothOut();
+const rigExec::RigExecPortHandle &ClothEnabled();
 
 } // namespace rigExecOps
 

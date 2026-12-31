@@ -106,7 +106,16 @@ from . import binding
 from .binding import generate_skin_weights
 from . import zeropose
 from .zeropose import mirror_control_frames, set_limb_zero_pose
+from .cloth import (
+    add_floor_collider, add_part_collider, fit_rest, pin_to_part, start_cloth)
 from . import normalization
+from . import report
+from .report import Report, explain, posed_points, unknown_properties
+from ._play import check, name_pieces
+from . import sheet
+from .sheet import picture
+from .trial import Tries, Try, try_settings
+from .wrap import add_wrap, bind_wrap
 from .normalization import (
     Calibration, Normalization, NormalizationEdit, avar_users,
     calibrate_control, control_normalization, offset_factors,
@@ -121,7 +130,6 @@ sculpt = _native.sculpt
 
 _NativeBuilder = _native.Builder
 SchemaPrim = _native.SchemaPrim
-Rig = _native.Rig
 Pose = _native.Pose
 PointFrame = _native.PointFrame
 
@@ -191,6 +199,11 @@ __all__ = [
     "sculpt",
     "Builder", "SchemaPrim", "schema", "ControlAPI", "MoverAPI",
     "Rig", "Pose", "PointFrame",
+    "add_wrap", "bind_wrap",
+    "pin_to_part", "start_cloth", "add_part_collider", "add_floor_collider",
+    "fit_rest",
+    "explain", "check", "posed_points", "unknown_properties", "Report",
+    "try_settings", "Tries", "Try", "picture", "name_pieces",
     "Handle", "Mover", "Control", "Joint", "Solver", "FkChain", "TwoBoneIk",
     "BlendPointFrames", "TwistDistribution", "Ribbon", "SplineIk", "SpringIk",
     "Constraint", "SourceConstraint", "AimConstraint", "PositionConstraint",
@@ -352,6 +365,7 @@ _CONCRETE_SCHEMA_NAMES = (
     "SplineIk",
     "SpringIk",
     "StaticWeight",
+    "SurfaceBindingMover",
     "SurfaceMover",
     "TwistDistribution",
     "TwoBoneIk",
@@ -498,6 +512,29 @@ def _validated_relationship_targets(values):
         if not valid_path:
             raise ValueError("invalid relationship target path: %s" % text)
     return targets
+
+
+class Rig(_native.Rig):
+    """Compiles and evaluates one ``RigExecRoot`` on a ``pxr.Usd.Stage``.
+
+    ``compile`` first refuses misspelled property names: USD stores
+    ``rigExec:weights`` for ``rigExec:values`` without complaint and the engine
+    never reads it, so the rig would run without it. Pass
+    ``allow_unknown=True`` to compile such a stage as the viewer does."""
+
+    def __init__(self, stage, rig_path="/Rig"):
+        super().__init__(stage, str(rig_path))
+        self._stage = stage
+
+    def compile(self, allow_unknown=False):
+        """Discover joints and movers and validate targets.
+
+        Raises ``ValueError`` with every message on failure."""
+        if not allow_unknown:
+            found = report.misspelled(self._stage, self.rig_path)
+            if found:
+                raise ValueError("; ".join(found))
+        return super().compile()
 
 
 class ControlAPI:

@@ -152,9 +152,14 @@ vec3 closestBarycentric(vec3 p, vec3 a, vec3 b, vec3 c) {
 
 int cellOf(float v, float cell) { return int(floor(v / cell)); }
 
-void testTriangle(Step s, vec3 p, float reach, int tri, inout float bestDistance,
-                  inout int bestTri, inout float violation, inout vec3 normal,
-                  inout vec3 weights) {
+// kRigExecFloatContactTie (rigExecMath/epsilons.h).
+const float kContactTie = 1e-4;
+
+// Keeps the nearest triangle; on an edge or corner that triangles share, the
+// one that faces the particle most (RigExecClothFindContact).
+void testTriangle(vec3 p, float reach, int tri, inout float bestDistance,
+                  inout float bestSigned, inout float bestFacing,
+                  inout int bestTri, inout vec3 normal, inout vec3 weights) {
     int rb = oTri() + 16 * tri;
     if (!(state[rb + 12] > 0.0)) return;
     vec3 v0 = vec3(state[rb], state[rb + 1], state[rb + 2]);
@@ -168,16 +173,17 @@ void testTriangle(Step s, vec3 p, float reach, int tri, inout float bestDistance
     vec3 d = p - q;
     float signedDistance = dot3(d, n);
     float distance = len3(d);
-    if (distance > reach) return;
-    if (signedDistance >= s.thickness || signedDistance < -s.depth) return;
-    if (signedDistance >= 0.0 && distance >= s.thickness) return;
-    if (distance < bestDistance || (distance == bestDistance && tri < bestTri)) {
-        bestDistance = distance;
-        bestTri = tri;
-        violation = s.thickness - signedDistance;
-        normal = n;
-        weights = w;
-    }
+    float slack = kContactTie * reach;
+    if (!(distance <= min(reach, bestDistance + slack))) return;
+    float facing = distance > slack ? abs(signedDistance) / distance : 1.0;
+    if (distance >= bestDistance - slack && !(facing > bestFacing)) return;
+    bestDistance = min(bestDistance, distance);
+    bestSigned = signedDistance;
+    bestFacing = facing;
+    bestTri = tri;
+    bool away = signedDistance >= 0.0 && distance > slack;
+    normal = away ? d / distance : n;
+    weights = w;
 }
 
 bool findContact(Step s, int k, vec3 p, out int bestTri, out float violation,
@@ -191,13 +197,17 @@ bool findContact(Step s, int k, vec3 p, out int bestTri, out float violation,
     float cell = uintBitsToFloat(head[h + 3u]);
     float reach = max(s.thickness, s.depth);
     float bestDistance = uintBitsToFloat(0x7f800000u);
+    float bestSigned = 0.0, bestFacing = 0.0;
     int x = cellOf(p.x, cell), y = cellOf(p.y, cell), z = cellOf(p.z, cell);
     uint bucket = ((uint(x) * 73856093u) ^ (uint(y) * 19349663u) ^ (uint(z) * 83492791u)) & mask;
     uint begin = grid[starts + bucket], end = grid[starts + bucket + 1u];
     for (uint e = begin; e < end; ++e)
-        testTriangle(s, p, reach, int(grid[tris + e]), bestDistance, bestTri, violation,
-                     normal, weights);
-    return bestTri >= 0;
+        testTriangle(p, reach, int(grid[tris + e]), bestDistance, bestSigned, bestFacing,
+                     bestTri, normal, weights);
+    if (bestTri < 0) return false;
+    float gap = bestSigned >= 0.0 ? bestDistance : bestSigned;
+    violation = s.thickness - gap;
+    return gap < s.thickness && gap >= -s.depth;
 }
 
 void particlePass(Step s, int k, int i, bool first) {

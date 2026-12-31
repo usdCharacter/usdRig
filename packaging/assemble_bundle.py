@@ -50,6 +50,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 PLATFORMS = ("windows", "macos", "linux")
+MODES = ("gui", "headless")
 IMAGING_NAMES = ("rigExecImaging.dll", "librigExecImaging.dylib",
                  "librigExecImaging.so")
 TOOL_NAMES = ("rigExecPose", "rigExecBake", "rigExecReplayInputs")
@@ -60,15 +61,42 @@ MSVC_RUNTIME_NAMES = ("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll",
                       "msvcp140_codecvt_ids.dll", "vcruntime140.dll",
                       "vcruntime140_1.dll", "concrt140.dll")
 
-_IGNORE_RUNTIME = shutil.ignore_patterns(
-    "__pycache__", "*.pyc", "*.pyo", "*.pdb")
-_IGNORE_TRIM_DEV = shutil.ignore_patterns(
-    "__pycache__", "*.pyc", "*.pyo", "*.pdb", "*.lib", "*.a",
-    "include", "Headers", "cmake")
+_RUNTIME_IGNORE_PATTERNS = ("__pycache__", "*.pyc", "*.pyo", "*.pdb")
+_TRIM_DEV_PATTERNS = ("*.lib", "*.a", "include", "Headers", "cmake")
+_HEADLESS_PYTHON_EXCLUDE = (
+    "PySide6*", "shiboken6*", "PyOpenGL*", "OpenGL", "OpenGL_accelerate*",
+    "pybind11*", "cmake", "cmake-*", "cmake.exe", "ninja", "ninja-*",
+    "ninja.exe", "pyside6-*", "shiboken6-*",
+)
+_HEADLESS_USD_EXCLUDE = ("usdview", "usdview.cmd", "usdview.bat", "Usdviewq")
+_HEADLESS_RIG_EXCLUDE = (
+    "rigExecUsdview", "UsdNoodles", "usdRigViewMenu.py",
+    "noodles.dll", "libnoodles.*",
+)
 
 
-def _ignore(trim_dev: bool):
-    return _IGNORE_TRIM_DEV if trim_dev else _IGNORE_RUNTIME
+def _ignore(trim_dev: bool, extra_patterns: tuple[str, ...] = ()):
+    patterns = list(_RUNTIME_IGNORE_PATTERNS)
+    if trim_dev:
+        patterns.extend(_TRIM_DEV_PATTERNS)
+    if extra_patterns:
+        patterns.extend(extra_patterns)
+    return shutil.ignore_patterns(*patterns)
+
+
+def _find_usd_pxr(usd: Path) -> Path | None:
+    for candidate in (usd / "Lib" / "site-packages" / "pxr",
+                      usd / "lib" / "python" / "pxr"):
+        if candidate.is_dir():
+            return candidate
+    lib = usd / "lib"
+    if lib.is_dir():
+        for entry in sorted(lib.iterdir()):
+            if entry.is_dir() and entry.name.startswith("python"):
+                site = entry / "site-packages" / "pxr"
+                if site.is_dir():
+                    return site
+    return None
 
 
 def python_executable(python_home: Path, platform: str) -> Path:
@@ -104,18 +132,30 @@ def resolve_python_home(python_home: Path, platform: str) -> Path:
 
 def validate(args) -> list[str]:
     problems = []
+    mode = getattr(args, "mode", "gui")
     usd = Path(args.usd_install)
     rig = Path(args.rig_install)
     python_home = Path(args.python_home)
     source = Path(args.source_root)
-    if not (usd / "bin" / "usdview").is_file():
-        problems.append(f"OpenUSD install has no bin/usdview: {usd}")
+    if mode == "gui":
+        if not (usd / "bin" / "usdview").is_file():
+            problems.append(f"OpenUSD install has no bin/usdview: {usd}")
+    else:
+        if _find_usd_pxr(usd) is None:
+            problems.append(f"OpenUSD install has no pxr Python package: {usd}")
     if not any((rig / "lib" / name).is_file() for name in IMAGING_NAMES):
         problems.append(f"RigExec install has no imaging library: {rig}/lib")
-    menu = rig / "lib" / "python" / "usdRigViewMenu.py"
-    if not menu.is_file():
-        problems.append(f"RigExec install is missing {menu}")
-    for plug in ("rigExecSchema", "rigExecImaging"):
+    if mode == "gui":
+        menu = rig / "lib" / "python" / "usdRigViewMenu.py"
+        if not menu.is_file():
+            problems.append(f"RigExec install is missing {menu}")
+        plugs = ("rigExecSchema", "rigExecImaging")
+    else:
+        rigexec_pkg = rig / "lib" / "python" / "rigexec" / "__init__.py"
+        if not rigexec_pkg.is_file():
+            problems.append(f"RigExec install is missing {rigexec_pkg}")
+        plugs = ("rigExecSchema",)
+    for plug in plugs:
         info = rig / "lib" / "usd" / plug / "resources" / "plugInfo.json"
         if not info.is_file():
             problems.append(f"RigExec install is missing {info}")
@@ -127,18 +167,20 @@ def validate(args) -> list[str]:
             "pythonLocation)")
     if not Path(args.launcher).is_file():
         problems.append(f"launcher not found: {args.launcher}")
-    for plugin in ("touchPose", "shapeEditor"):
-        if not (source / "plugin" / plugin / "plugInfo.json").is_file():
-            problems.append(f"source tree is missing plugin/{plugin}")
+    if mode == "gui":
+        for plugin in ("touchPose", "shapeEditor"):
+            if not (source / "plugin" / plugin / "plugInfo.json").is_file():
+                problems.append(f"source tree is missing plugin/{plugin}")
     if args.rig_build_dir and not Path(args.rig_build_dir).is_dir():
         problems.append(f"rig build dir not found: {args.rig_build_dir}")
-    if args.usdnoodles_dir and not Path(args.usdnoodles_dir).is_dir():
+    if mode == "gui" and args.usdnoodles_dir and not Path(
+            args.usdnoodles_dir).is_dir():
         problems.append(f"usdNoodles dir not found: {args.usdnoodles_dir}")
     return problems
 
 
 def _copy_link(link: Path, dst: Path, src_root: Path,
-               trim_dev: bool) -> None:
+               trim_dev: bool, extra_patterns: tuple[str, ...] = ()) -> None:
     """Recreate an internal symlink; materialize one that escapes the tree.
 
     Framework-internal links (Versions/Current, a framework's binary)
@@ -163,16 +205,17 @@ def _copy_link(link: Path, dst: Path, src_root: Path,
     real = link.resolve()
     if real.is_dir():
         shutil.copytree(real, dst, dirs_exist_ok=True,
-                        ignore=_ignore(trim_dev))
+                        ignore=_ignore(trim_dev, extra_patterns))
     elif real.is_file():
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(real, dst)
 
 
-def _copy_tree_keeping_internal_links(src: Path, dst: Path,
-                                      trim_dev: bool) -> None:
+def _copy_tree_keeping_internal_links(
+        src: Path, dst: Path, trim_dev: bool,
+        extra_patterns: tuple[str, ...] = ()) -> None:
     src_root = src.resolve()
-    ignore = _ignore(trim_dev)
+    ignore = _ignore(trim_dev, extra_patterns)
     for dirpath, dirnames, filenames in os.walk(src):
         current = Path(dirpath)
         ignored = ignore(dirpath, dirnames + filenames)
@@ -184,25 +227,28 @@ def _copy_tree_keeping_internal_links(src: Path, dst: Path,
                 continue
             dirnames.remove(name)
             if name not in ignored:
-                _copy_link(entry, out / name, src_root, trim_dev)
+                _copy_link(entry, out / name, src_root, trim_dev,
+                           extra_patterns)
         dirnames[:] = [name for name in dirnames if name not in ignored]
         for name in filenames:
             if name in ignored:
                 continue
             entry = current / name
             if entry.is_symlink():
-                _copy_link(entry, out / name, src_root, trim_dev)
+                _copy_link(entry, out / name, src_root, trim_dev,
+                           extra_patterns)
             else:
                 shutil.copy2(entry, out / name)
 
 
 def copy_tree(src: Path, dst: Path, trim_dev: bool,
-              preserve_symlinks: bool = False) -> None:
+              preserve_symlinks: bool = False,
+              extra_patterns: tuple[str, ...] = ()) -> None:
     if preserve_symlinks:
-        _copy_tree_keeping_internal_links(src, dst, trim_dev)
+        _copy_tree_keeping_internal_links(src, dst, trim_dev, extra_patterns)
     else:
         shutil.copytree(src, dst, dirs_exist_ok=True,
-                        ignore=_ignore(trim_dev))
+                        ignore=_ignore(trim_dev, extra_patterns))
 
 
 def copy_msvc_runtime(app_dir: Path, python_home: Path, usd: Path,
@@ -444,19 +490,54 @@ def info_plist(version: str) -> str:
 """
 
 
-def readme_text(version: str, platform: str) -> str:
+def readme_text(version: str, platform: str, mode: str = "gui") -> str:
+    if mode == "headless":
+        exe = "usdRig.exe" if platform == "windows" else "./usdRig"
+        return f"""# usdRig headless {version} ({platform})
+
+A self-contained headless Python and CLI bundle for building, inspecting,
+checking, rendering pictures of, and baking usdRig rigs without Qt, PySide6,
+a GPU, or a system OpenUSD/Python install.
+
+## Quick start
+
+```sh
+{exe} --usdRig-check
+{exe} explain app/examples/rigexec_flat.usda
+{exe} --usdRig-python -c "import rigexec; print(rigexec.__file__)"
+{exe} --usdRig-tool rigExecBake app/examples/rigexec_flat.usda -o flat.rigexec
+```
+
+- `{exe} <explain|check|try|picture> ...` runs `python -m rigexec ...`
+- `{exe} --usdRig-python [args...]` runs the bundled Python interpreter with `pxr`, `rigexec`, and `numpy` on `PYTHONPATH`
+- `{exe} --usdRig-tool <name> [args...]` runs a bundled CLI tool (`rigExecBake`, `rigExecPose`, `rigExecReplayInputs`, `usdcat`, ...)
+- `{exe} --usdRig-print-env` prints the isolated bundle environment
+
+## Contents
+
+- `app/usd` - OpenUSD runtime and `pxr` Python bindings (no `usdview`)
+- `app/python` - matching CPython home with `numpy` (no Qt / PySide6)
+- `app/rig` - RigExec libraries, schemas, `rigexec` Python package, and CLI tools under `app/rig/bin`
+- `app/examples` - `rigexec_flat.usda` and `ArmShotAnim.usda` to test with
+
+Licences for usdRig and every bundled component are in the legal texts
+beside this file and under `app/rig/share/rigExec`.
+"""
     if platform == "windows":
         run = ("Double-click `usdRigView.exe`, or from a terminal:\n\n"
                "```bat\nusdRigView.exe path\\to\\stage.usda\n```")
+        exe = "usdRigView.exe"
     elif platform == "macos":
         run = ("Double-click `usdRigView.app`, or from a terminal:\n\n"
                "```sh\nopen usdRigView.app --args \"$PWD/stage.usda\"\n```\n\n"
                "An unsigned build is stopped by Gatekeeper on first "
                "launch: right-click the app, choose Open, and confirm. "
                "Signed release builds do not show this.")
+        exe = "usdRigView.app/Contents/MacOS/usdRigView"
     else:
         run = ("From a terminal in this directory:\n\n"
                "```sh\n./usdRigView path/to/stage.usda\n```")
+        exe = "./usdRigView"
     return f"""# usdRig {version} ({platform})
 
 A self-contained usdview with the RigExec evaluation engine. No separate
@@ -468,10 +549,17 @@ system-wide: extract the archive anywhere and run the launcher.
 With no stage argument the viewer opens a blank stage. Every other
 argument is passed to usdview unchanged.
 
+## Running Python scripts and CLI tools
+
+```sh
+{exe} --usdRig-python -m rigexec explain app/examples/rigexec_flat.usda
+{exe} --usdRig-tool rigExecBake app/examples/rigexec_flat.usda -o flat.rigexec
+```
+
 ## Checking the download
 
 ```sh
-usdRigView --usdRig-check
+{exe} --usdRig-check
 ```
 
 prints `usdRigView bundle OK` when every bundled component is in place,
@@ -498,38 +586,44 @@ def assemble(args) -> Path:
         raise SystemExit(f"output is not empty (pass --force): {output}")
     version = args.version.lstrip("v")
     platform = args.platform
+    mode = getattr(args, "mode", "gui")
+    headless = (mode == "headless")
 
-    if platform == "macos":
+    if platform == "macos" and not headless:
         app_bundle = output / "usdRigView.app"
         contents = app_bundle / "Contents"
         launcher_dst = contents / "MacOS" / "usdRigView"
         app_dir = contents / "Resources" / "app"
     else:
         suffix = ".exe" if platform == "windows" else ""
-        launcher_dst = output / f"usdRigView{suffix}"
+        base_name = "usdRig" if headless else "usdRigView"
+        launcher_dst = output / f"{base_name}{suffix}"
         app_dir = output / "app"
     app_dir.mkdir(parents=True, exist_ok=True)
     launcher_dst.parent.mkdir(parents=True, exist_ok=True)
 
     shutil.copy2(args.launcher, launcher_dst)
     make_executable(launcher_dst)
-    if platform == "macos":
+    if platform == "macos" and not headless:
         (contents / "Info.plist").write_text(info_plist(version),
                                              encoding="utf-8")
         (contents / "PkgInfo").write_text("APPL????", encoding="utf-8")
 
     keep_links = platform == "macos"
     copy_tree(Path(args.usd_install), app_dir / "usd", args.trim_dev,
-              preserve_symlinks=keep_links)
+              preserve_symlinks=keep_links,
+              extra_patterns=_HEADLESS_USD_EXCLUDE if headless else ())
     copy_tree(Path(args.rig_install), app_dir / "rig", args.trim_dev,
-              preserve_symlinks=keep_links)
+              preserve_symlinks=keep_links,
+              extra_patterns=_HEADLESS_RIG_EXCLUDE if headless else ())
     python_src = resolve_python_home(Path(args.python_home), platform)
     if python_src != Path(args.python_home):
         print(f"assemble_bundle: note: python home resolves to "
               f"{python_src}; bundling that prefix instead of the "
               f"shim tree {args.python_home}", file=sys.stderr)
     copy_tree(python_src, app_dir / "python", args.trim_dev,
-              preserve_symlinks=keep_links)
+              preserve_symlinks=keep_links,
+              extra_patterns=_HEADLESS_PYTHON_EXCLUDE if headless else ())
     make_executable(python_executable(app_dir / "python", platform))
     if platform == "windows" and not copy_msvc_runtime(
             app_dir, Path(args.python_home), Path(args.usd_install),
@@ -540,13 +634,15 @@ def assemble(args) -> Path:
               file=sys.stderr)
 
     source = Path(args.source_root)
-    for plugin in ("touchPose", "shapeEditor"):
-        copy_tree(source / "plugin" / plugin,
-                  app_dir / "plugins" / plugin, trim_dev=False)
+    if not headless:
+        for plugin in ("touchPose", "shapeEditor"):
+            copy_tree(source / "plugin" / plugin,
+                      app_dir / "plugins" / plugin, trim_dev=False)
 
-    noodles_dst = app_dir / "rig" / "lib" / "python" / "UsdNoodles"
-    if args.usdnoodles_dir and not (noodles_dst / "plugInfo.json").is_file():
-        copy_tree(Path(args.usdnoodles_dir), noodles_dst, trim_dev=False)
+        noodles_dst = app_dir / "rig" / "lib" / "python" / "UsdNoodles"
+        if args.usdnoodles_dir and not (
+                noodles_dst / "plugInfo.json").is_file():
+            copy_tree(Path(args.usdnoodles_dir), noodles_dst, trim_dev=False)
 
     if args.rig_build_dir:
         bin_dir = app_dir / "rig" / "bin"
@@ -565,7 +661,7 @@ def assemble(args) -> Path:
             examples_dir.mkdir(parents=True, exist_ok=True)
             shutil.copy2(candidate, examples_dir / name)
 
-    if (source / "icons").is_dir():
+    if not headless and (source / "icons").is_dir():
         copy_tree(source / "icons", app_dir / "icons", trim_dev=False)
 
     if platform == "macos":
@@ -587,22 +683,25 @@ def assemble(args) -> Path:
         if candidate.is_file():
             shutil.copy2(candidate, output / name)
     (output / "README-bundle.md").write_text(
-        readme_text(version, platform), encoding="utf-8")
+        readme_text(version, platform, mode), encoding="utf-8")
 
+    components = {
+        "openusd": "app/usd",
+        "python": "app/python",
+        "rigexec": "app/rig",
+    }
+    if not headless:
+        components["plugins"] = "app/plugins"
     manifest = {
-        "bundle": "usdRig",
+        "bundle": "usdRig-headless" if headless else "usdRig",
+        "mode": mode,
         "version": version,
         "platform": args.platform_slug or platform,
         "git_sha": args.git_sha or None,
         "generated_utc": datetime.datetime.now(
             datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "launcher": launcher_dst.name,
-        "components": {
-            "openusd": "app/usd",
-            "python": "app/python",
-            "rigexec": "app/rig",
-            "plugins": "app/plugins",
-        },
+        "components": components,
     }
     manifest_path = output / "bundle-manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n",
@@ -638,6 +737,9 @@ def main(argv=None) -> int:
     parser.add_argument("--output", required=True)
     parser.add_argument("--version", required=True,
                         help="release version, with or without leading v")
+    parser.add_argument("--mode", choices=MODES, default="gui",
+                        help="gui (usdRigView + usdview + Qt) or headless "
+                             "(usdRig CLI + Python without Qt/usdview)")
     parser.add_argument("--platform", choices=PLATFORMS,
                         default={"win32": "windows", "darwin": "macos"}.get(
                             sys.platform, "linux"))

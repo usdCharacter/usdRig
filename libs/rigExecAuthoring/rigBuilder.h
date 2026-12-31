@@ -1021,6 +1021,9 @@ public:
     void SetTethers(bool tethers);
     /// Fraction past the rest distance a tether allows, finite and >= 0.
     void SetTetherSlack(float slack);
+    /// Rate per second at which neighbouring points lose the velocity they
+    /// have against each other, finite and >= 0; 0 is off.
+    void SetInternalDamping(float rate);
     /// Frames per second the window is simulated at; 0 uses the stage's.
     void SetFrameRate(double framesPerSecond);
     void SetStretchCompliance(float compliance);

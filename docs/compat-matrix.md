@@ -42,6 +42,7 @@ has been preserved across a bump.
 |---|---|---|---|---|
 | `v0.1.0` | 2026-10-10 | 21 | 20–21 | 5 |
 | `v0.2.0` | 2026-11-15 | 32 | 20–32 | 8 |
+| `v0.3.0` | 2026-12-28 | 81 | 81 | op registry 16 / binder 2 |
 
 ## .rigexec format version history
 

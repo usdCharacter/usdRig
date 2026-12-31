@@ -279,7 +279,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = -0.2
+                    float inputs:value = 0.2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/L_EyeSocket/L_LoLid.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1647,7 +1647,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2
+                    float inputs:value = -2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/M_HeadTip/brow_main_r_auto/R_Brow.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1677,7 +1677,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2
+                    float inputs:value = -2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/M_HeadTip/brow_main_r_auto/R_Brow/brow_inner_r_auto/R_InBrow/brow_corrugator_r_auto/R_BrowTense.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1707,8 +1707,20 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.15
+                    float inputs:value = -0.15
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/cheek_r_auto/R_Cheek.avars:tz>
+                    uniform token rigExec:operation = "multiply"
+                }
+            }
+
+            def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_cheek_inner_r_auto_R_CheekInner"
+            {
+                def RigExecFloatMathMover "tz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/cheek_inner_r_auto/R_CheekInner.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
             }
@@ -1737,8 +1749,20 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.2
+                    float inputs:value = -0.2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/face_mid_compress/cheekPuff_r_auto/R_CheekPuff.avars:tz>
+                    uniform token rigExec:operation = "multiply"
+                }
+            }
+
+            def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_ear_r_auto_R_Ear"
+            {
+                def RigExecFloatMathMover "tz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/ear_r_auto/R_Ear.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
             }
@@ -1771,6 +1795,36 @@ over "Biped"
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/eye_r_follow/R_Eye.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
+
+                def RigExecFloatMathMover "ry" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/eye_r_follow/R_Eye.avars:ry>
+                    uniform token rigExec:operation = "multiply"
+                }
+
+                def RigExecFloatMathMover "rz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/eye_r_follow/R_Eye.avars:rz>
+                    uniform token rigExec:operation = "multiply"
+                }
+            }
+
+            def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket"
+            {
+                def RigExecFloatMathMover "tz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket.avars:tz>
+                    uniform token rigExec:operation = "multiply"
+                }
             }
 
             def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_M_HeadTip_brow_main_r_auto_R_Brow_brow_inner_r_auto_R_InBrow"
@@ -1797,7 +1851,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2
+                    float inputs:value = -2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/M_HeadTip/brow_main_r_auto/R_Brow/brow_inner_r_auto/R_InBrow.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1827,7 +1881,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_corner_inner_r_follow/R_InLid.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1857,7 +1911,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_4_follow/R_InSocket.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1935,7 +1989,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_low_0_r_follow/R_LoLid1.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1965,7 +2019,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_low_1_r_follow/R_LoLid2.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -1995,7 +2049,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_low_2_r_follow/R_LoLid3.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2025,7 +2079,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_low_3_r_follow/R_LoLid4.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2055,7 +2109,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_low_4_r_follow/R_LoLid5.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2085,7 +2139,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.25
+                    float inputs:value = -0.25
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/M_Jaw/R_LoLip.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2115,7 +2169,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_low_2_r_follow/R_LoLip1.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2145,7 +2199,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_low_1_r_follow/R_LoLip2.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2175,7 +2229,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_low_0_r_follow/lip_low_0_r_pinch/R_LoLip3.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2205,7 +2259,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_5_follow/R_LoSocket1.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2235,7 +2289,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_6_follow/R_LoSocket2.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2265,7 +2319,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_7_follow/R_LoSocket3.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2295,7 +2349,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_8_follow/R_LoSocket4.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2325,8 +2379,32 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_9_follow/R_LoSocket5.avars:tz>
+                    uniform token rigExec:operation = "multiply"
+                }
+            }
+
+            def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket_socketLine_lower_r_auto_R_LowSocketLine"
+            {
+                def RigExecFloatMathMover "tz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socketLine_lower_r_auto/R_LowSocketLine.avars:tz>
+                    uniform token rigExec:operation = "multiply"
+                }
+            }
+
+            def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket_R_MaskFlare"
+            {
+                def RigExecFloatMathMover "tz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/R_MaskFlare.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
             }
@@ -2355,7 +2433,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2
+                    float inputs:value = -2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/M_HeadTip/brow_main_r_auto/R_Brow/brow_peak_r_drag/R_MidBrow.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2385,8 +2463,20 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 2
+                    float inputs:value = -2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/mouth_corner_r_follow/mouth_corner_r_pin/R_Mouth.avars:tz>
+                    uniform token rigExec:operation = "multiply"
+                }
+            }
+
+            def Scope "Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_nose_bridge_follow_nose_bridge_compress_M_NoseBridge_nose_compress_M_Nose_nostril_flare_r_auto_nostril_flare_r_ctl_R_Nostril"
+            {
+                def RigExecFloatMathMover "tz" (
+                    prepend apiSchemas = ["RigExecMoverAPI"]
+                )
+                {
+                    float inputs:value = -1
+                    rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/nose_bridge_follow/nose_bridge_compress/M_NoseBridge/nose_compress/M_Nose/nostril_flare_r_auto/nostril_flare_r_ctl/R_Nostril.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
             }
@@ -2415,7 +2505,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_corner_outer_r_follow/R_OutLid.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2445,7 +2535,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_corner_r_follow/R_OutLip.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2475,7 +2565,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_10_follow/R_OutSocket.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2505,7 +2595,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.1
+                    float inputs:value = -0.1
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/nose_bridge_follow/nose_bridge_compress/M_NoseBridge/nose_compress/M_Nose/sneer_r_auto/R_Sneer.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2535,7 +2625,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.2
+                    float inputs:value = -0.2
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/R_UpLid.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2565,7 +2655,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_up_0_r_follow/R_UpLid1.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2595,7 +2685,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_up_1_r_follow/R_UpLid2.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2625,7 +2715,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_up_2_r_follow/R_UpLid3.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2655,7 +2745,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_up_3_r_follow/R_UpLid4.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2685,7 +2775,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/lid_up_4_r_follow/R_UpLid5.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2715,7 +2805,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.25
+                    float inputs:value = -0.25
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/face_mid_compress/R_UpLip.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2745,7 +2835,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_up_2_r_follow/R_UpLip1.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2775,7 +2865,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_up_1_r_follow/R_UpLip2.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2805,7 +2895,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_LoFace/lip_up_0_r_follow/lip_up_0_r_pinch/R_UpLip3.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2835,7 +2925,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_3_follow/R_UpSocket1.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2865,7 +2955,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_2_follow/R_UpSocket2.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2895,7 +2985,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_1_follow/R_UpSocket3.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2925,7 +3015,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_0_follow/R_UpSocket4.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2955,7 +3045,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.167
+                    float inputs:value = -0.167
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socket_r_11_follow/R_UpSocket5.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -2985,7 +3075,7 @@ over "Biped"
                     prepend apiSchemas = ["RigExecMoverAPI"]
                 )
                 {
-                    float inputs:value = 0.17
+                    float inputs:value = -0.17
                     rel rigExec:moves = </Biped/Rig/Main/Shot/Aux/Controls/M_Body/M_Torso/M_Chest/M_ChestTop/M_Neck/M_Head/M_HeadGimbal/skull_follow/M_Skull/M_UpFace/R_EyeSocket/socketLine_upper_r_follow/socketLine_upper_r_auto/R_UpSocketLine.avars:tz>
                     uniform token rigExec:operation = "multiply"
                 }
@@ -3393,6 +3483,17 @@ over "Biped"
                                                                                         }
                                                                                     }
 
+                                                                                    over "nostril_flare_r_auto"
+                                                                                    {
+                                                                                        over "nostril_flare_r_ctl"
+                                                                                        {
+                                                                                            over "R_Nostril"
+                                                                                            {
+                                                                                                rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_nose_bridge_follow_nose_bridge_compress_M_NoseBridge_nose_compress_M_Nose_nostril_flare_r_auto_nostril_flare_r_ctl_R_Nostril>
+                                                                                            }
+                                                                                        }
+                                                                                    }
+
                                                                                     over "sneer_r_auto"
                                                                                     {
                                                                                         over "R_Sneer"
@@ -3422,8 +3523,26 @@ over "Biped"
                                                                     }
                                                                 }
 
+                                                                over "cheek_inner_r_auto"
+                                                                {
+                                                                    over "R_CheekInner"
+                                                                    {
+                                                                        rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_cheek_inner_r_auto_R_CheekInner>
+                                                                    }
+                                                                }
+
+                                                                over "ear_r_auto"
+                                                                {
+                                                                    over "R_Ear"
+                                                                    {
+                                                                        rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_ear_r_auto_R_Ear>
+                                                                    }
+                                                                }
+
                                                                 over "R_EyeSocket"
                                                                 {
+                                                                    rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket>
+
                                                                     over "eye_r_follow"
                                                                     {
                                                                         over "R_Eye"
@@ -3559,6 +3678,19 @@ over "Biped"
                                                                         {
                                                                             rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket_socket_r_9_follow_R_LoSocket5>
                                                                         }
+                                                                    }
+
+                                                                    over "socketLine_lower_r_auto"
+                                                                    {
+                                                                        over "R_LowSocketLine"
+                                                                        {
+                                                                            rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket_socketLine_lower_r_auto_R_LowSocketLine>
+                                                                        }
+                                                                    }
+
+                                                                    over "R_MaskFlare"
+                                                                    {
+                                                                        rel rigExec:normalization = </Biped/Rig/Normalization/Main_Shot_Aux_Controls_M_Body_M_Torso_M_Chest_M_ChestTop_M_Neck_M_Head_M_HeadGimbal_skull_follow_M_Skull_M_UpFace_R_EyeSocket_R_MaskFlare>
                                                                     }
 
                                                                     over "lid_corner_outer_r_follow"

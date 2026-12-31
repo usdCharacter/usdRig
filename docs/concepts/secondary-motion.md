@@ -9,10 +9,11 @@ Two operators answer motion rather than pose:
 control with the way it moved, and [Cloth Mover](../nodes/cloth_mover.md)
 simulates a mesh hanging from and colliding with the character. Both are
 *temporal* operations: the result at a frame is a pure function of their
-inputs over a fixed number of frames before it and the frame itself. Nothing
-is carried from one evaluation to the next, so a frame looks the same whether
-it was reached by playing forward, scrubbing backward, jumping, a background
-cache, or a `.rigexec` reader.
+inputs over a fixed number of frames before it and the frame itself. A cloth
+may pick up a state an earlier solve passed, but only where that gives the
+same bits, so a frame looks the same whether it was reached by playing
+forward, scrubbing backward, jumping, a background cache, or a `.rigexec`
+reader.
 
 ![Harmonics Constraint: the bob overshoots each stop of its base and settles](../gifs/harmonics_constraint.gif)
 
@@ -50,6 +51,18 @@ swing's speed every second) sets how long a swing lasts. With much less
 damping a swing set off more than a window ago is cut off in one frame when
 it leaves the window, and the cloth flutters and pops.
 
+`inputs:damping` slows every point against the space the cloth moves in, as
+air would, so enough of it to still a hem also slows the fall.
+What stills a real fabric is its yarns rubbing on each other.
+`rigExec:internalDamping` does that: after every step the two ends of each edge
+give up part of the velocity they have against each other, with equal and
+opposite impulses. Ripples and folds die out first, and a cloth that falls or
+moves as a whole keeps its speed. A swing from the pins does fade, because
+neighbouring rows move at different speeds in it: a sheet hanging by its top
+row loses about `1.3 * rate / rows^2` of its swing a second. At 300 per second,
+69% is left after a second over 32 rows and 21% over 16, and a cloth of 8 rows
+hardly swings at all. It is 0, off, by default.
+
 ## Where a cloth window starts
 
 A cloth window normally starts `rigExec:windowFrames` before the current
@@ -70,6 +83,29 @@ It reaches back at most `rigExec:maxWindowFrames` frames (64 by default),
 which is also the history the evaluator keeps for the cloth; at most
 `rigExec:windowFrames` turns it off. Every evaluator makes the same choice
 from the same packets.
+
+## Continuing from the frame before
+
+The state of a cloth after a frame depends on the packets up to that frame and
+on nothing later. Each evaluator keeps the states its solves passed, and the
+next solve continues from the latest one whose earlier packets all hold the
+same bits as its own. That never changes a result; it decides how much work a
+frame is:
+
+- **A cloth with a fixed start** solves one frame for each new frame, however
+  long its history is, and none for a frame it has already shown. Its history
+  starts where `inputs:enabled` turns on: key it off at one frame and on at
+  the next, and set `rigExec:windowFrames` and `rigExec:maxWindowFrames` to
+  reach from there to the last frame. `rigexec.start_cloth` does all three.
+- **A drag** changes only the current frame's packet, so it solves one frame,
+  for any cloth.
+- **A window that moves with the frame**, the default, starts somewhere else at
+  every frame, so playback solves the whole window each time.
+
+A fixed start also gives steadier cloth, since every frame continues the one
+before it (see [Hanging cables](../guide/hanging-cables.md)). States take at
+most 64 MB per cloth and evaluator; past that, only every second one is kept,
+then every fourth. A cloth solved on the GPU does not keep states.
 
 ## Earlier frames are generations of the same graph
 
@@ -272,11 +308,12 @@ contact.set_contact(thickness=0.1, friction=0.3)
 
 Live, frozen and binary playback use the same CPU profile solver. A
 `.rigexec` file carries the compiled cloth data `RCL3`, which holds
-`rigExec:maxWindowFrames`, the profiles and the resolved bindings.
+`rigExec:maxWindowFrames`, the profiles, the resolved bindings and, when it is
+set, the internal damping.
 
 ## The cloth on the GPU
 
-The live evaluator solves a cloth without relationship-linked profiles on the GPU when a host registered the
+The live evaluator solves a cloth without relationship-linked profiles or internal damping on the GPU when a host registered the
 device (`usdview` and the Python module do), the cloth has at least
 `RIGEXEC_GPU_CLOTH_MIN_POINTS` points (2048 by default; below that the CPU is
 faster), its mover is the last on its mesh, and nothing else in the rig reads
@@ -296,10 +333,12 @@ solve on the CPU, and the parity tests run the CPU.
 
 ## Cost
 
-Each evaluation of a cloth solves `rigExec:windowFrames * rigExec:substeps`
-steps, 160 by default, and up to `rigExec:maxWindowFrames * rigExec:substeps`
+Each new frame of a cloth whose window moves with it solves
+`rigExec:windowFrames * rigExec:substeps` steps, 160 by default, and up to `rigExec:maxWindowFrames * rigExec:substeps`
 while a window reaches back past a contact; a jump runs a history tick for
-each of the `rigExec:maxWindowFrames` frames the evaluator keeps. Measured on
+each of the `rigExec:maxWindowFrames` frames the evaluator keeps. With a fixed
+start a new frame solves `rigExec:substeps` steps, and a jump solves from the
+nearest state kept. For moving windows, measured on
 one machine (an RTX 4090 and one core of
 an i9-13900KF) for a pinned curtain swept by a sphere of as many triangles:
 

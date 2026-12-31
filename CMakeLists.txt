@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.26)
-project(rigExec VERSION 0.2.0 LANGUAGES C CXX)
+project(rigExec VERSION 0.3.0 LANGUAGES C CXX)
 include(cmake/TestLabels.cmake)
 option(RIGEXEC_WITH_USD
        "Build the OpenUSD adapter, imaging, authoring, bake and USD tests" ON)
@@ -974,6 +974,11 @@ if (TARGET usdRigView)
     set_tests_properties(testRigExecBundlePackaging PROPERTIES
         LABELS "fast" TIMEOUT 120)
 endif()
+
+rigexec_add_test(NAME testRigExecSdkPackaging COMMAND ${Python3_EXECUTABLE}
+    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_assemble_sdk.py")
+set_tests_properties(testRigExecSdkPackaging PROPERTIES
+    LABELS "fast" TIMEOUT 120)
 
 rigexec_add_test(NAME testRigExecMacSigning COMMAND ${Python3_EXECUTABLE}
     "${CMAKE_CURRENT_SOURCE_DIR}/packaging/test_sign_macos.py")
@@ -3352,6 +3357,12 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_generate_skin_weights.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    # The cloth, collider and wrap helpers, and explain and check, on a small
+    # rig, plus the misspelled-property check over every example.
+    rigexec_add_test(NAME testRigExecClothAuthoringPython
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_cloth_authoring.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testRigExecSplineIkPython
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_spline_ik.py"
@@ -3630,6 +3641,10 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_biped_limb_zero.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testBipedFaceMirror
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_biped_face_mirror.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testGizmoPreview
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_gizmo_preview.py")
@@ -3743,6 +3758,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testPathSpelling
                          testMoverChainOrder testIkFkMatch testSpaceMatch
                          testAutoClavicle testLimbZeroPose testBipedLimbZero
+                         testBipedFaceMirror
                          testAvarEditorModel
                          testGizmoPreview testGizmoDeferredRelease testGizmoOwnCommit
                          testGizmoDocumentEdit testGizmoSettings testGizmoDrag testGizmoSnap

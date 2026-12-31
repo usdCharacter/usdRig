@@ -2422,10 +2422,12 @@ each predicting the points under gravity, projecting the stretch and bend
 constraints colour by colour (no two constraints of a colour share a point),
 limiting each free point to its pin's rest distance (tethers), pulling points
 toward their incoming positions by their pin weight and `inputs:attract`, and
-pushing points out of the collider triangles they are within reach of, with
-friction. A point closes the collision gap along the closest violated
-triangle's normal, and a triangle counts only when its closest point is within
-`max(thickness, collisionDepth)`. The common mover envelope blends the
+pushing points out of the colliders, with friction. The nearest collider
+triangle within `max(thickness, collisionDepth)` decides alone. In front of it
+a point closer than the thickness leaves straight away from the nearest point;
+behind it, up to the depth, along the triangle's normal. After each step
+neighbouring points give up part of the velocity they have against each other
+(`rigExec:internalDamping`). The common mover envelope blends the
 result. On the GPU the same passes run as compute dispatches at the
 publication boundary, one per pass over the whole cloth.""",
         "wiring": [
@@ -2452,12 +2454,22 @@ the hem stays nearly where the authored frames left it, so the curtain slants
 back against the drag; it swings once time moves.""",
         "tips": [
             "Place the cloth above its garment's skin mover: the bottom sibling runs first.",
-            "Collider points must be in the cloth mesh's local space, as meshes skinned under one rig usually are.",
-            "Window frames and substeps set the cost: each evaluation solves windowFrames x substeps steps, more while a window reaches back past a contact.",
+            "Collider points must be in the cloth mesh's local space, as meshes skinned under one rig usually are. A part that hangs under a transform the rig moves is not; rigexec.add_part_collider makes a shell for it that is.",
+            "One read phase covers every collider. `final` is refused for a collider that no mover writes, and the whole cloth is then set aside; give a still collider a mover of weight 0, as rigexec.add_part_collider does.",
+            "Window frames and substeps set the cost: each new frame solves windowFrames x substeps steps, more while a window reaches back past a contact. A cloth whose history starts at a fixed frame solves one frame's substeps instead, whatever its window (see Continuing from the frame before in [Secondary motion and cloth](../concepts/secondary-motion.md#continuing-from-the-frame-before)).",
             "The window forgets motion older than itself: keep inputs:damping high enough that a swing settles within rigExec:windowFrames, or the cloth flutters and pops as old motion leaves the window.",
             "A collider passing through the incoming cloth makes the window reach back to before the contact, up to rigExec:maxWindowFrames; set it to rigExec:windowFrames to turn that off.",
             "Large cloths (2048 points and more by default) solve on the GPU in the live viewer; RIGEXEC_GPU_CLOTH=0 keeps them on the CPU.",
             "Topology, rest points and pins are fixed for a compile; editing them recompiles.",
+            "Lengths are in stage units, and the defaults suit centimetres: for a model in metres set gravity, inputs:thickness and inputs:collisionDepth.",
+            "Cloth shakes where it touches something: each displayed frame simulates its own window, and neighbouring windows settle differently. Key inputs:enabled off before one frame and on from it, with a window that reaches back to it, and every frame continues the one before: rigexec.start_cloth. It is also the fastest way to play a cloth.",
+            "Pressed cloth shakes: the mover's own contact puts a point that slipped inside back on the surface in one substep, and the point keeps that as speed. More substeps make it worse. Link a soft, one-sided collision profile (compliance about 0.001), as rigexec.add_part_collider does.",
+            "Hanging cloth stands out in hoops: inputs:attract pulls free points toward the points entering the cloth every substep, so 0.03 already wins against gravity. Use it to keep a garment near its skinned shape, not to calm shaking.",
+            "Cloth slips through a collider: it went deeper than inputs:collisionDepth between two substeps. Raise the depth to 2 to 4 times inputs:thickness.",
+            "Cloth is dragged toward an unrelated pin: a tether goes to the nearest pinned point in the rest shape, connected or not. Turn rigExec:tethers off for a mesh of separate pieces, or lay the rest pieces further apart.",
+            "Cloth stretches under fast motion: raise rigExec:substeps before rigExec:iterations.",
+            "A loose hem flutters, or folds ring on after a touch: raise rigExec:internalDamping, which takes the speed out between neighbouring points. It shortens a swing too, most on a cloth of few rows. inputs:damping would slow the fall as well.",
+            "For cables and straps, see [Hanging cables](../guide/hanging-cables.md).",
         ],
         "see_also": [("harmonics_constraint", "Harmonics Constraint"), ("wrinkle_mover", "Wrinkle Mover"),
                      ("skin_mover", "Skin Mover")],

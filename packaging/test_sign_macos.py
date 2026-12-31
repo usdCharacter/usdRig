@@ -192,6 +192,56 @@ if name == "xcrun" and args[:2] == ["notarytool", "log"]:
         self.assertEqual(proc.returncode, 1)
         self.assertIn("no usdRigView.app", proc.stderr)
 
+    def test_dir_mode_signs_headless_bundle_and_skips_stapler(self):
+        headless = Path(self._tmp.name) / "headless"
+        launcher = headless / "usdRig"
+        python = headless / "app" / "python"
+        library = python / "Python"
+        stub = python / "bin" / "python3"
+        for path in (launcher, library, stub):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(Path("/usr/bin/true").read_bytes())
+        tools = Path(self._tmp.name) / "mock-dir-tools"
+        tools.mkdir()
+        calls = Path(self._tmp.name) / "dir-calls.jsonl"
+        mock = """#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+name = Path(sys.argv[0]).name
+args = sys.argv[1:]
+with open(os.environ["MOCK_CALLS"], "a", encoding="utf-8") as stream:
+    stream.write(json.dumps([name] + args) + "\\n")
+if name == "xcrun" and args[:2] == ["notarytool", "submit"]:
+    print(json.dumps({"id": "dir-sub", "status": "Accepted"}))
+"""
+        for name in ("codesign", "ditto", "xcrun", "spctl"):
+            tool = tools / name
+            tool.write_text(mock, encoding="utf-8")
+            tool.chmod(0o755)
+        env = dict(os.environ)
+        env.update({
+            "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+            "MOCK_CALLS": str(calls),
+            "MACOS_SIGNING_IDENTITY": "test identity",
+            "AC_API_KEY_ID": "test-key",
+            "AC_API_ISSUER_ID": "test-issuer",
+            "AC_API_KEY_PATH": "test-key.p8",
+            "RIGEXEC_REQUIRE_NOTARIZATION": "1",
+        })
+        proc = subprocess.run(["bash", str(SCRIPT), "--dir", str(headless)],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        recorded = [json.loads(line) for line in calls.read_text().splitlines()]
+        for path, entitled in ((launcher, True), (stub, True), (library, False)):
+            signing = [call for call in recorded if call[0] == "codesign" and
+                       "--sign" in call and call[-1] == str(path.resolve())]
+            self.assertEqual(len(signing), 1, signing)
+            self.assertEqual("--entitlements" in signing[0], entitled)
+        self.assertTrue(any(call[:3] == ["xcrun", "notarytool", "submit"]
+                            for call in recorded))
+        self.assertFalse(any(call[:2] == ["xcrun", "stapler"]
+                             for call in recorded))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

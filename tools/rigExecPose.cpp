@@ -1644,11 +1644,13 @@ RunPose(int argc, char **argv)
         return 2;
     }
 
-    const std::string resources = SchemaResourceDir();
-    if (!resources.empty() &&
-        PlugRegistry::GetInstance().RegisterPlugins(resources).empty()) {
-        std::printf("FATAL: no schema plugin at %s\n", resources.c_str());
-        return 2;
+    if (!PlugRegistry::GetInstance().GetPluginWithName("rigExecSchema")) {
+        const std::string resources = SchemaResourceDir();
+        if (!resources.empty() &&
+            PlugRegistry::GetInstance().RegisterPlugins(resources).empty()) {
+            std::printf("FATAL: no schema plugin at %s\n", resources.c_str());
+            return 2;
+        }
     }
 
     const UsdStageRefPtr stage = UsdStage::Open(stagePath);
