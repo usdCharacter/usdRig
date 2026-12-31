@@ -384,18 +384,18 @@ TestTheMeshItself()
         stroke(12000, 0.4f);
     });
     // The first opinion of a stronger layer, and it going again: the spec
-    // comes and goes, which the digest is asked about and the program is
-    // built again for today.
+    // comes and goes with points of the same number, and the program makes
+    // the query it reads them through again.
     step(
-        "the mesh itself in a stronger layer", true,
+        "the mesh itself in a stronger layer", false,
         [&] {
             rig.stage->SetEditTarget(rig.stage->GetSessionLayer());
             stroke(kBent + 7, 0.5f);
             rig.stage->SetEditTarget(rig.stage->GetRootLayer());
         },
-        true);
+        false);
     step(
-        "the stronger layer's points gone", true,
+        "the stronger layer's points gone", false,
         [&] {
             const SdfPrimSpecHandle owner =
                 rig.stage->GetSessionLayer()->GetPrimAtPath(
@@ -405,7 +405,7 @@ TestTheMeshItself()
                 owner->RemoveProperty(
                     owner->GetPropertyAtPath(kShapeMeshPoints));
         },
-        true);
+        false);
     // Beside a dense sample, whose offsets are its points less the mesh's.
     const UsdAttribute target =
         rig.stage->DefinePrim(SdfPath("/Char/Targets/T"), TfToken("Points"))

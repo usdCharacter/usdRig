@@ -298,6 +298,53 @@ _ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
     return bool(B.stage->GetAttributeAtPath(path));
 }
 
+// Whether \p path is the points a chain of movers starts from, or what is
+// derived from them, and a value spec is all that comes or goes there. A run
+// reads the base through a query, which _ReselectQueries makes again, and
+// compares what it read; the leaves that read the points besides read the
+// attribute itself. No input holds a query on it, and no one folded it.
+bool
+_BasePointsRead(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    if (!B.stage || B.rebuild.count(path) || B.sourceBackedPaths.count(path) ||
+        B.overridableInputs.count(path) || B.pinnedQueryPaths.count(path))
+        return false;
+    bool base = false;
+    for (const auto &chain : B.chains) {
+        base = base || chain.target == path;
+        for (const auto &derived : chain.derived)
+            base = base || (!derived.matrixTarget && derived.target == path);
+    }
+    if (!base)
+        return false;
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end())
+        return true;
+    const size_t first = B.leafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.pathLeafRefs.size())
+            return false;
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
+        const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
+        if (!leaves || leaves->compiledRig[ref.key] ||
+            !leaves->attributes[ref.key] ||
+            leaves->decl.keys[ref.key].flavour ==
+                RigExecRevisionLeafFlavour::Present)
+            return false;
+    }
+    return true;
+}
+
+// A value spec that comes or goes there: the first stroke on a mesh in a
+// layer that said nothing of its points, and its undo. Placed as a value on
+// the same path is.
+bool
+_BasePointsResync(const RigExecBakedProgramImpl &B,
+                  const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
+{
+    return _BasePointsRead(B, path) && _ValueSpecResync(B, notice, path);
+}
+
 // Whether only head leaves read \p path, and no one who asks for it by
 // name: the source a chain's mover is connected to, a dial of the rig's own.
 // What reaches it through a connection besides reads the resolved inputs,
@@ -474,6 +521,8 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
             _QueriedInputResync(B, notice, path))
             continue;
         if (_IsWireCoordinates(B, path) && _ValueSpecResync(B, notice, path))
+            continue;
+        if (_BasePointsResync(B, notice, path))
             continue;
         if (overlaps(path)) {
             return true;
@@ -653,6 +702,7 @@ _RouteValueEdits(const RigExecBakedProgramImpl &B,
     for (const auto &path : notice.GetResyncedPaths())
         if (!skipped(path) && !_FixedNumericSourceResync(B, notice, path) &&
             !_RoutableResync(B, notice, path) &&
+            !_BasePointsResync(B, notice, path) &&
             !_UnrelatedPrimResync(B, path) &&
             !_UnrelatedAttributeResync(B, notice, path))
             return false;
@@ -688,7 +738,9 @@ _RouteValueEdits(const RigExecBakedProgramImpl &B,
         // a changed value. Any other input may hold a query pinned to the
         // spec it resolved at bake, which a new stronger spec escapes, so
         // its resync is answered by running the whole program.
-        const bool liveResync = _RoutableResync(B, notice, path);
+        // So is one on a chain's base points, whose query is made again.
+        const bool liveResync = _RoutableResync(B, notice, path) ||
+                                _BasePointsResync(B, notice, path);
         if (_UnrelatedAttributeResync(B, notice, path))
             continue;
         // Layer metadata: the time codes, the frame rate -- read by every
@@ -1037,6 +1089,12 @@ bool
 RigExecBakedProgram::ReadsThroughQueries(const SdfPath &property) const
 {
     return _ReadThroughQueries(*_impl, property);
+}
+
+bool
+RigExecBakedProgram::ReadsAsBasePoints(const SdfPath &property) const
+{
+    return _BasePointsRead(*_impl, property);
 }
 
 bool

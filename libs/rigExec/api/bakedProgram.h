@@ -355,6 +355,13 @@ public:
     /// the structure digest counts the attribute's time samples.
     bool ReadsThroughQueries(const SdfPath &property) const;
 
+    /// Whether \p property is the points a chain of movers starts from, or
+    /// what is derived from them, and no input folded it or holds a query
+    /// on it. A run reads them through a query and compares what it read,
+    /// ReselectQueries makes that query again where a spec comes or goes,
+    /// and the leaves that read them besides read the attribute itself.
+    bool ReadsAsBasePoints(const SdfPath &property) const;
+
     /// Absorbs \p notice without a rebuild when it is nothing but new
     /// DEFAULT VALUES on avars the bake captured as constants, and says
     /// whether it did.

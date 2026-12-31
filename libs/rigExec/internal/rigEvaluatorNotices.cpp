@@ -720,11 +720,16 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     // the walk of an input read the long way every frame, or on an avar the
     // program patches from the attribute itself: anything else may hold a
     // query pinned to the spec it resolved, which the settle refreshes.
+    // Or on the points a chain starts from, of which the digest wrote the
+    // sizes alone (countsMoved) and whose query the program makes again: a
+    // first stroke on a mesh in a layer that said nothing of it, and its
+    // undo.
     for (const SdfPath &path : notice.GetResyncedPaths()) {
         if (!path.IsPropertyPath() || valueRead(path) || !_bakedProgram ||
             !(replaced.count(path) || _bakedProgram->ReadsLive(path) ||
               _bakedProgram->ReadsThroughQueries(path) ||
-              _bakedProgram->IsPatchableAvarPath(path))) {
+              _bakedProgram->IsPatchableAvarPath(path) ||
+              _bakedProgram->ReadsAsBasePoints(path))) {
             return false;
         }
         for (const TfToken &field : notice.GetChangedFields(path)) {

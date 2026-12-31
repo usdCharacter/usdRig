@@ -3,8 +3,10 @@
 // mush or a smooth is laid on, a shape's target. The structure digest writes
 // how many points there are and none of them, so such an edit asks no digest
 // (testRigExecPaintedEdits); what a compile captured of the points has to be
-// found by the program's own index then. After the edit and after its undo
-// the pose has to be the one a program built fresh on that stage gives.
+// found by the program's own index then. The first edit is the first opinion
+// of its layer, the second a value in the spec that is there, and the undo
+// takes the spec away; after each the pose has to be the one a program built
+// fresh on that stage gives.
 // Over the documented examples, the numbered ones, and on the biped the
 // meshes and curves its wires, lattices, delta mushes and smooths name.
 //   testRigExecPointsEdits <examples dir>
@@ -19,6 +21,9 @@
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
 #include "pxr/usd/usd/relationship.h"
+#include "pxr/usd/sdf/layer.h"
+#include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/usd/editTarget.h"
 #include "pxr/usd/usd/stage.h"
 
 #include <algorithm>
@@ -148,13 +153,11 @@ void
 Stroke(const UsdStageRefPtr &stage, const SdfPath &rig,
        const std::vector<UsdAttribute> &all, Counts *counts)
 {
-    // A spec of its own in the layer edited, as after a first stroke: what
-    // follows is a value in a spec that stays. (The first opinion in a layer
-    // and its removal are testRigExecPaintedEdits' "in a stronger layer".)
-    for (const UsdAttribute &points : all) {
-        VtVec3fArray rest;
-        CHECK(points.Get(&rest) && points.Set(rest));
-    }
+    // Into the session layer, which says nothing of them: the first stroke
+    // brings a spec there, the second is a value in a spec that stays, and
+    // the undo of both takes the spec away again.
+    const SdfLayerHandle session = stage->GetSessionLayer();
+    stage->SetEditTarget(session);
     RigExecRigEvaluator evaluator(stage, rig);
     if (!evaluator.Compile()) {
         return;
@@ -194,7 +197,17 @@ Stroke(const UsdStageRefPtr &stage, const SdfPath &rig,
                                                   : "not in the pose",
                         same ? "" : "  WRONG");
         }
-        CHECK(points.Set(rest));
+        for (size_t i = 0; i < moved.size(); i += 7) {
+            moved[i] += GfVec3f(-0.013f, 0.029f, 0.017f);
+        }
+        CHECK(points.Set(moved));
+        IsFresh(what + ", again", stage, rig, time, evaluator.Evaluate(time));
+        const SdfPrimSpecHandle owner =
+            session->GetPrimAtPath(points.GetPrimPath());
+        CHECK(owner);
+        if (owner) {
+            owner->RemoveProperty(owner->GetPropertyAtPath(points.GetPath()));
+        }
         IsFresh(what + ", undone", stage, rig, time, evaluator.Evaluate(time));
     }
 }
@@ -206,7 +219,6 @@ OverStage(const std::string &file, bool dependentsOnly, Counts *counts)
     if (!stage) {
         return;
     }
-    // Edits go to the root layer, in memory only.
     const std::vector<UsdAttribute> points =
         dependentsOnly ? PointsOfDependents(stage) : PointsUnder(stage);
     if (points.empty()) {
