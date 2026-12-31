@@ -875,8 +875,14 @@ _ReselectQueries(RigExecBakedProgramImpl &B,
         RigExecBakedClassifyInput<T>(input.head, UsdTimeCode::Default(),
                                      B.chainTargets, &viaChain, &varying,
                                      &selected);
-        if (!selected)
+        if (!selected) {
+            // Nothing answers any more: a block over the value the query
+            // resolved, or its last opinion gone. The query would go on
+            // giving what it resolved; one made now gives nothing, as a
+            // read of the attribute does, and is there to be selected again.
+            input.query = UsdAttributeQuery(input.head);
             return;
+        }
         // As the bake binds it: a curve is read the long way, which a query
         // does not follow.
         if (selected.HasSpline()) {
