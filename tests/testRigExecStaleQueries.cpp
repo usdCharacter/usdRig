@@ -419,11 +419,14 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
              }}};
     // What an undo of a first edit does, before anything else is tried.
     if (from == From::Bare)
-        steps.insert(steps.begin(),
-                     {{"a first value", false, [&] { set(0.25f); }},
-                      {"the first value's spec gone", true, gone},
-                      {"blocked first", true, [&] { attribute.Block(); }},
-                      {"the first block gone", true, gone}});
+        steps.insert(
+            steps.begin(),
+            {{"a first value", false, [&] { set(0.25f); }},
+             {"the first value's spec gone", true, gone},
+             // A block ends the schema's own value too, so the pose need
+             // not be the one before.
+             {"blocked first", false, [&] { attribute.Block(); }},
+             {"the first block gone", true, gone}});
     const std::string over = from == From::EmptySpec ? " (an empty spec)"
                              : from == From::Samples ? " (over time samples)"
                              : from == From::Bare    ? " (over nothing)"
