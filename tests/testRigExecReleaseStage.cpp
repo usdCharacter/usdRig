@@ -98,6 +98,12 @@ TestNothingIsHeld()
     CHECK(!weakLayer);
     // Once more is nothing more.
     evaluator->ReleaseStage();
+    // A call made all the same is refused, and says why.
+    std::vector<std::string> errors;
+    CHECK(!evaluator->Compile(&errors) && errors.size() == 1);
+    const RigExecRigPose none = evaluator->Evaluate(UsdTimeCode::Default());
+    CHECK(!none.valid && none.diagnostics.size() == 1);
+    CHECK(!evaluator->TakeUpEdits());
 }
 
 // Two stages over one layer: one evaluator goes while the other's stage is

@@ -64,6 +64,12 @@ using namespace evaluatorDetail;
 bool
 RigExecRigEvaluator::Compile(std::vector<std::string> *errors)
 {
+    const _Entry entry(this);
+    if (entry.refused) {
+        if (errors)
+            errors->push_back(entry.refused);
+        return false;
+    }
     _AssertOwnerThread();
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.CompileStarting(*this, errors);

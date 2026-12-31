@@ -125,9 +125,35 @@ RigExecRigEvaluator::AddEvaluationObserver(
         _observers.push_back(std::move(observer));
 }
 
+RigExecRigEvaluator::_Entry::_Entry(RigExecRigEvaluator *evaluator)
+    : _evaluator(evaluator)
+{
+    const std::thread::id mine = std::this_thread::get_id();
+    std::thread::id held;
+    if (evaluator->_inCall.compare_exchange_strong(held, mine))
+        _entered = true;
+    else if (held != mine)
+        refused = "another thread is evaluating this rig: its calls have to "
+                  "be made one at a time";
+    if (!refused && evaluator->_released)
+        refused = "the evaluator let go of its stage (ReleaseStage)";
+}
+
+RigExecRigEvaluator::_Entry::~_Entry()
+{
+    if (_entered)
+        _evaluator->_inCall.store(std::thread::id());
+}
+
 RigExecRigPose
 RigExecRigEvaluator::Evaluate(UsdTimeCode hostTime)
 {
+    const _Entry entry(this);
+    if (entry.refused) {
+        RigExecRigPose none;
+        none.diagnostics.push_back(entry.refused);
+        return none;
+    }
     _AssertOwnerThread();
     const RigExecTicks ticks = RigExecTicksOf(hostTime);
     const UsdTimeCode time = RigExecTimeCodeOf(ticks);

@@ -29,6 +29,7 @@
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 
+#include <atomic>
 #include <cassert>
 #include <functional>
 #include <list>
@@ -1445,6 +1446,9 @@ private:
     };
     _NoticeVerdict
     _ClassifyNotice(const UsdNotice::ObjectsChanged &notice) const;
+    /// Whether a mover's static input (RigExecMoverHandler::staticAttributes)
+    /// is now one a compile takes, or leaves the mover out for, otherwise.
+    bool _NoticeMovesStaticInput(const UsdNotice::ObjectsChanged &notice) const;
     /// _NoticeVerdict::operationMoved, for a notice that the program
     /// \p absorbs as new values or does not.
     bool _NoticeMovesOperation(const UsdNotice::ObjectsChanged &notice,
@@ -1472,6 +1476,24 @@ private:
                std::this_thread::get_id() == _ownerThread);
         assert(!_released);
     }
+    /// Held through a call that reads the stage, in every build: refused, and
+    /// said why, after ReleaseStage and while another thread is in one. An
+    /// owner that serializes its calls as UseFromAnyThread asks never meets
+    /// it; a call made from within another on the same thread goes through.
+    class _Entry {
+    public:
+        explicit _Entry(RigExecRigEvaluator *evaluator);
+        ~_Entry();
+        _Entry(const _Entry &) = delete;
+        _Entry &operator=(const _Entry &) = delete;
+        /// Null when the call may go on.
+        const char *refused = nullptr;
+
+    private:
+        RigExecRigEvaluator *_evaluator;
+        bool _entered = false;
+    };
+    std::atomic<std::thread::id> _inCall{std::thread::id()};
     void _OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                            const UsdStageWeakPtr &sender);
     /// Resolves rigExec:startFramePolicy for every RigExecFkChain under the

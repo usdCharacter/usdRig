@@ -646,6 +646,9 @@ RigExecRigEvaluator::_SpliceCompiledRig()
 bool
 RigExecRigEvaluator::TakeUpEdits()
 {
+    const _Entry entry(this);
+    if (entry.refused)
+        return false;
     if (!_rigState.Compiled())
         return false;
     if (_rigState.StructureDirty()) {
