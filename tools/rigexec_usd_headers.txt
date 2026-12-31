@@ -24,6 +24,7 @@ rigExec/api/poseFrameReader.h
 rigExec/api/poseQuery.h
 rigExec/api/posedShape.h
 rigExec/api/programView.h
+rigExec/api/rigCopy.h
 rigExec/api/rigEvaluator.h
 rigExec/api/rigEvaluatorHostInputs.h
 rigExec/api/roomRefill.h

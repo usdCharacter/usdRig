@@ -18,6 +18,10 @@
 
 namespace rigExec {
 
+/// Lets go of \p retiring's stage and destroys the rest on another thread, for
+/// a caller others wait for.
+void RigExecRetireEvaluator(std::unique_ptr<RigExecRigEvaluator> retiring);
+
 namespace evaluatorDetail {
 
 SdfPathVector _AuthoredConnections(const UsdAttribute &attribute);

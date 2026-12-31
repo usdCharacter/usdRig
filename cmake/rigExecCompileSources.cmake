@@ -23,6 +23,7 @@ add_library(rigExecCompile OBJECT
     libs/rigExec/internal/rigEvaluatorDependencies.cpp
     libs/rigExec/internal/rigEvaluatorDigest.cpp
     libs/rigExec/internal/rigEvaluatorLiveGraph.cpp
+    libs/rigExec/internal/rigCopy.cpp
     libs/rigExec/internal/rigEvaluatorRoom.cpp
     libs/rigExec/internal/rigEvaluatorSplice.cpp
     libs/rigExec/internal/rigEvaluatorSpliceChains.cpp

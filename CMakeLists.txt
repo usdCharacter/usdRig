@@ -3054,6 +3054,15 @@ set_property(TEST testRigExecCompileSplice testRigExecCompileSpliceRandom
     APPEND PROPERTY ENVIRONMENT
     "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
 
+add_executable(testRigExecRigCopy tests/testRigExecRigCopy.cpp)
+target_link_libraries(testRigExecRigCopy PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecRigCopy PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecRigCopy COMMAND testRigExecRigCopy)
+set_property(TEST testRigExecRigCopy APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_FROZEN_STATIC=1")
+
 add_executable(testRigExecCompileSpliceCombos
     tests/testRigExecCompileSpliceCombos.cpp)
 target_link_libraries(testRigExecCompileSpliceCombos PRIVATE

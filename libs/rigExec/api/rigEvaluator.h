@@ -2243,6 +2243,8 @@ private:
     /// Edits of the stage reach it no more, so another thread may have it
     /// while they are made.
     void _HearNoMore();
+    friend class RigExecRigCopier;
+    friend class RigExecRigCopy;
     friend class RigExecRoomRefill;
     friend class RigExecBakedProgram;
     friend class RigExecPartialEvaluation;

@@ -8,7 +8,8 @@
 // they are, so no mover's math is repeated here.
 //
 //   Session  once per rig: a private stage over the same layers, with its own
-//            evaluator. Compiles the rig, which is all of its cost.
+//            evaluator. Compiles the rig, which is all of its cost, or
+//            takes a copy of one that is compiled (rigCopy.h).
 //   Open     per sample, on a session: finds the sample and its mesh.
 //   Measure  at stroke begin: evaluates one pose four times.
 //   Solve    per dab: a 3x3 product per point, no evaluation.
@@ -52,6 +53,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
+class RigExecRigCopy;
 class RigExecRoomRefill;
 
 /// Offsets on some points of a mesh, parallel arrays without repeats.
@@ -151,6 +153,16 @@ public:
     /// on another thread, under the rules above.
     static std::shared_ptr<RigExecSculptSession>
     Open(const UsdStagePtr &stage, const SdfPath &rig, std::string *reason);
+    /// The same without the compile, from a copy of the rig that an evaluator
+    /// of \p stage with edit room holds compiled (rigCopy.h). Null, with
+    /// \p reason, when \p copy no longer stands: copy again.
+    ///
+    /// Either may be stopped (stageReading.h). It has then let go of both
+    /// stages by the time the exception leaves it, and what it had made is
+    /// destroyed on another thread.
+    static std::shared_ptr<RigExecSculptSession>
+    Open(const UsdStagePtr &stage, const SdfPath &rig,
+         const std::shared_ptr<RigExecRigCopy> &copy, std::string *reason);
     RigExecSculptSession(_Key, std::unique_ptr<_Impl> impl);
     ~RigExecSculptSession();
 

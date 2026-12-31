@@ -9,6 +9,7 @@
 
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/api/posedShape.h"
+#include "rigExec/api/rigCopy.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/roomRefill.h"
 #include "rigExec/api/stageReading.h"
@@ -178,13 +179,18 @@ struct Scene {
 class Living {
 public:
     explicit Living(Scene *scene)
-        : _scene(scene), _evaluator(scene->stage, scene->rig),
-          _session(
-              RigExecSculptSession::Open(scene->stage, scene->rig, nullptr))
+        : _scene(scene), _evaluator(scene->stage, scene->rig)
     {
-        CHECK(_session);
         // With room for poses, which the ones it is held against have not.
         _evaluator.SetEditRoom(true);
+        CHECK(_evaluator.Evaluate(UsdTimeCode::Default()).valid);
+        // The session goes on with a copy of its program.
+        std::shared_ptr<RigExecRigCopy> copy;
+        CHECK(RigExecRigCopier().Step(_evaluator, 0.0, &copy) ==
+              RigExecRigCopier::State::Done);
+        _session =
+            RigExecSculptSession::Open(scene->stage, scene->rig, copy, nullptr);
+        CHECK(_session && _session->GetBuildCount() == 0);
         Step("first compile");
     }
 

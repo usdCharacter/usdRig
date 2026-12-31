@@ -582,6 +582,8 @@ private:
     // (bakedProgramImpl.h), because only this class is the evaluator's friend.
     friend struct RigExecBakedProgramTesting;
     friend struct RigExecBakedProgramAccess;
+    friend class RigExecRigCopier;
+    friend class RigExecRigCopy;
     friend class RigExecRigEvaluator;
     friend class RigExecPartialEvaluation;
     /// Project the common compiler's exact SCC members to authored operation

@@ -231,6 +231,16 @@ before anything writes to the stage or its layers. `Stop` returns as soon as the
 worker reads the stage no more. It does not wait for the worker to clear away
 what it was making.
 
+In C++ a session need not compile a rig that an evaluator already holds
+compiled. `RigExecRigCopier` (`rigExec/api/rigCopy.h`) copies the program on the
+evaluator's thread, a few milliseconds at a time, and
+`RigExecSculptSession::Open` takes the copy in place of the compile. The
+evaluator needs edit room and nothing held on it. A copy is refused once the
+stage was edited: copy again. The copier itself waits until the rig rests and
+gives up after a few tries, until `Reset`. A session that is stopped while it opens
+(`rigExec/api/stageReading.h`) lets go of the stages first and destroys what it
+had made on another thread.
+
 A compile reads again only the prims the change reached, and
 keeps the provider program unless one of the prims it was built from gained,
 lost or rewired something. The rest of the program is built anew. To check that

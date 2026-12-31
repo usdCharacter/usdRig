@@ -2,9 +2,12 @@
 // rigExec/api/posedShape.h for the contract.
 #include "rigExec/api/posedShape.h"
 
+#include "rigExec/api/rigCopy.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/api/roomRefill.h"
+#include "rigExec/api/stageReading.h"
 #include "rigExec/internal/blendShares.h"
+#include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/valueAddress.h"
 #include "rigExecSchema/schemaNames.h"
 
@@ -295,6 +298,27 @@ struct RigExecSculptSession::_Impl {
     /// How the shapes on the session hear of the source stage.
     std::set<TfNotice::Key *> listening;
 
+    /// A session with its private stage and no evaluator yet.
+    static std::unique_ptr<_Impl> OpenStage(const UsdStagePtr &stage,
+                                            const SdfPath &rig,
+                                            std::string *reason);
+    /// The session, evaluated once.
+    static std::shared_ptr<RigExecSculptSession>
+    Start(std::unique_ptr<_Impl> impl);
+    /// Runs \p body on the evaluator. When that is stopped, whoever stopped it
+    /// waits for the stages to be let go, not for the evaluator to be
+    /// destroyed.
+    template <class Body> auto OrLetGo(const Body &body)
+    {
+        try {
+            return body();
+        } catch (const RigExecStageReadingStopped &) {
+            RigExecRetireEvaluator(std::move(evaluator));
+            stage.Reset();
+            throw;
+        }
+    }
+
     /// Puts one value on the layer. The private stage has no other writer and
     /// its edit target is never used, so nothing can reach the layers it
     /// shares with the source stage.
@@ -413,27 +437,15 @@ RigExecSculptSession::_Impl::Follow()
     }
 }
 
-RigExecSculptSession::RigExecSculptSession(_Key, std::unique_ptr<_Impl> impl)
-    : _impl(std::move(impl))
+std::unique_ptr<RigExecSculptSession::_Impl>
+RigExecSculptSession::_Impl::OpenStage(const UsdStagePtr &stage,
+                                       const SdfPath &rig, std::string *reason)
 {
-}
-
-RigExecSculptSession::~RigExecSculptSession() = default;
-
-std::shared_ptr<RigExecSculptSession>
-RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
-                           std::string *reason)
-{
-    std::string unused;
-    std::string &why = reason ? *reason : unused;
-    why.clear();
-    const auto refuse = [&](const std::string &text) {
-        why = text;
-        return nullptr;
-    };
+    reason->clear();
     const UsdPrim root = stage ? stage->GetPrimAtPath(rig) : UsdPrim();
     if (!root || root.GetTypeName() != SchemaTypeName::RigExecRoot) {
-        return refuse(rig.GetString() + " is not a RigExecRoot");
+        *reason = rig.GetString() + " is not a RigExecRoot";
+        return nullptr;
     }
     auto impl = std::make_unique<_Impl>();
     impl->source = TfCreateRefPtrFromProtectedWeakPtr(stage);
@@ -448,23 +460,86 @@ RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
         stage->GetRootLayer(), impl->layer, stage->GetPathResolverContext(),
         stage->GetPopulationMask(), UsdStage::LoadNone);
     if (!impl->stage) {
-        return refuse("could not open a private stage over " +
-                      stage->GetRootLayer()->GetIdentifier());
+        *reason = "could not open a private stage over " +
+                  stage->GetRootLayer()->GetIdentifier();
+        return nullptr;
     }
+    RigExecPollStageReading();
     impl->Follow();
+    RigExecPollStageReading();
+    return impl;
+}
+
+std::shared_ptr<RigExecSculptSession>
+RigExecSculptSession::_Impl::Start(std::unique_ptr<_Impl> impl)
+{
+    // The first evaluation fills what later ones keep. A rig that does not
+    // evaluate yet may do so in the pose it is sculpted in.
+    impl->OrLetGo([&] {
+        return impl->evaluator->Evaluate(UsdTimeCode::Default()).valid;
+    });
+    impl->refill = std::make_unique<RigExecRoomRefill>(*impl->evaluator);
+    return std::make_shared<RigExecSculptSession>(_Key(0), std::move(impl));
+}
+
+RigExecSculptSession::RigExecSculptSession(_Key, std::unique_ptr<_Impl> impl)
+    : _impl(std::move(impl))
+{
+}
+
+RigExecSculptSession::~RigExecSculptSession() = default;
+
+std::shared_ptr<RigExecSculptSession>
+RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
+                           std::string *reason)
+{
+    std::string unused;
+    std::unique_ptr<_Impl> impl =
+        _Impl::OpenStage(stage, rig, reason ? reason : &unused);
+    if (!impl) {
+        return nullptr;
+    }
     impl->evaluator = std::make_unique<RigExecRigEvaluator>(impl->stage, rig);
     impl->evaluator->SetEditRoom(true);
     impl->evaluator->UseFromAnyThread();
     std::vector<std::string> errors;
-    if (!impl->evaluator->Compile(&errors)) {
-        return refuse("the rig does not compile" +
-                      (errors.empty() ? std::string() : ": " + errors[0]));
+    if (!impl->OrLetGo([&] { return impl->evaluator->Compile(&errors); })) {
+        if (reason) {
+            *reason = "the rig does not compile" +
+                      (errors.empty() ? std::string() : ": " + errors[0]);
+        }
+        return nullptr;
     }
-    // The first evaluation fills what later ones keep. A rig that does not
-    // evaluate yet may do so in the pose it is sculpted in.
-    impl->evaluator->Evaluate(UsdTimeCode::Default());
-    impl->refill = std::make_unique<RigExecRoomRefill>(*impl->evaluator);
-    return std::make_shared<RigExecSculptSession>(_Key(0), std::move(impl));
+    return _Impl::Start(std::move(impl));
+}
+
+std::shared_ptr<RigExecSculptSession>
+RigExecSculptSession::Open(const UsdStagePtr &stage, const SdfPath &rig,
+                           const std::shared_ptr<RigExecRigCopy> &copy,
+                           std::string *reason)
+{
+    std::string unused;
+    std::string &why = reason ? *reason : unused;
+    // Before the private stage is opened for nothing.
+    if (!copy || !copy->Stands()) {
+        why = "the stage was edited since the rig was copied";
+        return nullptr;
+    }
+    std::unique_ptr<_Impl> impl = _Impl::OpenStage(stage, rig, &why);
+    if (!impl) {
+        return nullptr;
+    }
+    impl->evaluator = copy->Take(impl->stage, &why);
+    if (!impl->evaluator) {
+        return nullptr;
+    }
+    impl->evaluator->UseFromAnyThread();
+    if (impl->evaluator->GetRigPath() != rig ||
+        !impl->evaluator->GetEditRoom()) {
+        why = "the copy is of another rig, or of one without edit room";
+        return nullptr;
+    }
+    return _Impl::Start(std::move(impl));
 }
 
 bool

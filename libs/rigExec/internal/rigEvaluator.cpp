@@ -48,7 +48,25 @@ _RetireBakedProgram(std::unique_ptr<RigExecBakedProgram> retiring)
     WorkRunDetachedTask(_ProgramRetirement{std::move(retiring)});
 }
 
+struct _EvaluatorRetirement {
+    mutable std::unique_ptr<RigExecRigEvaluator> evaluator;
+    void operator()() const
+    {
+        evaluator.reset();
+    }
+};
+
 } // namespace
+
+void
+RigExecRetireEvaluator(std::unique_ptr<RigExecRigEvaluator> retiring)
+{
+    retiring->UseFromAnyThread();
+    retiring->ReleaseStage();
+    if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive()) {
+        WorkRunDetachedTask(_EvaluatorRetirement{std::move(retiring)});
+    }
+}
 
 RigExecRigEvaluator::RigExecRigEvaluator(const UsdStageRefPtr &stage,
                                          const SdfPath &rigPath)
