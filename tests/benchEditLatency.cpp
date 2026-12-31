@@ -964,6 +964,68 @@ BuildScenarios(const UsdStageRefPtr &stage, const Targets &t, double held)
         out.push_back(std::move(s));
     }
     {
+        // The first opinion a layer gives on other points a rig reads, and
+        // it going: a shape's offsets, and the curve a wire is driven by.
+        const auto first = [&out, stage](const std::string &id,
+                                         const UsdAttribute &points,
+                                         const std::string &missing) {
+            Scenario s;
+            s.id = id + "-first";
+            s.missing = points ? "" : missing;
+            if (points) {
+                VtVec3fArray v0;
+                points.Get(&v0);
+                s.what = "the first opinion in the session layer on " +
+                         points.GetPath().GetString() + ", and it going";
+                s.evenRounds = true;
+                s.evenLabel = id + "-first";
+                s.oddLabel = id + "-gone";
+                s.edit = [stage, points, v0](RigExecRigEvaluator &, size_t i) {
+                    const SdfLayerHandle session = stage->GetSessionLayer();
+                    if (i % 2) {
+                        const SdfPrimSpecHandle owner =
+                            session->GetPrimAtPath(points.GetPrimPath());
+                        if (!owner) {
+                            return false;
+                        }
+                        owner->RemoveProperty(
+                            owner->GetPropertyAtPath(points.GetPath()));
+                        return true;
+                    }
+                    VtVec3fArray v = v0;
+                    for (size_t k = 0; k < std::min<size_t>(400, v.size());
+                         ++k) {
+                        v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                    }
+                    UsdEditContext context(stage, UsdEditTarget(session));
+                    return points.Set(v);
+                };
+            }
+            out.push_back(std::move(s));
+        };
+        first("shape",
+              t.shape ? t.shape.GetAttribute(TfToken("offsets"))
+                      : UsdAttribute(),
+              "no BlendShape under the rig");
+        UsdAttribute curve;
+        for (const UsdPrim &prim : UsdPrimRange(stage->GetPrimAtPath(t.rig))) {
+            if (curve || prim.GetTypeName() != "RigExecCurveMover") {
+                continue;
+            }
+            SdfPathVector drivers;
+            prim.GetRelationship(TfToken("rigExec:driverCurve"))
+                .GetTargets(&drivers);
+            for (const SdfPath &driver : drivers) {
+                const UsdPrim owner =
+                    stage->GetPrimAtPath(driver.GetPrimPath());
+                if (owner && owner.GetAttribute(TfToken("points"))) {
+                    curve = owner.GetAttribute(TfToken("points"));
+                }
+            }
+        }
+        first("curve", curve, "no wire with a driver curve under the rig");
+    }
+    {
         Scenario s;
         s.id = "shape-move";
         s.missing = t.shape ? "" : "no BlendShape under the rig";
