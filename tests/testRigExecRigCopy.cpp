@@ -270,6 +270,16 @@ TestSourceGone()
     beside.Step("the source gone");
     on->GetAttributeAtPath(weight).Set(0.2f);
     beside.Step("an edit then");
+    // Its queries follow a block over a weaker value, and its end.
+    const UsdAttribute rest =
+        on->GetAttributeAtPath(SdfPath("/Char/Rig/Joints/Root.rest:space"));
+    GfMatrix4d weaker;
+    CHECK(rest.Get(&weaker));
+    rest.Block();
+    beside.Step("a joint's rest blocked");
+    rest.Clear();
+    CHECK(rest.Get(&weaker));
+    beside.Step("the block gone");
 }
 
 // What stands on the source and is not the stage's, or not taken up yet.
