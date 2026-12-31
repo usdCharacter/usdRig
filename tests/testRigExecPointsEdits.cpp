@@ -231,6 +231,56 @@ OverStage(const std::string &file, bool dependentsOnly, Counts *counts)
     }
 }
 
+// A mesh whose points hold time samples and no default, as baked or
+// imported animation under a rig: there are no points at the default time
+// and there are at a frame. An evaluator asked at the default time first
+// has to give at the frame what one asked there alone gives.
+void
+TestSamplesAlone(const std::string &examples)
+{
+    const UsdStageRefPtr stage =
+        UsdStage::Open(examples + "/02_TwoBoneIkLeg.usda");
+    CHECK(stage);
+    if (!stage) {
+        return;
+    }
+    const SdfPath rig("/LegAsset/Rig");
+    const UsdAttribute points =
+        stage->GetAttributeAtPath(SdfPath("/LegAsset/Geom/LegStrip.points"));
+    VtVec3fArray rest;
+    CHECK(points && points.Get(&rest) && !rest.empty());
+    CHECK(points.Set(rest, UsdTimeCode(1)) && points.Set(rest, UsdTimeCode(9)));
+    CHECK(points.ClearDefault());
+    VtVec3fArray none;
+    CHECK(!points.Get(&none, UsdTimeCode::Default()));
+    RigExecRigEvaluator alone(stage, rig);
+    CHECK(alone.Compile());
+    const RigExecRigPose wanted = alone.Evaluate(UsdTimeCode(5));
+    CHECK(wanted.valid);
+    RigExecRigEvaluator both(stage, rig);
+    CHECK(both.Compile());
+    const RigExecRigPose atDefault = both.Evaluate(UsdTimeCode::Default());
+    std::printf("  samples alone: the default time is %s\n",
+                atDefault.valid ? "posed" : "not posed");
+    for (size_t i = 0; i < atDefault.diagnostics.size() && i < 3; ++i) {
+        std::printf("    %s\n", atDefault.diagnostics[i].c_str());
+    }
+    const RigExecRigPose after = both.Evaluate(UsdTimeCode(5));
+    CHECK(after.valid);
+    for (size_t i = 0; !after.valid && i < after.diagnostics.size() && i < 3;
+         ++i) {
+        std::printf("    %s\n", after.diagnostics[i].c_str());
+    }
+    if (wanted.valid && after.valid) {
+        RigExecRigPose diff;
+        RigExecComparePoses(wanted, after, &diff);
+        CHECK(diff.comparisonMismatches == 0);
+    }
+    // And back and forth once more.
+    both.Evaluate(UsdTimeCode::Default());
+    CHECK(both.Evaluate(UsdTimeCode(5)).valid);
+}
+
 } // namespace
 
 int
@@ -249,6 +299,7 @@ main(int argc, char **argv)
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const std::string examples = argv[1];
+    TestSamplesAlone(examples);
     Counts counts;
     for (const std::string &folder : {examples, examples + "/../docs/examples",
                                       examples + "/../tests/fixtures"}) {

@@ -2524,12 +2524,18 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
     const OpChainLayout &chain = layout.chains[index];
     const uint32_t groups = chain.Groups();
     const RigExecChainDesc &desc = layout.chainDescs[index];
-    for (const RigExecNodeId member : desc.members)
-        for (const uint32_t o : layout.hostOutputsOf[member])
-            if (layout.hostOutputs[o].target ==
-                    uint8_t(OpOutputTarget::ChainGroup) &&
-                !host.RevisionChainHasBase(layout.hostOutputs[o].object))
-                return true;
+    // A chain with no base to move runs no range. Its head still runs: the
+    // head reads none of the base, and a run in which the base is there
+    // again (points that hold time samples and no default, asked at the
+    // default time and then at a frame) reruns the ranges alone, which need
+    // the groups the head gave.
+    if (kind != OpStepKind::ChainHead)
+        for (const RigExecNodeId member : desc.members)
+            for (const uint32_t o : layout.hostOutputsOf[member])
+                if (layout.hostOutputs[o].target ==
+                        uint8_t(OpOutputTarget::ChainGroup) &&
+                    !host.RevisionChainHasBase(layout.hostOutputs[o].object))
+                    return true;
     if (kind == OpStepKind::ChainHead) {
         // The plan moves, and every range step reruns, only when a member's
         // looked-up input does: range steps read everything else themselves.
