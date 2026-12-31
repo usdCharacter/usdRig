@@ -963,6 +963,17 @@ jobs:
           source bin/_env.sh
           bash bin/test/run_python_tests.sh test_assistant test_assistant_panel_undo test_assistant_local test_anim_layer_math test_anim_layer_model test_anim_layer_engine test_anim_layer_mung test_onion_skin_model test_outliner_reparent_model
 
+      # The sculpting and shape bindings, and the model behind the Shape
+      # Editor's Shapes tab. The C++ jobs build no Python, so nothing else
+      # runs them.
+      - name: Run the sculpt and shape suites
+        run: |
+          export USD="${GITHUB_WORKSPACE}/usd-install"
+          export VENV="${GITHUB_WORKSPACE}/assistant-venv"
+          export QT_QPA_PLATFORM=offscreen
+          source bin/_env.sh
+          bash bin/test/run_python_tests.sh test_rigexec_sculpt test_rigexec_shapes test_shape_sculpt_model
+
       # GraphView's widget is unsupported on the Qt offscreen platform, so
       # the driver gets a GLX display and Mesa software rendering.
       - name: Run the Assistant usdview driver
@@ -983,12 +994,32 @@ jobs:
           fi
           echo "ok: RIGEXEC_ASSISTANT_OK"
 
+      - name: Run the Shapes tab usdview driver
+        run: |
+          export USD="${GITHUB_WORKSPACE}/usd-install"
+          export VENV="${GITHUB_WORKSPACE}/assistant-venv"
+          source bin/_env.sh
+          export PXR_PLUGINPATH_NAME="$PWD/build/usd/rigExecSchema/resources:$PWD/build/usd/rigExecImaging/resources:$PWD/build/usd/rigExecOpPlugins"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          log=shapes-driver.log
+          rc=0
+          xvfb-run -a --server-args="-screen 0 1920x1080x24" \
+            bash bin/test/run_testusdview_shapes.sh > "$log" 2>&1 || rc=$?
+          if [ "$rc" -ne 0 ] || ! grep -q RIGEXEC_USDVIEW_SHAPE_SCULPT_OK "$log"; then
+            echo "FAIL: run_testusdview_shapes.sh (exit ${rc}, no RIGEXEC_USDVIEW_SHAPE_SCULPT_OK)"
+            tail -n 40 "$log"
+            exit 1
+          fi
+          echo "ok: RIGEXEC_USDVIEW_SHAPE_SCULPT_OK"
+
       - name: Upload driver log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: assistant-suite
-          path: assistant-driver.log
+          path: |
+            assistant-driver.log
+            shapes-driver.log
 
   # --------------------------------------------------------------------------
   # Install tree: cmake --install into a scratch prefix, then verify the
