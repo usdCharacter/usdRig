@@ -3132,6 +3132,13 @@ target_compile_definitions(testRigExecPaintedEdits PRIVATE
 rigexec_add_test(NAME testRigExecPaintedEdits COMMAND testRigExecPaintedEdits)
 rigexec_add_graph_test(testRigExecPaintedEdits CONE_VERIFY)
 
+add_executable(testRigExecPointsEdits tests/testRigExecPointsEdits.cpp)
+target_link_libraries(testRigExecPointsEdits PRIVATE rigExecScene)
+target_compile_definitions(testRigExecPointsEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPointsEdits COMMAND testRigExecPointsEdits
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples")
+
 add_executable(testRigExecReleaseStage tests/testRigExecReleaseStage.cpp)
 target_link_libraries(testRigExecReleaseStage PRIVATE rigExecAuthoring rigExec)
 target_compile_definitions(testRigExecReleaseStage PRIVATE

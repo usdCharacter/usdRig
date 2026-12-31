@@ -24,6 +24,7 @@
 #include "pxr/base/ts/knot.h"
 #include "pxr/base/ts/spline.h"
 #include "pxr/usd/sdf/attributeSpec.h"
+#include "pxr/usd/sdf/copyUtils.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/primSpec.h"
 #include "pxr/usd/sdf/schema.h"
@@ -264,6 +265,10 @@ Compare(const std::string &where, const char *what,
                             (compared.diagnostics.empty()
                                  ? "poses otherwise"
                                  : compared.diagnostics.front()));
+        // Every difference, not the first alone.
+        if (std::getenv("RIGEXEC_TEST_TRACE"))
+            for (const std::string &line : compared.diagnostics)
+                std::printf("    %s\n", line.c_str());
     }
 }
 
@@ -287,8 +292,10 @@ struct Counts {
 
 /// What the rig is compiled over: nothing in the stronger layer; a spec
 /// there that holds nothing, as a pull undone and saved leaves; and nothing,
-/// over time samples in the weaker layer, which the program reads each frame.
-enum class From { Nothing, EmptySpec, Samples };
+/// over time samples in the weaker layer, which the program reads each frame;
+/// and nothing, over nothing: the weaker layer's own opinion is taken out
+/// first, so that the first value is the only one and its undo leaves none.
+enum class From { Nothing, EmptySpec, Samples, Bare };
 
 /// The opinion of the stronger layer \p strong on \p path, coming and going.
 void
@@ -314,6 +321,15 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
     const bool varies = attribute.GetVariability() == SdfVariabilityVarying;
     const bool curved =
         varies && (held.IsHolding<double>() || held.IsHolding<float>());
+    // The weaker opinion, kept beside the stage until the cycle is over.
+    const SdfLayerRefPtr root = stage->GetRootLayer();
+    const SdfLayerRefPtr aside = SdfLayer::CreateAnonymous("aside.usda");
+    if (from == From::Bare) {
+        SdfCreatePrimInLayer(aside, path.GetPrimPath());
+        SdfCopySpec(root, path, aside, path);
+        root->GetPrimAtPath(path.GetPrimPath())
+            ->RemoveProperty(root->GetPropertyAtPath(path));
+    }
     if (from == From::EmptySpec) {
         attribute.Set(held, UsdTimeCode::Default());
         attribute.ClearDefault();
@@ -346,7 +362,7 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
     using Steps =
         std::vector<std::tuple<const char *, bool, std::function<void()>>>;
     Steps steps;
-    if (from == From::Nothing)
+    if (from == From::Nothing || from == From::Bare)
         steps = {
             {"a stronger value", false, [&] { set(0.25f); }},
             {"another", false, [&] { set(0.125f); }},
@@ -401,8 +417,16 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
                  strong->GetPseudoRoot()->RemoveNameChild(
                      strong->GetPrimAtPath(path.GetPrefixes().front()));
              }}};
+    // What an undo of a first edit does, before anything else is tried.
+    if (from == From::Bare)
+        steps.insert(steps.begin(),
+                     {{"a first value", false, [&] { set(0.25f); }},
+                      {"the first value's spec gone", true, gone},
+                      {"blocked first", true, [&] { attribute.Block(); }},
+                      {"the first block gone", true, gone}});
     const std::string over = from == From::EmptySpec ? " (an empty spec)"
                              : from == From::Samples ? " (over time samples)"
+                             : from == From::Bare    ? " (over nothing)"
                                                      : "";
     for (const auto &[name, asBefore, edit] : steps) {
         const std::string where = path.GetString() + over + ", " + name;
@@ -439,6 +463,8 @@ Cycle(const UsdStageRefPtr &stage, const SdfPath &rig,
     }
     // For the next: nothing of this one is left.
     strong->Clear();
+    if (from == From::Bare)
+        SdfCopySpec(aside, path, root, path);
     if (from == From::Samples)
         stage->GetRootLayer()->GetAttributeAtPath(path)->ClearField(
             SdfFieldKeys->TimeSamples);
@@ -469,8 +495,10 @@ Sweep(const UsdStageRefPtr &stage, const SdfPath &rig, const std::string &name,
         // authors, is not to be written over.
         const SdfAttributeSpecHandle weak =
             stage->GetRootLayer()->GetAttributeAtPath(path);
-        if (weak && !weak->HasField(SdfFieldKeys->TimeSamples))
+        if (weak && !weak->HasField(SdfFieldKeys->TimeSamples)) {
             Cycle(stage, rig, strong, path, From::Samples, &counts);
+            Cycle(stage, rig, strong, path, From::Bare, &counts);
+        }
     }
     if (counts.attributes == 0)
         Fail(name, "nothing to edit");
@@ -517,6 +545,7 @@ SweepFile(const std::string &file, const std::string &only, bool fallbacks)
 /// With no argument the character made here; else files, each swept.
 /// RIGEXEC_TEST_ONLY keeps to the attributes whose path has it, and
 /// RIGEXEC_TEST_FALLBACKS takes those of the schemas nothing authors too.
+/// RIGEXEC_TEST_TRACE prints how each step was taken and every difference.
 int
 main(int argc, char **argv)
 {

@@ -58,6 +58,9 @@
 #include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/types.h"
+#include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
@@ -879,6 +882,85 @@ BuildScenarios(const UsdStageRefPtr &stage, const Targets &t, double held)
         Scenario s;
         s.id = "skin-paint";
         s.missing = noSkin;
+        out.push_back(std::move(s));
+    }
+    {
+        // A stroke on the mesh itself: its own points, which the skin moves.
+        Scenario s;
+        s.id = "base-points";
+        UsdAttribute points;
+        if (t.skin) {
+            SdfPathVector moved;
+            t.skin.GetRelationship(TfToken("rigExec:moves")).GetTargets(&moved);
+            for (const SdfPath &path : moved) {
+                if (path.IsPropertyPath() && path.GetName() == "points") {
+                    points = stage->GetAttributeAtPath(path);
+                }
+            }
+        }
+        s.missing = points ? "" : "no mesh points a skin moves";
+        if (points) {
+            VtVec3fArray v0;
+            points.Get(&v0);
+            s.what = TfStringPrintf("400 of the %zu points of %s", v0.size(),
+                                    points.GetPath().GetText());
+            s.setup = [points, v0](RigExecRigEvaluator &) {
+                return points.Set(v0);
+            };
+            s.edit = [points, v0](RigExecRigEvaluator &, size_t i) {
+                VtVec3fArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                }
+                return points.Set(v);
+            };
+        }
+        out.push_back(std::move(s));
+    }
+    {
+        // The first stroke on the mesh itself in a layer that held nothing
+        // of its points, and its undo: the spec comes and goes.
+        Scenario s;
+        s.id = "base-first";
+        UsdAttribute points;
+        if (t.skin) {
+            SdfPathVector moved;
+            t.skin.GetRelationship(TfToken("rigExec:moves")).GetTargets(&moved);
+            for (const SdfPath &path : moved) {
+                if (path.IsPropertyPath() && path.GetName() == "points") {
+                    points = stage->GetAttributeAtPath(path);
+                }
+            }
+        }
+        s.missing = points ? "" : "no mesh points a skin moves";
+        if (points) {
+            VtVec3fArray v0;
+            points.Get(&v0);
+            s.what = "the first opinion in the session layer on " +
+                     points.GetPath().GetString() + ", and it going";
+            s.evenRounds = true;
+            s.evenLabel = "base-first";
+            s.oddLabel = "base-gone";
+            s.edit = [stage, points, v0](RigExecRigEvaluator &, size_t i) {
+                const SdfLayerHandle session = stage->GetSessionLayer();
+                if (i % 2) {
+                    const SdfPrimSpecHandle owner =
+                        session->GetPrimAtPath(points.GetPrimPath());
+                    if (!owner) {
+                        return false;
+                    }
+                    owner->RemoveProperty(
+                        owner->GetPropertyAtPath(points.GetPath()));
+                    return true;
+                }
+                VtVec3fArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                }
+                UsdEditContext context(stage, UsdEditTarget(session));
+                return points.Set(v);
+            };
+        }
         out.push_back(std::move(s));
     }
     {

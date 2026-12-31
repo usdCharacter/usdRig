@@ -493,6 +493,7 @@ RigExecRigEvaluator::_CertainFootprint::Add(const _CertainFootprint &wrote)
     all.valueReads.insert(wrote.valueReads.begin(), wrote.valueReads.end());
     all.sampleCountReads.insert(wrote.sampleCountReads.begin(),
                                 wrote.sampleCountReads.end());
+    all.pointCounts.insert(wrote.pointCounts.begin(), wrote.pointCounts.end());
 }
 
 void
@@ -653,6 +654,20 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         }
         return false;
     };
+    // Whether the digest wrote the sizes of these points, and they are no
+    // longer the sizes it wrote: a point added or taken, a sample of another
+    // size, or the attribute coming or going.
+    const auto countsMoved = [this](const SdfPath &path) {
+        for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
+            const auto found = certain.pointCounts.find(path);
+            if (found != certain.pointCounts.end() &&
+                found->second !=
+                    _PointCardinalities(_stage->GetAttributeAtPath(path))) {
+                return true;
+            }
+        }
+        return false;
+    };
     // What the digest wrote about this attribute's prim: whether it listed
     // the prim's attributes, and the type it wrote for this one if so.
     const auto listed = [this](const SdfPath &path, const TfToken **type,
@@ -722,7 +737,7 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
         if (!attribute ||
             samplesMoved(path, notice.GetChangedFields(path), attribute) ||
-            rewired(attribute)) {
+            countsMoved(path) || rewired(attribute)) {
             return false;
         }
         const TfToken *type = nullptr;
@@ -763,7 +778,8 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
                 return false;
             }
         }
-        if (samplesMoved(path, fields, _stage->GetAttributeAtPath(path))) {
+        if (samplesMoved(path, fields, _stage->GetAttributeAtPath(path)) ||
+            countsMoved(path)) {
             return false;
         }
         sawValue = true;

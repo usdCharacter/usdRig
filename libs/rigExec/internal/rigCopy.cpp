@@ -471,11 +471,12 @@ RigExecRigCopier::_Impl::ListRigState(const RigState &from, RigState *to,
     certain.resize(fromCertain.size());
     for (size_t k = 0; k < fromCertain.size(); ++k) {
         auto &[prims, targets, jointElements, closurePrims, closureConnections,
-               closureAttributes, valueReads, sampleCountReads] = certain[k];
+               closureAttributes, valueReads, sampleCountReads, pointCounts] =
+            certain[k];
         const auto &[fromPrims, fromTargets, fromJointElements,
                      fromClosurePrims, fromClosureConnections,
                      fromClosureAttributes, fromValueReads,
-                     fromSampleCountReads] = fromCertain[k];
+                     fromSampleCountReads, fromPointCounts] = fromCertain[k];
         copy.Fixed(prims, fromPrims);
         copy.Fixed(targets, fromTargets);
         copy.Fixed(jointElements, fromJointElements);
@@ -484,6 +485,7 @@ RigExecRigCopier::_Impl::ListRigState(const RigState &from, RigState *to,
         copy.Fixed(closureAttributes, fromClosureAttributes);
         copy.Fixed(valueReads, fromValueReads);
         copy.Fixed(sampleCountReads, fromSampleCountReads);
+        copy.Fixed(pointCounts, fromPointCounts);
     }
     copy.Fixed(blends, fromBlends);
     copy.Fixed(movers, fromMovers);

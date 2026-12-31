@@ -2235,31 +2235,14 @@ RigExecRigEvaluator::_ComputeStructureDigest(unsigned segments,
                     // compile validator reject a now-mismatched dense field.
                     // A set avoids recompiling merely because another sample
                     // with the same frozen cardinality was authored.
-                    std::set<size_t> cardinalities;
-                    noteValue(canonical);
-                    if (const UsdAttribute points =
-                            _stage->GetAttributeAtPath(canonical)) {
-                        VtVec3fArray value;
-                        bool resolved = false;
-                        if (points.GetResolveInfo(UsdTimeCode::Default())
-                                    .GetSource() ==
-                                UsdResolveInfoSourceDefault &&
-                            points.Get(&value, UsdTimeCode::Default())) {
-                            cardinalities.insert(value.size());
-                            resolved = true;
-                        }
-                        std::vector<double> times;
-                        points.GetTimeSamples(&times);
-                        for (double sampleTime : times) {
-                            if (points.Get(&value, UsdTimeCode(sampleTime))) {
-                                cardinalities.insert(value.size());
-                                resolved = true;
-                            }
-                        }
-                        if (!resolved &&
-                            points.Get(&value, UsdTimeCode::Default())) {
-                            cardinalities.insert(value.size());
-                        }
+                    // The sizes are all that is written of the points, and
+                    // they are what the notice gate holds an edit of them
+                    // against (pointCounts), not the attribute's value.
+                    const std::set<size_t> cardinalities = _PointCardinalities(
+                        _stage->GetAttributeAtPath(canonical));
+                    if (footprint) {
+                        footprint->certain.pointCounts[canonical] =
+                            cardinalities;
                     }
                     digest += "pointCardinalities=";
                     for (size_t cardinality : cardinalities) {

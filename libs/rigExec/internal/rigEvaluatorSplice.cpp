@@ -741,7 +741,8 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
                            x.second->hash == y.second->hash &&
                            p.targets.size() == q.targets.size() &&
                            p.valueReads == q.valueReads &&
-                           p.sampleCountReads == q.sampleCountReads;
+                           p.sampleCountReads == q.sampleCountReads &&
+                           p.pointCounts == q.pointCounts;
                 });
         };
         if (!std::equal(std::begin(ours.text), std::end(ours.text),
@@ -763,7 +764,8 @@ RigExecRigEvaluator::_VerifySplice(UsdTimeCode time, const RigExecRigPose &pose)
                             return a.first == b.first &&
                                    a.second.valueReads == b.second.valueReads &&
                                    a.second.sampleCountReads ==
-                                       b.second.sampleCountReads;
+                                       b.second.sampleCountReads &&
+                                   a.second.pointCounts == b.second.pointCounts;
                         }))
             differs += "the digest's parts differ\n";
     }

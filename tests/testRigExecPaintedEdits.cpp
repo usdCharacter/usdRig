@@ -9,6 +9,7 @@
 #include "rigExec/api/cancellation.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/evaluatorTesting.h"
 #include "rigExecAuthoring/shapeAuthoring.h"
 #include "rigExecShapeStage.h"
 
@@ -328,6 +329,127 @@ TestKeepsTheProgram()
                s.evaluator.Evaluate(UsdTimeCode::Default()));
 }
 
+// A stroke on the mesh itself: its own points, which the skin moves. The
+// structure digest writes how many they are and none of them, so points of
+// the same number are a value and the digest is not asked; a point more is
+// structure, and so is anything else in the same change.
+void
+TestTheMeshItself()
+{
+    Session s;
+    const Rig &rig = s.rig;
+    RigExecRigEvaluator &evaluator = s.evaluator;
+    const UsdAttribute points = rig.stage->GetAttributeAtPath(kShapeMeshPoints);
+    const VtVec3fArray rest = Read<VtVec3fArray>(points);
+    const auto shown = [&](const RigExecRigPose &pose) {
+        return pose.movedProperties.at(kShapeMeshPoints).Get<VtVec3fArray>();
+    };
+    // Makes the edit, which may not leave the digest to be asked, and holds
+    // the pose to a fresh compile's and to the reference walk's.
+    const auto step = [&](const std::string &what, bool rebuilds,
+                          const std::function<void()> &edit,
+                          bool asked = false) {
+        const VtVec3fArray before =
+            shown(evaluator.Evaluate(UsdTimeCode::Default()));
+        const size_t builds = evaluator.GetBakedProgramBuildCount();
+        edit();
+        CHECK(RigExecEvaluatorTesting::StructureDirty(evaluator) == asked);
+        const RigExecRigPose pose = evaluator.Evaluate(UsdTimeCode::Default());
+        const bool rebuilt = evaluator.GetBakedProgramBuildCount() != builds;
+        std::printf("  %s: %s\n", what.c_str(), rebuilt ? "rebuilt" : "kept");
+        CHECK(rebuilt == rebuilds);
+        CHECK(shown(pose) != before);
+        CheckFresh(what, rig.stage, pose);
+        evaluator.cpuReference = true;
+        const RigExecRigPose held = evaluator.Evaluate(UsdTimeCode::Default());
+        evaluator.cpuReference = false;
+        CHECK(held.comparisonMismatches == 0);
+        CheckSame(what + ", held", pose, held);
+    };
+    const auto stroke = [&](size_t first, float by) {
+        VtVec3fArray moved = Read<VtVec3fArray>(points);
+        for (size_t i = first; i < first + 400; ++i)
+            moved[i] += GfVec3f(0, by, 0);
+        CHECK(points.Set(moved));
+    };
+    step("the mesh itself", false, [&] { stroke(kBent, 0.3f); });
+    step("the mesh itself again", false, [&] { stroke(kBent + 200, 0.2f); });
+    step("the mesh itself undone", false, [&] { CHECK(points.Set(rest)); });
+    // Where a shape's offsets are on it, and a painted weight in the same
+    // change: the program is built again for that today, the digest is not
+    // asked.
+    step("the mesh itself and weights", true, [&] {
+        SdfChangeBlock block;
+        Paint(rig, kBent, 400);
+        stroke(12000, 0.4f);
+    });
+    // The first opinion of a stronger layer, and it going again: the spec
+    // comes and goes, which the digest is asked about and the program is
+    // built again for today.
+    step(
+        "the mesh itself in a stronger layer", true,
+        [&] {
+            rig.stage->SetEditTarget(rig.stage->GetSessionLayer());
+            stroke(kBent + 7, 0.5f);
+            rig.stage->SetEditTarget(rig.stage->GetRootLayer());
+        },
+        true);
+    step(
+        "the stronger layer's points gone", true,
+        [&] {
+            const SdfPrimSpecHandle owner =
+                rig.stage->GetSessionLayer()->GetPrimAtPath(
+                    kShapeMeshPoints.GetPrimPath());
+            CHECK(owner);
+            if (owner)
+                owner->RemoveProperty(
+                    owner->GetPropertyAtPath(kShapeMeshPoints));
+        },
+        true);
+    // Beside a dense sample, whose offsets are its points less the mesh's.
+    const UsdAttribute target =
+        rig.stage->DefinePrim(SdfPath("/Char/Targets/T"), TfToken("Points"))
+            .GetAttribute(TfToken("points"));
+    VtVec3fArray raised = Read<VtVec3fArray>(points);
+    for (size_t i = 12000; i < 12300; ++i)
+        raised[i][1] += 0.2f;
+    target.Set(raised);
+    const UsdPrim sample = rig.stage->GetPrimAtPath(rig.other);
+    sample.GetRelationship(TfToken("rigExec:blendShape")).SetTargets({});
+    sample.GetRelationship(TfToken("rigExec:targetPoints"))
+        .SetTargets({target.GetPath()});
+    CheckFresh("a dense sample", rig.stage,
+               evaluator.Evaluate(UsdTimeCode::Default()));
+    step("the mesh itself under a dense sample", false,
+         [&] { stroke(12100, 0.3f); });
+    // With something of the structure in the same change, the digest is
+    // asked as for that alone.
+    const UsdAttribute second =
+        rig.stage->DefinePrim(SdfPath("/Char/Targets/U"), TfToken("Points"))
+            .GetAttribute(TfToken("points"));
+    second.Set(raised);
+    CheckFresh("another target made", rig.stage,
+               evaluator.Evaluate(UsdTimeCode::Default()));
+    {
+        SdfChangeBlock block;
+        stroke(kBent, 0.1f);
+        sample.GetRelationship(TfToken("rigExec:targetPoints"))
+            .SetTargets({second.GetPath()});
+    }
+    CHECK(RigExecEvaluatorTesting::StructureDirty(evaluator));
+    CheckFresh("the mesh itself beside a sample given another target",
+               rig.stage, evaluator.Evaluate(UsdTimeCode::Default()));
+    // A point more is another structure: the digest is asked.
+    VtVec3fArray more = Read<VtVec3fArray>(points);
+    more.push_back(GfVec3f(0));
+    CHECK(points.Set(more));
+    CHECK(RigExecEvaluatorTesting::StructureDirty(evaluator));
+    more.pop_back();
+    CHECK(points.Set(more));
+    CheckFresh("the mesh itself, after a point came and went", rig.stage,
+               evaluator.Evaluate(UsdTimeCode::Default()));
+}
+
 // The target points of a dense sample, alone and beside other edits.
 void
 TestDenseTarget()
@@ -528,6 +650,7 @@ main()
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     TestKeepsTheProgram();
+    TestTheMeshItself();
     TestDenseTarget();
     TestInfluencesNewToAGroup(false);
     TestInfluencesNewToAGroup(true);

@@ -1207,6 +1207,14 @@ private:
             }
         };
         std::unordered_map<SdfPath, SampleRead, SdfPath::Hash> sampleCountReads;
+        /// Every points attribute a mover writes, with what the digest wrote
+        /// of it: the sizes it has, at its default and at each of its
+        /// samples, and never a point (_PointCardinalities). A stroke on
+        /// the mesh itself gives other points of the same number, and moves
+        /// the digest only where another part wrote the attribute's value,
+        /// which is in valueReads then.
+        std::unordered_map<SdfPath, std::set<size_t>, SdfPath::Hash>
+            pointCounts;
         /// Adds what another part of the digest wrote.
         void Add(const _CertainFootprint &wrote);
     };
