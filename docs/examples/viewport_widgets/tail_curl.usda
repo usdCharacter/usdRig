@@ -1,0 +1,33 @@
+#usda 1.0
+(
+    defaultPrim = "TailCurl"
+    doc = "2D: one slider for the whole tail, with a range for each joint."
+)
+
+def "TailCurl"
+{
+    def RigExecWidget "Curl"
+    {
+        uniform token rigExec:widget:kind = "slider"
+        uniform token rigExec:widget:space = "screen"
+        uniform token rigExec:widget:anchor = "topLeft"
+        uniform float2 ui:position = (40, 110)
+        uniform float2 ui:size = (200, 36)
+        uniform string ui:text = "Curl"
+        color3f guide:displayColor = (0.55, 0.9, 0.6)
+        uniform double2 rigExec:widget:range = (-1, 1)
+        uniform double rigExec:widget:default = 0
+        uniform double2[] rigExec:widget:driveRanges = [(-25, 25), (-50, 50), (-75, 75)]
+        rel rigExec:widget:drives = [
+            </TailCurl.avars:curl1>,
+            </TailCurl.avars:curl2>,
+            </TailCurl.avars:curl3>,
+        ]
+        rel rigExec:widget:callbacks = </TailCurl/Curl/Slide>
+
+        def RigExecWidgetCallback "Slide"
+        {
+            uniform token[] rigExec:callback:ops = ["slideDelta", "clamp"]
+        }
+    }
+}

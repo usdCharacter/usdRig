@@ -1,0 +1,23 @@
+#usda 1.0
+(
+    defaultPrim = "BallCage"
+    doc = "3D: no widget at all. The control's own guide shape gets a drag."
+)
+
+def "BallCage" (
+    prepend apiSchemas = ["RigExecWidgetAPI"]
+)
+{
+    uniform token guide:shape = "cube"
+    color3f guide:displayColor = (1, 0.47, 0.5)
+    rel rigExec:widget:drives = [
+        </BallCage.avars:ty>,
+        </BallCage.avars:ry>,
+    ]
+    rel rigExec:widget:callbacks = </BallCage/LiftAndTurn>
+
+    def RigExecWidgetCallback "LiftAndTurn"
+    {
+        uniform token[] rigExec:callback:ops = ["grabPoint", "clamp"]
+    }
+}

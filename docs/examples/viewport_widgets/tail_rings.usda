@@ -1,0 +1,53 @@
+#usda 1.0
+(
+    defaultPrim = "TailRings"
+    doc = "3D: one ring per tail joint. All three share one drag."
+)
+
+def "TailRings"
+{
+    def RigExecWidget "Ring1"
+    {
+        uniform token guide:shape = "circle"
+        double guide:scaleX = 0.42
+        double guide:scaleZ = 0.42
+        double3 guide:offset = (0, 0.33, 0)
+        rel rigExec:widget:drives = [
+            </TailRings.avars:curl1>,
+            </TailRings.avars:sway1>,
+        ]
+        rel rigExec:widget:callbacks = </TailRings/Bend>
+    }
+
+    def RigExecWidget "Ring2"
+    {
+        uniform token guide:shape = "circle"
+        double guide:scaleX = 0.58
+        double guide:scaleZ = 0.58
+        double3 guide:offset = (0, 0.36, 0)
+        rel rigExec:widget:drives = [
+            </TailRings.avars:curl2>,
+            </TailRings.avars:sway2>,
+        ]
+        rel rigExec:widget:callbacks = </TailRings/Bend>
+    }
+
+    def RigExecWidget "Ring3"
+    {
+        uniform token guide:shape = "circle"
+        double guide:scaleX = 0.7
+        double guide:scaleZ = 0.7
+        double3 guide:offset = (0, 0.35, 0)
+        rel rigExec:widget:drives = [
+            </TailRings.avars:curl3>,
+            </TailRings.avars:sway3>,
+        ]
+        rel rigExec:widget:callbacks = </TailRings/Bend>
+    }
+
+    def RigExecWidgetCallback "Bend"
+    {
+        uniform token rigExec:callback:event = "drag"
+        uniform token[] rigExec:callback:ops = ["grabPoint", "clamp"]
+    }
+}
