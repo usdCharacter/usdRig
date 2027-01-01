@@ -441,8 +441,10 @@ TestStopped()
         whole = std::min<std::chrono::nanoseconds>(
             whole, std::chrono::steady_clock::now() - start);
     }
-    int stops = 0, opened = 0;
-    for (int k = 0; k < 60; ++k) {
+    // More tries where a busy machine has most of them open before the stop.
+    int stops = 0, opened = 0, tries = 0;
+    for (; tries < 60 || (stops <= 10 && tries < 600); ++tries) {
+        const int k = tries;
         CHECK(source.Evaluate(kRest).valid);
         const bool copied = k % 3 != 0;
         const std::shared_ptr<RigExecRigCopy> copy =
@@ -460,11 +462,13 @@ TestStopped()
                 ++stops;
             }
         });
-        // Not a sleep: one may last a clock tick of 15 ms, by when the
+        // Neither a sleep nor a yield: one may last a clock tick of 15 ms,
+        // the other another process's whole turn on the core, by when the
         // session is open.
-        const auto until = std::chrono::steady_clock::now() + whole * k / 60;
-        while (std::chrono::steady_clock::now() < until)
-            std::this_thread::yield();
+        const auto until =
+            std::chrono::steady_clock::now() + whole * (k % 60) / 60;
+        while (std::chrono::steady_clock::now() < until) {
+        }
         reading->Stop();
         reading->WaitUntilLeft();
         worker.join();
@@ -474,7 +478,8 @@ TestStopped()
         // Whatever still heard of the stage would read it for this.
         scene.Offset(scene.stage, 130 + k);
     }
-    CHECK(stops > 10 && stops + opened == 60);
+    CHECK(stops > 10);
+    CHECK(stops + opened == tries);
     CHECK(source.Evaluate(kRest).valid);
     const UsdStageRefPtr on = scene.Beside();
     const auto taken = CopyOf(source)->Take(on);
