@@ -7,6 +7,8 @@
 # JOBS caps parallel compile jobs (default 8): the rigExec translation
 # units each eat ~1GB, so Ninja's CPU-count default OOMs the compiler on
 # smaller machines. build_rigexec.bat honors the same variable.
+# OVSTORAGE_ROOT, when set, builds ovrigStorage on the ovstorage SDK
+# package there (c-source/, plugins/; see ovrig/CMakeLists.txt).
 set -euo pipefail
 : "${JOBS:=8}"
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/_env.sh"
@@ -34,6 +36,9 @@ else
     if command -v ccache >/dev/null 2>&1; then
         CMAKE_LAUNCHER+=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
     fi
+fi
+if [ -n "${OVSTORAGE_ROOT:-}" ]; then
+    CMAKE_LAUNCHER+=(-DOVRIG_WITH_OVSTORAGE=ON "-DOVSTORAGE_ROOT=$OVSTORAGE_ROOT")
 fi
 if [ -n "${RIGEXEC_MOVER_PLUGIN_DIRS:-}" ]; then
     cmake -S "$RIG" -B "$_RIGEXEC_BUILD" -G Ninja \
