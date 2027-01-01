@@ -93,7 +93,7 @@ struct RigExecRigEvaluator::_CompileAttempt {
 
     // _CompileDiscoverProviders
     /// Shared with the program built from it, which keeps it.
-    std::shared_ptr<RigExecSceneDescriptors> compileScene;
+    std::shared_ptr<const RigExecSceneDescriptors> compileScene;
     UsdStageWeakPtr compileSceneStage;
     uint64_t compileSceneSerial = 0;
     bool compileSceneReusable = false;

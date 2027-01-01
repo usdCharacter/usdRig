@@ -201,6 +201,7 @@ RigExecRigEvaluator::_CompilePoseDag(_CompileAttempt &attempt)
     std::map<SdfPath, std::map<SdfPath, std::vector<RigExecReadPhase>>>
         solverInputPhases;
     for (const auto &[solver, dependencies] : newSolverDependencies) {
+        RigExecPollStageReading();
         const UsdPrim prim = _stage->GetPrimAtPath(solver);
         // Read-phase attributes are refused; read phase is metadata.
         for (const TfToken &removed : _removedRibbonPhases) {
@@ -294,6 +295,7 @@ RigExecRigEvaluator::_CompilePoseDag(_CompileAttempt &attempt)
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "PoseInfoPrefetch", "compile");
         std::vector<SdfPath> seeds;
         const auto seed = [&](const SdfPath &path) {
+            RigExecPollStageReading();
             if (path.IsEmpty())
                 return;
             seeds.push_back(path);
@@ -343,6 +345,7 @@ RigExecRigEvaluator::_CompilePoseDag(_CompileAttempt &attempt)
     // them.
     auto &solverClosurePhases = attempt.solverClosurePhases;
     for (const auto &[solver, inputs] : solverFrameInputs) {
+        RigExecPollStageReading();
         const auto declared = solverInputPhases.find(solver);
         for (const SdfPath &input : inputs) {
             const std::set<SdfPath> &closure =
@@ -461,6 +464,7 @@ RigExecRigEvaluator::_CompileConstraintDependencies(_CompileAttempt &attempt)
     // stop. Pose-domain writers by target, as mover indices.
     std::map<SdfPath, std::vector<size_t>> constraintFrameWriters;
     for (size_t i = 0; i < newFrameConstraints.size(); ++i) {
+        RigExecPollStageReading();
         const _FrameConstraint &constraint = newFrameConstraints[i];
         if (!constraint.pointsTarget.IsEmpty())
             continue;
@@ -499,6 +503,7 @@ RigExecRigEvaluator::_CompileConstraintDependencies(_CompileAttempt &attempt)
             .first->second;
     };
     for (size_t i = 0; i < newFrameConstraints.size(); ++i) {
+        RigExecPollStageReading();
         const _FrameConstraint &constraint = newFrameConstraints[i];
         const SdfPath &path = constraint.moverPath;
         constraintIndices[path] = i;
@@ -801,6 +806,7 @@ RigExecRigEvaluator::_CompileFrameInheritance(_CompileAttempt &attempt)
     // from joint rests, so the same substitution reaches it: a joint a step
     // below it wrote hands it that step's frame as the rest reference.
     for (_FrameConstraint &constraint : newFrameConstraints) {
+        RigExecPollStageReading();
         if (constraint.ikChain.empty())
             continue;
         constraint.ikRestLive.assign(constraint.ikChain.size(), 0);

@@ -513,6 +513,7 @@ RigExecBakedRunOpBatch(RigExecBakedProgramImpl *B, const uint32_t *ops,
 void
 RigExecBakedClearRunStamps(RigExecBakedProgramImpl *program)
 {
+    ++program->runSerial;
     // Only a listed step can hold a stamp, so a frame's clear costs its
     // candidates rather than the whole program.
     for (const uint32_t index : program->stampedSteps) {

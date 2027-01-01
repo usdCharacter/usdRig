@@ -847,7 +847,7 @@ private:
         bool readRootsDirty = true;
         bool dirty = true;
         size_t evaluationCount = 0;
-        const RigExecBakedProgram *debugProgram = nullptr;
+        uint64_t debugProgram = 0; ///< RigExecBakedProgram::GetInstance
         uint64_t debugCompiledRig = 0;
         size_t debugBuildCount = 0;
         std::string debugGraphKey;
@@ -860,7 +860,7 @@ private:
         // whatever the session does next. Null with frozenValid set means
         // validly empty: no baked program, or a rig the freeze refuses --
         // production jobs decline and live serves.
-        const RigExecBakedProgram *frozenProgram = nullptr;
+        uint64_t frozenProgram = 0; ///< its GetInstance, 0 for none
         uint64_t frozenCompiledRig = 0;
         uint64_t frozenAvarDigest = 0;
         bool frozenValid = false;
@@ -896,7 +896,7 @@ private:
         /// is a transient (bindings refresh failed): the next trigger
         /// retries.
         RigExecBurstSampleCache standingBurst;
-        const RigExecBakedProgram *burstProgram = nullptr;
+        uint64_t burstProgram = 0; ///< its GetInstance, 0 for none
         uint64_t burstCompiledRigSignature = 0;
         uint64_t burstSerial = ~uint64_t(0);
         std::vector<RigExecValueOverride> burstOverrides;

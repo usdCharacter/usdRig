@@ -5,11 +5,13 @@
 // the row that points at them.
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/moverRegistry.h"
+#include "rigExec/internal/moverGraph.h"
 #include "rigExecMath/epsilons.h"
 
 #include "rigExec/api/gfDualQuat.h"
 
 #include "pxr/base/tf/staticTokens.h"
+#include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/gf/dualQuatd.h"
 #include "pxr/usd/usdGeom/pointBased.h"
 
@@ -181,18 +183,30 @@ _ValidateSkinMover(const rigExec::RigExecMoverValidateContext &ctx,
                  std::to_string(elementSize);
         return false;
     }
+    const auto point = [&](size_t i) {
+        return " (point " + std::to_string(i / size_t(elementSize)) + " of " +
+               targets[0].GetPrimPath().GetString() + ")";
+    };
     for (size_t i = 0; i < indices.size(); ++i) {
-        if (indices[i] < 0 || size_t(indices[i]) >= influences.size()) {
+        const int index = indices.AsConst()[i];
+        const float weight = weights.AsConst()[i];
+        if (index < 0 || size_t(index) >= influences.size()) {
             *error = who() + ": rigExec:jointIndices[" + std::to_string(i) +
-                     "] = " + std::to_string(indices[i]) + " is outside the " +
-                     std::to_string(influences.size()) + " influences";
+                     "] = " + std::to_string(index) + point(i) +
+                     " is outside the " + std::to_string(influences.size()) +
+                     " influences";
             return false;
         }
-        if (!std::isfinite(weights[i]) || weights[i] < 0.0f) {
+        if (!rigExec::RigExecSkinWeightIsUsable(weight)) {
             *error = who() + ": rigExec:jointWeights[" + std::to_string(i) +
-                     "] must be finite and non-negative";
+                     "] = " + TfStringify(weight) + point(i) +
+                     " must be finite and non-negative";
             return false;
         }
+    }
+    if (ctx.notices && rigExec::RigExecRoundSkinWeights(&weights)) {
+        ctx.notices->push_back(
+            rigExec::RigExecRoundedSkinLine(prim.GetPath(), targets[0]));
     }
     // RigExec does not normalize: the kernel keeps (1 - sum w) of the entering
     // point, where UsdSkel renormalizes. Say so for imported weights.
@@ -291,6 +305,7 @@ _OracleSkinMover(const rigExec::RigExecMoverOracleContext &ctx)
             a.Get(&weights, time);
         }
     }
+    rigExec::RigExecRoundSkinWeights(&weights);
     if (const rigExec::RigExecOracleAttribute a =
             prim.GetAttribute(_oracleToken3)) {
         a.Get(&elementSize, time);

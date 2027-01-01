@@ -10,6 +10,7 @@
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/api/sceneDispatch.h"
 #include "rigExec/internal/oracleDispatch.h"
+#include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
 #include "rigExec/internal/bakedOpGraph.h"
 #include "rigExec/internal/crossDomainInputs.h"
@@ -35,6 +36,7 @@
 #include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/loops.h"
 #include "pxr/base/gf/rotation.h"
+#include "pxr/usd/sdf/attributeSpec.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
@@ -183,15 +185,190 @@ _LiveInputResync(const RigExecBakedProgramImpl &B,
     return B.liveInputPaths.count(path) && _ValueSpecResync(B, notice, path);
 }
 
+// Whether \p path is the bind coordinates of wires and nothing else reads it.
+// The build names them, and a leaf of each wire is all that holds a value.
+bool
+_IsWireCoordinates(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end() || !B.stage || B.rebuild.count(path) ||
+        B.sourceBackedPaths.count(path) || B.overridableInputs.count(path) ||
+        B.pinnedQueryPaths.count(path))
+        return false;
+    const size_t first = B.leafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.pathLeafRefs.size())
+            return false;
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
+        if (ref.owner != RigExecBakedPathLeafOwner::Revision)
+            return false;
+        const auto &revision = B.chains[ref.a].revisions[ref.b];
+        const RigExecBakedPathLeaves &leaves = revision.leaves;
+        if (revision.op != RigExecRevisionOp::Wire ||
+            leaves.decl.Role(RigExecRevisionLeafRole::BindCoords) !=
+                int(ref.key) ||
+            leaves.decl.keys[ref.key].path != path || leaves.varying[ref.key] ||
+            leaves.compiledRig[ref.key])
+            return false;
+    }
+    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+    return attribute && !attribute.HasAuthoredConnections() &&
+           !attribute.ValueMightBeTimeVarying();
+}
+
+// Whether nothing reads \p path but inputs with a route, none of which
+// folded its value, and the structure digest counts no time samples of it:
+// what moves there is a value, and where it is read from.
+bool
+_ReadThroughQueries(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.overridableInputs.find(path);
+    if (found == B.overridableInputs.end() || found->second.empty() ||
+        !B.stage || !B.evaluator || B.sourceBackedPaths.count(path) ||
+        B.rebuild.count(path) || _ComposesJudgedXform(B, path))
+        return false;
+    for (const int index : found->second)
+        if (index < 0 || size_t(index) >= B.cones.editRoute.size() ||
+            !B.cones.editRoute[size_t(index)])
+            return false;
+    return !B.evaluator->DigestCountsSamplesOf(path);
+}
+
+// A value spec appearing or going on the walk of such inputs: a channel
+// or a dial that held time samples when the program was built, which a
+// layer now gives its first opinion over, or takes its last one from. No
+// one folded its value (_ValueSpecResync), and each input it feeds has a
+// route, so ApplyValueEdits selects their queries again over the walk as it
+// stands and runs their cone.
+bool
+_QueriedInputResync(const RigExecBakedProgramImpl &B,
+                    const UsdNotice::ObjectsChanged &notice,
+                    const SdfPath &path)
+{
+    if (!_ReadThroughQueries(B, path) || !_ValueSpecResync(B, notice, path))
+        return false;
+    // A spec that states another type, variability or custom than the
+    // others is no value coming: the attribute is another one.
+    const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+    SdfAttributeSpecHandle first;
+    for (const SdfPropertySpecHandle &property :
+         attribute.GetPropertyStack(UsdTimeCode::Default())) {
+        const SdfAttributeSpecHandle spec =
+            TfDynamic_cast<SdfAttributeSpecHandle>(property);
+        if (!spec)
+            return false;
+        if (!first)
+            first = spec;
+        else if (spec->GetTypeName() != first->GetTypeName() ||
+                 spec->GetVariability() != first->GetVariability() ||
+                 spec->IsCustom() != first->IsCustom())
+            return false;
+    }
+    return true;
+}
+
+// Whether only geometry movers' leaves read \p path, or those of what is
+// derived from one (a projector's packed shader dials), each from the
+// attribute itself. A leaf keeps no query, and whether it varies is asked again with
+// the value: the edit marks it (RigExecBakedMarkLeaf), and its next sample
+// binds it anew, so a first key over a held value, and the last one going,
+// are values too.
+bool
+_ReadByMoverLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end() || !B.stage || B.named.count(path) ||
+        B.rebuild.count(path) || B.sourceBackedPaths.count(path) ||
+        B.overridableInputs.count(path))
+        return false;
+    const size_t first = B.leafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.pathLeafRefs.size())
+            return false;
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
+        const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
+        if ((ref.owner != RigExecBakedPathLeafOwner::Revision &&
+             ref.owner != RigExecBakedPathLeafOwner::Derived) ||
+            !leaves || leaves->compiledRig[ref.key] ||
+            !leaves->attributes[ref.key] ||
+            leaves->decl.keys[ref.key].flavour ==
+                RigExecRevisionLeafFlavour::Present)
+            return false;
+    }
+    return bool(B.stage->GetAttributeAtPath(path));
+}
+
+// Whether \p path is the points a chain of movers starts from, or what is
+// derived from them, and a value spec is all that comes or goes there. A run
+// reads the base through a query, which _ReselectQueries makes again, and
+// compares what it read; the leaves that read the points besides read the
+// attribute itself. No input holds a query on it, and no one folded it.
+bool
+_BasePointsRead(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    if (!B.stage || B.rebuild.count(path) || B.sourceBackedPaths.count(path) ||
+        B.overridableInputs.count(path) || B.pinnedQueryPaths.count(path))
+        return false;
+    bool base = false;
+    for (const auto &chain : B.chains) {
+        base = base || chain.target == path;
+        for (const auto &derived : chain.derived)
+            base = base || (!derived.matrixTarget && derived.target == path);
+    }
+    if (!base)
+        return false;
+    const auto found = B.leafByPath.find(path);
+    if (found == B.leafByPath.end())
+        return true;
+    const size_t first = B.leafRefs.size();
+    for (const uint32_t id : found->second) {
+        if (id < first || id - first >= B.pathLeafRefs.size())
+            return false;
+        const RigExecBakedPathLeafRef &ref = B.pathLeafRefs[id - first];
+        const RigExecBakedPathLeaves *leaves = RigExecBakedPathLeavesOf(B, ref);
+        if (!leaves || leaves->compiledRig[ref.key] ||
+            !leaves->attributes[ref.key] ||
+            leaves->decl.keys[ref.key].flavour ==
+                RigExecRevisionLeafFlavour::Present)
+            return false;
+    }
+    return true;
+}
+
+// A value spec that comes or goes there: the first stroke on a mesh in a
+// layer that said nothing of its points, and its undo. Placed as a value on
+// the same path is.
+bool
+_BasePointsResync(const RigExecBakedProgramImpl &B,
+                  const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
+{
+    return _BasePointsRead(B, path) && _ValueSpecResync(B, notice, path);
+}
+
+// Whether only head leaves read \p path, and no one who asks for it by
+// name: the source a chain's mover is connected to, a dial of the rig's own.
+// What reaches it through a connection besides reads the resolved inputs,
+// which every run makes anew.
+bool
+_ReadByHeadLeaves(const RigExecBakedProgramImpl &B, const SdfPath &path)
+{
+    return !B.named.count(path) && !B.rebuild.count(path) &&
+           !B.sourceBackedPaths.count(path) &&
+           !B.overridableInputs.count(path) &&
+           RigExecBakedReadByHeadLeaves(B, path);
+}
+
 // A value spec appearing on the walk of an input the router can place: one
 // read the long way, or a per-frame input whose pinned query ApplyValueEdits
-// re-selects (_RequeryResynced) -- a query keeps the spec it resolved, and a
+// re-selects (_ReselectQueries) -- a query keeps the spec it resolved, and a
 // new stronger one escapes it.
 bool
 _RoutableResync(const RigExecBakedProgramImpl &B,
                 const UsdNotice::ObjectsChanged &notice, const SdfPath &path)
 {
-    return (B.liveInputPaths.count(path) || B.overridableInputs.count(path)) &&
+    return (B.liveInputPaths.count(path) || B.overridableInputs.count(path) ||
+            _ReadByMoverLeaves(B, path) || _IsWireCoordinates(B, path) ||
+            _ReadByHeadLeaves(B, path)) &&
            _ValueSpecResync(B, notice, path);
 }
 
@@ -228,7 +405,10 @@ RigExecNoticeIsDisplayOnly(const UsdNotice::ObjectsChanged &notice)
 bool
 RigExecBakedProgram::ReadsLive(const SdfPath &property) const
 {
-    return _impl->liveInputPaths.count(property) > 0;
+    return _impl->liveInputPaths.count(property) > 0 ||
+           _ReadByMoverLeaves(*_impl, property) ||
+           _IsWireCoordinates(*_impl, property) ||
+           _ReadByHeadLeaves(*_impl, property);
 }
 
 namespace {
@@ -283,6 +463,14 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
         if (B.rebuild.count(path) || _ComposesJudgedXform(B, path)) {
             return true;
         }
+        if (B.pinnedQueryPaths.count(path)) {
+            const UsdAttribute pinned = B.stage->GetAttributeAtPath(path);
+            if (!pinned || pinned.GetNumTimeSamples() == 0)
+                return true;
+            for (const TfToken &field : notice.GetChangedFields(path))
+                if (field != kTimeSamples)
+                    return true;
+        }
         // Anything but a value on a property the bake asked about by name:
         // a connection or a target retargeted, or metadata that changes how
         // the value is read. The walk the bake recorded for that property
@@ -329,7 +517,12 @@ _IsInvalidatedBy(const RigExecBakedProgramImpl &B,
             continue;
         if (_FixedNumericSourceResync(B, notice, path))
             continue;
-        if (_LiveInputResync(B, notice, path))
+        if (_LiveInputResync(B, notice, path) ||
+            _QueriedInputResync(B, notice, path))
+            continue;
+        if (_IsWireCoordinates(B, path) && _ValueSpecResync(B, notice, path))
+            continue;
+        if (_BasePointsResync(B, notice, path))
             continue;
         if (overlaps(path)) {
             return true;
@@ -349,7 +542,11 @@ bool
 RigExecBakedProgram::IsInvalidatedBy(
     const UsdNotice::ObjectsChanged &notice) const
 {
-    return _IsInvalidatedBy(*_impl, notice, nullptr);
+    std::set<SdfPath> replaced;
+    return _IsInvalidatedBy(
+        *_impl, notice,
+        RigExecBakedDecideRepins(*_impl, notice, &replaced, nullptr) ? &replaced
+                                                                     : nullptr);
 }
 
 namespace {
@@ -403,6 +600,17 @@ _ConnectedSources(const RigExecBakedProgramImpl &B)
     }
     return B.connectedSources;
 }
+
+} // namespace
+
+bool
+RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                              const SdfPath &path)
+{
+    return _ConnectedSources(B).count(path) != 0;
+}
+
+namespace {
 
 // A prim resync can be a declaration elsewhere in the stage. Only a
 // namespace disjoint from every compiled reader and source is provably
@@ -494,6 +702,7 @@ _RouteValueEdits(const RigExecBakedProgramImpl &B,
     for (const auto &path : notice.GetResyncedPaths())
         if (!skipped(path) && !_FixedNumericSourceResync(B, notice, path) &&
             !_RoutableResync(B, notice, path) &&
+            !_BasePointsResync(B, notice, path) &&
             !_UnrelatedPrimResync(B, path) &&
             !_UnrelatedAttributeResync(B, notice, path))
             return false;
@@ -529,7 +738,9 @@ _RouteValueEdits(const RigExecBakedProgramImpl &B,
         // a changed value. Any other input may hold a query pinned to the
         // spec it resolved at bake, which a new stronger spec escapes, so
         // its resync is answered by running the whole program.
-        const bool liveResync = _RoutableResync(B, notice, path);
+        // So is one on a chain's base points, whose query is made again.
+        const bool liveResync = _RoutableResync(B, notice, path) ||
+                                _BasePointsResync(B, notice, path);
         if (_UnrelatedAttributeResync(B, notice, path))
             continue;
         // Layer metadata: the time codes, the frame rate -- read by every
@@ -581,6 +792,10 @@ _RouteValueEdits(const RigExecBakedProgramImpl &B,
             read.push_back(path);
             continue;
         }
+        if (_IsWireCoordinates(B, path)) {
+            read.push_back(path);
+            continue;
+        }
         // Asked about by name and not an input a step declares: a reader
         // the index cannot name, so the whole program answers it.
         if (B.named.count(path)) {
@@ -618,10 +833,118 @@ bool
 RigExecBakedProgram::DryRunValueEdits(const UsdNotice::ObjectsChanged &notice,
                                       std::vector<SdfPath> *readPaths) const
 {
-    return _RouteValueEdits(*_impl, notice, nullptr, readPaths);
+    std::set<SdfPath> replaced;
+    RigExecBakedDecideRepins(*_impl, notice, &replaced, nullptr);
+    if (!_RouteValueEdits(*_impl, notice, nullptr, readPaths, nullptr,
+                          &replaced))
+        return false;
+    if (readPaths)
+        readPaths->insert(readPaths->end(), replaced.begin(), replaced.end());
+    return true;
+}
+
+bool
+RigExecBakedProgram::DryRunPinnedValueEdits(
+    const UsdNotice::ObjectsChanged &notice, std::set<SdfPath> *paths) const
+{
+    return RigExecBakedDecideRepins(*_impl, notice, paths, nullptr);
 }
 
 namespace {
+
+// A UsdAttributeQuery keeps the spec it resolved. Each query the program
+// holds on a property \p notice names is selected again as the bake selected
+// it: a spec that came or went, and a value given to a spec that had none or
+// taken from one that stays, which USD reports as changed info alone.
+void
+_ReselectQueries(RigExecBakedProgramImpl &B,
+                 const UsdNotice::ObjectsChanged &notice,
+                 const std::set<SdfPath> *skip)
+{
+    const auto resynced = notice.GetResyncedPaths();
+    const auto changed = notice.GetChangedInfoOnlyPaths();
+    const auto named = [&](const SdfPath &path) {
+        if (changed.find(path) != changed.end())
+            return true;
+        if (!resynced.empty())
+            for (const SdfPath &above : path.GetAncestorsRange())
+                if (resynced.find(above) != resynced.end())
+                    return true;
+        return false;
+    };
+    // The base points of the chains and of what is derived from them.
+    const auto again = [&](UsdAttributeQuery *query, const SdfPath &path) {
+        if (!named(path))
+            return;
+        const UsdAttribute attribute = B.stage->GetAttributeAtPath(path);
+        *query = attribute ? UsdAttributeQuery(attribute) : UsdAttributeQuery();
+    };
+    if (B.stage) {
+        for (auto &chain : B.chains) {
+            again(&chain.baseQuery, chain.target);
+            for (auto &derived : chain.derived)
+                if (!derived.matrixTarget)
+                    again(&derived.baseQuery, derived.target);
+        }
+    }
+    // The fixed sources, and the per-frame inputs by every hop of their
+    // walks: the inputs are gone through only where an edit names one.
+    std::vector<SdfPath> fixed;
+    std::set<int> requery;
+    const auto reselect = [&](const SdfPath &path) {
+        if (B.sourceBackedPaths.count(path))
+            fixed.push_back(path);
+        if (skip && skip->count(path))
+            return;
+        const auto found = B.overridableInputs.find(path);
+        if (found == B.overridableInputs.end())
+            return;
+        for (const int index : found->second)
+            if (index >= 0 && size_t(index) < B.queriedOverrides.size() &&
+                B.queriedOverrides[size_t(index)])
+                requery.insert(index);
+    };
+    for (const SdfPath &path : resynced)
+        reselect(path);
+    for (const SdfPath &path : changed)
+        if (path.IsPropertyPath())
+            reselect(path);
+    if (!fixed.empty())
+        _ForEachFixedNumericSource(B, [&](auto &input) {
+            if (std::find(fixed.begin(), fixed.end(), input.head.GetPath()) !=
+                fixed.end())
+                input.query = UsdAttributeQuery(input.head);
+        });
+    if (requery.empty())
+        return;
+    frozenDetail::_ForEachPatchableInput(B, [&](auto &input) {
+        using T = std::decay_t<decltype(input.constant)>;
+        if (!input.query.IsValid() || !input.head ||
+            !requery.count(input.overrideIndex))
+            return;
+        bool viaChain = false, varying = false;
+        UsdAttribute selected;
+        RigExecBakedClassifyInput<T>(input.head, UsdTimeCode::Default(),
+                                     B.chainTargets, &viaChain, &varying,
+                                     &selected);
+        if (!selected) {
+            // Nothing answers any more: a block over the value the query
+            // resolved, or its last opinion gone. The query would go on
+            // giving what it resolved; one made now gives nothing, as a
+            // read of the attribute does, and is there to be selected again.
+            input.query = UsdAttributeQuery(input.head);
+            return;
+        }
+        // As the bake binds it: a curve is read the long way, which a query
+        // does not follow.
+        if (selected.HasSpline()) {
+            input.query = UsdAttributeQuery();
+            input.resolvedAttr = input.head;
+        } else {
+            input.query = UsdAttributeQuery(selected);
+        }
+    });
+}
 
 bool
 _ApplyValueEdits(RigExecBakedProgramImpl &B,
@@ -633,38 +956,8 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
     if (!_RouteValueEdits(B, notice, &indices, &read, &leafOnly, skip)) {
         return false;
     }
-    // UsdAttributeQuery caches resolve information. Refresh only named direct
-    // source bindings on this owning thread before sampling their exact leaves.
-    _ForEachFixedNumericSource(B, [&](auto &input) {
-        if (std::find(read.begin(), read.end(), input.head.GetPath()) !=
-            read.end())
-            input.query = UsdAttributeQuery(input.head);
-    });
-    // A spec that appeared on a per-frame input's walk: the input's query is
-    // re-selected over the walk as it stands now, as the bake selected it.
-    std::set<int> requery;
-    for (const SdfPath &path : notice.GetResyncedPaths()) {
-        if (skip && skip->count(path))
-            continue;
-        const auto found = B.overridableInputs.find(path);
-        if (found != B.overridableInputs.end())
-            requery.insert(found->second.begin(), found->second.end());
-    }
-    if (!requery.empty()) {
-        frozenDetail::_ForEachPatchableInput(B, [&](auto &input) {
-            using T = std::decay_t<decltype(input.constant)>;
-            if (!input.query.IsValid() || !input.head ||
-                !requery.count(input.overrideIndex))
-                return;
-            bool viaChain = false, varying = false;
-            UsdAttribute selected;
-            RigExecBakedClassifyInput<T>(input.head, UsdTimeCode::Default(),
-                                         B.chainTargets, &viaChain, &varying,
-                                         &selected);
-            if (selected)
-                input.query = UsdAttributeQuery(selected);
-        });
-    }
+    // On this owning thread, before the leaves are read.
+    _ReselectQueries(B, notice, skip);
     // The leaves the edit reached, re-read by the next sample: every leaf
     // filed under an edited path, and on a routed prim -- whose edits carry
     // no number -- every leaf with a path on that prim.
@@ -712,7 +1005,12 @@ _ApplyValueEdits(RigExecBakedProgramImpl &B,
 bool
 RigExecBakedProgram::ApplyValueEdits(const UsdNotice::ObjectsChanged &notice)
 {
-    return _ApplyValueEdits(*_impl, notice, nullptr);
+    std::set<SdfPath> replaced;
+    std::vector<RigExecBakedRepin> repins;
+    const bool any =
+        RigExecBakedDecideRepins(*_impl, notice, &replaced, &repins);
+    return _ApplyValueEdits(*_impl, notice, any ? &replaced : nullptr) &&
+           (!any || RigExecBakedApplyRepins(_impl.get(), repins));
 }
 
 namespace {
@@ -780,6 +1078,24 @@ RigExecProgramAvarPatch(RigExecBakedProgramImpl *B, size_t bindingIndex,
 }
 
 } // namespace
+
+void
+RigExecBakedProgram::ReselectQueries(const UsdNotice::ObjectsChanged &notice)
+{
+    _ReselectQueries(*_impl, notice, nullptr);
+}
+
+bool
+RigExecBakedProgram::ReadsThroughQueries(const SdfPath &property) const
+{
+    return _ReadThroughQueries(*_impl, property);
+}
+
+bool
+RigExecBakedProgram::ReadsAsBasePoints(const SdfPath &property) const
+{
+    return _BasePointsRead(*_impl, property);
+}
 
 bool
 RigExecBakedProgram::IsPatchableAvarPath(const SdfPath &path) const
@@ -958,7 +1274,8 @@ _DryRunAvarPatches(const RigExecBakedProgramImpl &B,
 }
 
 // The patches of a notice that names patchable avars beside other edits,
-// none of which the bake captured. Writes nothing.
+// none of which the bake captured. Writes nothing. \p taken names what else
+// is replaced in place, and gains the patched paths.
 bool
 _DryRunAvarsBesideOthers(const RigExecBakedProgramImpl &B,
                          const UsdNotice::ObjectsChanged &notice,
@@ -970,8 +1287,11 @@ _DryRunAvarsBesideOthers(const RigExecBakedProgramImpl &B,
         any = any || B.patchableAvars.count(path) > 0;
     for (const SdfPath &path : notice.GetChangedInfoOnlyPaths())
         any = any || B.patchableAvars.count(path) > 0;
-    return any && _DryRunAvarPatches(B, notice, patches, taken) &&
-           !_IsInvalidatedBy(B, notice, taken);
+    std::set<SdfPath> patched;
+    if (!any || !_DryRunAvarPatches(B, notice, patches, &patched))
+        return false;
+    taken->insert(patched.begin(), patched.end());
+    return !_IsInvalidatedBy(B, notice, taken);
 }
 
 // _DryRunAvarsBesideOthers where a stamp bump is all the rest will get. A
@@ -998,13 +1318,15 @@ _DryRunAvarsBesideABump(const RigExecBakedProgramImpl &B,
     return true;
 }
 
-// The two halves of a mixed notice, decided without writing anything.
+// The parts of a mixed notice, decided without writing anything.
 bool
 _DryRunMixedEdits(const RigExecBakedProgramImpl &B,
                   const UsdNotice::ObjectsChanged &notice,
                   std::vector<_AvarPatch> *patches, std::set<SdfPath> *taken,
+                  std::vector<RigExecBakedRepin> *repins,
                   std::vector<SdfPath> *read)
 {
+    RigExecBakedDecideRepins(B, notice, taken, repins);
     return _DryRunAvarsBesideOthers(B, notice, patches, taken) &&
            _RouteValueEdits(B, notice, nullptr, read, nullptr, taken);
 }
@@ -1066,7 +1388,7 @@ RigExecBakedProgram::DryRunMixedValueEdits(
     std::vector<_AvarPatch> patches;
     std::set<SdfPath> taken;
     std::vector<SdfPath> read;
-    if (!_DryRunMixedEdits(*_impl, notice, &patches, &taken, &read)) {
+    if (!_DryRunMixedEdits(*_impl, notice, &patches, &taken, nullptr, &read)) {
         return false;
     }
     if (paths) {
@@ -1083,8 +1405,10 @@ RigExecBakedProgram::ApplyMixedValueEdits(
     RigExecBakedProgramImpl &B = *_impl;
     std::vector<_AvarPatch> patches;
     std::set<SdfPath> taken;
-    if (!_DryRunMixedEdits(B, notice, &patches, &taken, nullptr) ||
-        !_ApplyValueEdits(B, notice, &taken)) {
+    std::vector<RigExecBakedRepin> repins;
+    if (!_DryRunMixedEdits(B, notice, &patches, &taken, &repins, nullptr) ||
+        !_ApplyValueEdits(B, notice, &taken) ||
+        (!repins.empty() && !RigExecBakedApplyRepins(&B, repins))) {
         return false;
     }
     _ApplyAvarPatches(&B, patches);
@@ -1113,6 +1437,7 @@ RigExecBakedProgram::ApplyAvarValuesBesideOthers(
 void
 RigExecBakedProgram::SetPublishWeightFields(bool publish)
 {
+    ++_impl->runSerial;
     _impl->publishWeightFields = publish;
 }
 
@@ -1121,6 +1446,7 @@ RigExecBakedProgram::SetOverrides(
     const std::vector<RigExecValueOverride> &overrides)
 {
     RigExecBakedProgramImpl &B = *_impl;
+    ++B.runSerial;
     B.routedOverrides.clear();
     if (overrides.empty()) {
         if (B.anyOverridden) {
@@ -1160,7 +1486,7 @@ RigExecBakedProgram::SetOverrides(
         // so an override on their source is placed by that same overlay.
         // It carries no number, so the leaf sampler compares its value.
         if (B.resolvedRoutedPrims.count(o.prim) ||
-            RigExecBakedHasExternalInputRoute(B, path) ||
+            RigExecBakedHasMoverInputRoute(B, path) ||
             _ConnectedSources(B).count(path)) {
             B.routedOverrides[path] = o.value;
             continue;

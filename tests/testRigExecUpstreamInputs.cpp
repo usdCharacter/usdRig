@@ -30,6 +30,7 @@
 #include "rigExecImaging/playback.h"
 #include "rigExecRuntime/stageArrayInputs.h"
 #include "rigExecRuntimeDrive.h"
+#include "rigExecStandingLane.h"
 
 #include "pxr/base/gf/matrix4d.h"
 #include "pxr/base/gf/vec3d.h"
@@ -42,6 +43,7 @@
 #include "pxr/base/tf/token.h"
 #include "pxr/base/vt/types.h"
 #include "pxr/base/vt/value.h"
+#include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/sdf/types.h"
 #include "pxr/usd/usd/attribute.h"
@@ -322,7 +324,7 @@ RunSampled(const RigExecRigEvaluator &evaluator,
 
 // One warming job at \p time from \p snapshot, sampled from \p evaluator's
 // program with \p upstream as the frame's upstream values, through the
-// production runner.
+// production runner, on a lane that stands where the snapshot was frozen.
 FrozenJob
 RunJob(const RigExecRigEvaluator &evaluator,
        const std::shared_ptr<const RigExecFrozenProgram> &snapshot,
@@ -366,6 +368,9 @@ RunSampled(const RigExecRigEvaluator &evaluator,
         context.flags |= kRigExecFrozenSolverGuidesEnabled;
     }
     context.frozen = snapshot.get();
+    const auto lane = rigExecTest::StandingLane(evaluator, snapshot, context);
+    CHECK(lane);
+    context.workspace = lane.get();
     job.pose = RigExecEvaluateFrozen(context, job.inputs,
                                      RigExecMakeProductionStepRunner(),
                                      RigExecCancellationToken(), &job.report);
@@ -1660,6 +1665,8 @@ TestTheCountMemoFollowsEdits()
     painted[0] = 0.5f;
     painted[1] = 0.5f;
     {
+        // The stage's skin goes from two influences a point to three, unused:
+        // it still fits the mesh, and the standing 20 no longer match.
         const std::string what = std::string("count memo (") + "graph" + ")";
         const UsdStageRefPtr stage = UsdStage::Open(stagePath);
         auto evaluator = Make(stage, kLimbsRig);
@@ -1667,8 +1674,51 @@ TestTheCountMemoFollowsEdits()
         evaluator->Evaluate(UsdTimeCode(5));
         CHECK(evaluator->GetUpstreamInputPaths() ==
               std::vector<SdfPath>{kJointWeights});
-        // The stage's weights grow to 22 (and the indices with them): the
-        // standing 20 no longer match.
+        {
+            UsdEditContext context(stage, stage->GetSessionLayer());
+            const VtIntArray indices =
+                AuthoredArray<VtIntArray>(stagePath, kJointIndices);
+            VtFloatArray wider;
+            VtIntArray widerIndices;
+            for (size_t i = 0; i < weights.size(); ++i) {
+                wider.push_back(weights[i]);
+                widerIndices.push_back(indices[i]);
+                if (i % 2 == 1) {
+                    wider.push_back(0.0f);
+                    widerIndices.push_back(0);
+                }
+            }
+            const SdfPath skin = kJointWeights.GetPrimPath();
+            SdfChangeBlock block;
+            CHECK(stage->GetAttributeAtPath(kJointWeights).Set(wider));
+            CHECK(stage->GetAttributeAtPath(kJointIndices).Set(widerIndices));
+            CHECK(stage
+                      ->GetAttributeAtPath(
+                          skin.AppendProperty(TfToken("rigExec:elementSize")))
+                      .Set(3));
+        }
+        const RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode(5));
+        CHECK(evaluator->GetUpstreamInputPaths().empty());
+        CHECK(evaluator->GetSkippedOperations().empty());
+        const std::string line = "upstream input " + kJointWeights.GetString() +
+                                 ": its element count 20 differs from the "
+                                 "stage value's 30; ignored";
+        if (!HasLine(pose, line)) {
+            ++failures;
+            std::printf("FAIL %s: no line '%s'\n", what.c_str(), line.c_str());
+            for (const std::string &said : pose.diagnostics) {
+                std::printf("  said: %s\n", said.c_str());
+            }
+        }
+    }
+    {
+        // The stage's weights grow to 22 (and the indices with them), which no
+        // longer fit the mesh: the skin is skipped, so nothing reads them.
+        const std::string what = "count memo (skipped skin)";
+        const UsdStageRefPtr stage = UsdStage::Open(stagePath);
+        auto evaluator = Make(stage, kLimbsRig);
+        evaluator->SetUpstreamInputs({Up(kJointWeights, VtValue(painted))});
+        evaluator->Evaluate(UsdTimeCode(5));
         {
             UsdEditContext context(stage, stage->GetSessionLayer());
             VtFloatArray longer = weights;
@@ -1683,12 +1733,16 @@ TestTheCountMemoFollowsEdits()
         }
         const RigExecRigPose pose = evaluator->Evaluate(UsdTimeCode(5));
         CHECK(evaluator->GetUpstreamInputPaths().empty());
+        CHECK(evaluator->GetSkippedOperations().count(
+                  kJointWeights.GetPrimPath()) == 1);
         const std::string line = "upstream input " + kJointWeights.GetString() +
-                                 ": its element count 20 differs from the "
-                                 "stage value's 22; ignored";
+                                 ": no listed read reaches it; ignored";
         if (!HasLine(pose, line)) {
             ++failures;
             std::printf("FAIL %s: no line '%s'\n", what.c_str(), line.c_str());
+            for (const std::string &said : pose.diagnostics) {
+                std::printf("  said: %s\n", said.c_str());
+            }
         }
     }
 }

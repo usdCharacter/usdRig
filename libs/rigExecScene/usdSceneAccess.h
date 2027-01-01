@@ -9,7 +9,9 @@ namespace rigExec {
 /// Captures values only; compiled graph callbacks must not retain this adapter.
 class RigExecUsdSceneAccess final : public RigExecSceneAccess {
 public:
-    explicit RigExecUsdSceneAccess(const UsdStageRefPtr &stage) : _stage(stage) {}
+    explicit RigExecUsdSceneAccess(const UsdStageRefPtr &stage) : _stage(stage)
+    {
+    }
     SdfPathVector Prims(const SdfPath &root) const override;
     bool Prim(const SdfPath &, RigExecScenePrim *) const override;
     SdfPathVector Attributes(const SdfPath &prim) const override;
@@ -24,8 +26,11 @@ public:
     bool Resolve(const UsdAttribute &, UsdTimeCode, VtValue *) const;
     bool Resolve(const UsdAttributeQuery &, UsdTimeCode, VtValue *) const;
     bool ValueBlocked(const UsdAttribute &, UsdTimeCode) const;
-    bool ValueBlocked(const UsdAttributeQuery &, const RigExecSceneAttribute &, UsdTimeCode) const;
-    bool Relationship(const SdfPath &, RigExecSceneRelationship *) const override;
+    bool ValueBlocked(const UsdAttributeQuery &, const RigExecSceneAttribute &,
+                      UsdTimeCode) const;
+    bool HasValueClips(const SdfPath &prim) const;
+    bool Relationship(const SdfPath &,
+                      RigExecSceneRelationship *) const override;
     bool Resolve(const SdfPath &, UsdTimeCode, VtValue *) const override;
     bool ValueBlocked(const SdfPath &, UsdTimeCode) const override;
     bool HasIdentity(UsdTimeCode time) const override;
@@ -33,8 +38,9 @@ public:
     double FramesPerSecond() const override;
     TfToken Interpolation() const override;
     TfToken UpAxis() const override;
+
 private:
     UsdStageRefPtr _stage;
 };
-}
+} // namespace rigExec
 #endif

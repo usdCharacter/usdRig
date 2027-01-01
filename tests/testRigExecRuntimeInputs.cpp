@@ -1171,8 +1171,10 @@ _TestRestPointsArray(const UsdStageRefPtr &stage)
     }
     _CheckArraySets(label + " authored", stage, rigPath, listed,
                     {{rest, VtValue(points), false}}, true);
+    // The evaluators' compile refuses samples there, as an edit too.
     _CheckArraySets(label + " sampled", stage, rigPath, listed,
-                    {{rest, VtValue(points), true}}, false);
+                    {{rest, VtValue(points), true}}, false, {},
+                    _Reference::Unedited);
 }
 
 // The chain base of tests/fixtures/oneloop_two_limbs.usda, MeshA.points:

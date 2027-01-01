@@ -2,6 +2,7 @@
 
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/api/evaluationObserver.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/api/moverRegistry.h"
@@ -12,6 +13,7 @@
 #include "pxr/usd/usd/primDefinition.h"
 #include "pxr/usd/usd/primTypeInfo.h"
 #include "pxr/usd/usd/primRange.h"
+#include "pxr/usd/usd/relationship.h"
 
 #include <algorithm>
 #include <set>
@@ -145,6 +147,7 @@ _GetPoseStackOrder(const UsdPrim &root)
         // after its descendants. Using UsdPrimRange here also preserves its
         // standard traversal predicate and instance behavior.
         for (const UsdPrim &prim : UsdPrimRange(root)) {
+            RigExecPollStageReading();
             ordered.push_back(prim);
         }
         std::reverse(ordered.begin(), ordered.end());
@@ -227,6 +230,45 @@ _IsPoseInputSeed(const UsdAttribute &attribute)
            bool(definition.GetAttributeDefinition(attribute.GetName()));
 }
 
+std::set<size_t>
+_PointCardinalities(const UsdAttribute &points)
+{
+    std::set<size_t> cardinalities;
+    if (!points) {
+        return cardinalities;
+    }
+    VtVec3fArray value;
+    bool resolved = false;
+    if (points.GetResolveInfo(UsdTimeCode::Default()).GetSource() ==
+            UsdResolveInfoSourceDefault &&
+        points.Get(&value, UsdTimeCode::Default())) {
+        cardinalities.insert(value.size());
+        resolved = true;
+    }
+    std::vector<double> times;
+    points.GetTimeSamples(&times);
+    for (double sampleTime : times) {
+        if (points.Get(&value, UsdTimeCode(sampleTime))) {
+            cardinalities.insert(value.size());
+            resolved = true;
+        }
+    }
+    if (!resolved && points.Get(&value, UsdTimeCode::Default())) {
+        cardinalities.insert(value.size());
+    }
+    return cardinalities;
+}
+
+int
+_SampleState(const UsdAttribute &attribute)
+{
+    return (attribute.HasAuthoredValue() ? 1 : 0) |
+           (attribute.GetResolveInfo(UsdTimeCode::Default()).ValueIsBlocked()
+                ? 2
+                : 0) |
+           (int(attribute.GetVariability()) << 2);
+}
+
 /// True for every schema that publishes computeWeightPacket.
 ///
 /// The volumetric types are NOT RigExecWeightObject subclasses -- a typed
@@ -270,6 +312,7 @@ _ProviderRestMightVary(const UsdStageRefPtr &stage,
                        const SdfPath &provider,
                        const std::set<SdfPath> &chainTargets)
 {
+    RigExecPollStageReading();
     const UsdPrim prim = stage ? stage->GetPrimAtPath(provider) : UsdPrim();
     if (!prim) {
         return true;
@@ -415,6 +458,45 @@ RigExecRigEvaluator::_ClearValueCaches(const UsdNotice::ObjectsChanged &notice,
     }
 }
 
+std::vector<RigExecValueOverride>
+RigExecRigEvaluator::GetHoldOverrides(const SdfPath &property,
+                                      const VtValue &value)
+{
+    _AssertOwnerThread();
+    std::vector<RigExecValueOverride> overrides(1);
+    overrides[0].prim = property.GetPrimPath();
+    overrides[0].attribute = property.GetNameToken();
+    overrides[0].value = value;
+    const auto turnOff = [&overrides](const UsdPrim &mover) {
+        if (!mover || !mover.GetAttribute(_enabledAttr))
+            return;
+        RigExecValueOverride off;
+        off.prim = mover.GetPath();
+        off.attribute = _enabledAttr;
+        off.value = VtValue(false);
+        overrides.push_back(std::move(off));
+    };
+    if (_rigState.Compiled() &&
+        (!_rigState.StructureDirty() || TakeUpEdits())) {
+        const auto chain = _propertyChains.find(property);
+        if (chain != _propertyChains.end())
+            for (const _PropertyRevision &revision : chain->second)
+                turnOff(_stage->GetPrimAtPath(revision.moverPath));
+        return overrides;
+    }
+    const UsdPrim rig = _stage->GetPrimAtPath(_rigPath);
+    if (!rig)
+        return overrides;
+    for (const UsdPrim &prim : UsdPrimRange(rig)) {
+        SdfPathVector moved;
+        if (const UsdRelationship rel = prim.GetRelationship(_movesRel))
+            rel.GetTargets(&moved);
+        if (std::find(moved.begin(), moved.end(), property) != moved.end())
+            turnOff(prim);
+    }
+    return overrides;
+}
+
 void
 RigExecRigEvaluator::SetInteractiveOverrides(
     std::vector<RigExecValueOverride> overrides)
@@ -423,6 +505,7 @@ RigExecRigEvaluator::SetInteractiveOverrides(
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, &overrides);
     });
+    _generationStands = false;
     _interactiveOverrides = std::move(overrides);
     _RebuildValueInputs();
     // The static-input cache is NOT dropped here. A manipulator calls this on
@@ -457,12 +540,59 @@ RigExecRigEvaluator::ClearInteractiveOverrides()
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.InteractiveOverridesChanging(*this, nullptr);
     });
+    _generationStands = false;
     _interactiveOverrides.clear();
     _RebuildValueInputs();
     // Both halves of a drag treat the caches the same way. The static-input
     // cache is kept on the way out for the same reasons it is kept on the
     // way in (see SetInteractiveOverrides): it never holds an override, so
     // there is nothing of the drag's in it to forget.
+}
+
+void
+RigExecRigEvaluator::SetHeldEdits(std::vector<RigExecHeldEdit> edits)
+{
+    _AssertOwnerThread();
+    _Notify([&](RigExecEvaluationObserver &observer) {
+        observer.HeldEditsChanging(*this, edits);
+    });
+    if (edits == _heldEdits)
+        return;
+    _generationStands = false;
+    _heldEdits = std::move(edits);
+    // Now, for whoever snapshots the program next; one an edit has yet to
+    // reach takes them when it is settled.
+    if (!_rigState.StructureDirty())
+        _PlaceHeldEdits();
+}
+
+std::vector<std::string>
+RigExecRigEvaluator::GetHeldEditRefusals() const
+{
+    // One that stands clean was handed the list when it was set.
+    const auto &held = _bakedProgram ? _bakedProgram->_impl->held : nullptr;
+    if (!held || _programState.Stale() || _rigState.StructureDirty())
+        return {};
+    return held->refused;
+}
+
+void
+RigExecRigEvaluator::_PlaceHeldEdits(bool built)
+{
+    if (!_bakedProgram || _programState.Stale())
+        return;
+    std::vector<SdfPath> changed;
+    const bool placed = RigExecBakedPlaceHeldEdits(
+        _bakedProgram->_impl.get(), _heldEdits, _StageNotices(), &changed);
+    if (!placed) {
+        _programState.Transition(_ProgramState::Edge::NoticeStaled);
+        _bakedProgram->BumpProgramStamp();
+    }
+    if (built || changed.empty())
+        return;
+    ++_stageEditSerial;
+    ++_heldEditChanges;
+    _NoteValueEdit(std::move(changed));
 }
 
 void
@@ -502,6 +632,7 @@ RigExecRigEvaluator::SetUpstreamInputs(std::vector<RigExecValueOverride> inputs)
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.UpstreamInputsChanging(*this, inputs);
     });
+    _generationStands = false;
     _upstreamRequested = std::move(inputs);
     _AdmitUpstreamInputs();
 }

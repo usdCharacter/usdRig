@@ -1,6 +1,7 @@
 // Exact frame-input and compiled rig constant fingerprints.
 
 #include "rigExec/internal/compiledProgram.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/internal/pathText.h"
@@ -294,6 +295,8 @@ RigExecFrameCacheCompiledRigSignature(const RigExecRigEvaluator &evaluator)
     }
     const uint64_t builds = uint64_t(evaluator.GetBakedProgramBuildCount());
     h = _HashBytes(h, &builds, sizeof(builds));
+    const uint64_t splices = uint64_t(evaluator.GetBakedProgramSpliceCount());
+    h = _HashBytes(h, &splices, sizeof(splices));
     // Structure only: the binding-table shapes, never the
     // constant values. A value patch moves the constant digest the
     // control half folds -- not this -- so it opens a new key namespace
@@ -321,8 +324,8 @@ RigExecFrameCacheCompiledRigSignature(const RigExecRigEvaluator &evaluator)
 uint64_t
 RigExecCompiledProgram::GetConstantDigest() const noexcept
 {
-    // Exactly the fields RigExecProgramAvarPatch writes, plus the table it
-    // keeps beside them: per-binding constants and varying flags, the
+    // The content RigExecBakedApplyRepins replaced, and exactly the fields
+    // RigExecProgramAvarPatch writes, plus the table it keeps beside them: per-binding constants and varying flags, the
     // promoted set, the varying count, and the constant table. Working
     // state (avars, lastAvars) is history, not region, and is excluded --
     // it converges on the next run whatever the snapshot holds.
@@ -342,7 +345,13 @@ RigExecCompiledProgram::GetConstantDigest() const noexcept
     for (size_t promoted : _compiled->promotedAvars) {
         h = _HashBytes(h, &promoted, sizeof(promoted));
     }
-    return h;
+    // The painted arrays edits replaced, which no sampled input holds.
+    const uint64_t replaced =
+        _compiled->replacedValues ? _compiled->replacedValues->digest : 0;
+    h = _HashBytes(h, &replaced, sizeof(replaced));
+    // Nor the held ones it looks up each frame.
+    const uint64_t held = _compiled->held ? _compiled->held->lookedUp : 0;
+    return held ? _HashBytes(h, &held, sizeof(held)) : h;
 }
 
 uint64_t
@@ -394,6 +403,11 @@ RigExecCaptureFrozenAvarPatch(
     const RigExecBakedProgramImpl &L =
         rigExec::RigExecBakedProgramAccess::StepGraph(live);
     const RigExecBakedProgramImpl &S = *base.program;
+    // What a patch does not carry is as this very program holds it.
+    if (L.instance != base.source) {
+        return fail("another program was built since the snapshot: "
+                    "re-freeze, do not patch");
+    }
     // Live's avar slots, carried below, hold the upstream values its last
     // run placed; the copy keeps the snapshot's table as its history, so
     // the two must name the same table.
@@ -401,8 +415,13 @@ RigExecCaptureFrozenAvarPatch(
         return fail("upstream inputs moved since the snapshot: re-freeze, "
                     "do not patch");
     }
-    // The same program object, or at least the same shape: a rebuild is
-    // re-frozen, never patched.
+    // The painted arrays an edit replaced live in the copy's revisions and
+    // run state, which a patch does not carry.
+    if (L.replacedValues != S.replacedValues) {
+        return fail("a captured array was replaced since the snapshot: "
+                    "re-freeze, do not patch");
+    }
+    // Edits in place keep the shape.
     if (S.avarConstantBindings.size() != L.avarConstantBindings.size() ||
         S.avarConstants.size() != L.avarConstants.size()) {
         return fail("avar region changed shape: re-freeze, do not patch");
@@ -451,6 +470,7 @@ RigExecApplyFrozenAvarPatch(const RigExecFrozenProgram &base,
     auto snapshot = std::make_shared<RigExecFrozenProgram>();
     snapshot->program = base.program;
     snapshot->bindings = base.bindings;
+    snapshot->source = base.source;
     auto edits = std::make_shared<RigExecFrozenAvarPatch>(patch);
     edits->basis = snapshot.get();
     snapshot->avarPatch = std::move(edits);

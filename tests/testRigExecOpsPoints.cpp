@@ -5715,7 +5715,40 @@ TestBuildTimeChecks()
     CHECK(evaluator->SetInput(indices, &outside));
     CHECK(!evaluator->Evaluate(&error));
     CHECK(Contains(error, "an index is outside the influences"));
+    // Each wrong value by itself, wherever it stands; a zero of either sign
+    // and the largest weight are right.
+    for (const int bad : {-1, INT32_MIN, 2, INT32_MAX})
+        for (const size_t at : {size_t(0), n - 1}) {
+            std::vector<int> values(n, 1);
+            values[at] = bad;
+            const auto array = ToArray(values);
+            CHECK(evaluator->SetInput(indices, &array));
+            error.clear();
+            CHECK(!evaluator->Evaluate(&error));
+            CHECK(Contains(error, "an index is outside the influences"));
+        }
     CHECK(evaluator->SetInput(indices, &zeros));
+    using Limits = std::numeric_limits<float>;
+    for (const float bad :
+         {-1.0f, -Limits::denorm_min(), Limits::infinity(), -Limits::infinity(),
+          Limits::quiet_NaN(), -Limits::quiet_NaN()})
+        for (const size_t at : {size_t(0), n - 1}) {
+            std::vector<float> values(n, 1.0f);
+            values[at] = bad;
+            const auto array = ToArray(values);
+            CHECK(evaluator->SetInput(weights, &array));
+            error.clear();
+            CHECK(!evaluator->Evaluate(&error));
+            CHECK(Contains(error, "weights must be finite and non-negative"));
+        }
+    std::vector<float> right(n, 1.0f);
+    right[0] = -0.0f;
+    right[1] = Limits::max();
+    right[2] = Limits::denorm_min();
+    const auto rightArray = ToArray(right);
+    CHECK(evaluator->SetInput(weights, &rightArray));
+    CHECK(evaluator->Evaluate(&error));
+    CHECK(evaluator->SetInput(weights, &weightArray));
     CHECK(evaluator->SetInput(envelope, &shortEnvelope));
     CHECK(!evaluator->Evaluate(&error));
     CHECK(Contains(error, "envelope length differs from the points"));

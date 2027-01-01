@@ -142,6 +142,8 @@ Handler()
     h.singleTarget = true;
     h.bind = &Bind;
     h.validate = &Validate;
+    h.staticAttributes = {_wrinkle->rest, _wrinkle->topology,
+                          _wrinkle->pinPoints};
     h.oracle = &Oracle;
     return h;
 }

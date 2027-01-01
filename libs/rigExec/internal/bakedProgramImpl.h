@@ -95,8 +95,13 @@
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
+namespace rigExecOps {
+struct BlendShapePayload;
+}
+
 namespace rigExec {
 
+class RigExecCompileMemo;
 class RigExecRigEvaluator;
 struct RigExecRigPose;
 struct RigExecHeadLeafConstants;
@@ -358,6 +363,19 @@ RigExecBakedRead(const RigExecBakedInput<T> &input,
     return value;
 }
 
+/// What a RigExecPartialEvaluation runs: some of the canonical ops, closed
+/// under predecessors, and what of the program's state they read. The rest is
+/// neither compared nor published, and holds what the last generation left.
+struct RigExecBakedPart {
+    std::vector<char> ops;
+    /// Of RigExecBakedSourceLeafIndex::alwaysEntries, the path leaves one of
+    /// them keys. The others hold what the stage says at the time, as do the
+    /// operation values without a writer, but for the provider leaves.
+    std::vector<uint32_t> sourceEntries;
+    /// Whether one of them resolves a weight object.
+    bool weights = false;
+};
+
 // Sampled leaves.
 // One leaf per binding frozenDetail::_ForEachPatchableInput visits, numbered
 // in its order. RigExecBakedSampleLeaves fills them on the owning thread
@@ -479,6 +497,11 @@ struct RigExecBakedSparseInputs {
     /// Per leaf id, the pass stamp that last visited it.
     std::vector<uint64_t> visited;
     uint64_t pass = 0;
+};
+
+/// Per index, the paths only blend channels put there and how many times.
+struct RigExecBakedOwnedPaths {
+    std::map<SdfPath, int> rebuild, named, prims, routed;
 };
 
 struct RigExecBakedGeomRevision {
@@ -834,10 +857,10 @@ struct RigExecBakedGeomRevision {
     uint64_t deltasVersion = 0;
 };
 
-struct RigExecBakedGeomChain {
+/// What a geometry chain holds besides its revisions and derived targets.
+struct RigExecBakedGeomChainFacts {
     SdfPath target;
     UsdAttributeQuery baseQuery;
-    std::vector<RigExecBakedGeomRevision> revisions;
     VtVec3fArray sampledBase;
     bool sampledHaveBase = false;
     VtVec3fArray lastBase;
@@ -872,34 +895,6 @@ struct RigExecBakedGeomChain {
     std::vector<RigExecGroupState<GfVec3f>> baseGroups;
     /// ChainStatus: the group ids `result` and `spare` were gathered from.
     std::vector<RigExecGroupSource> resultIds, spareIds;
-    // Derived maintenance reads this chain's FINAL points.
-    struct Derived {
-        SdfPath target;
-        /// `target` spelled at Build, for the body's diagnostic.
-        std::string targetText;
-        UsdAttributeQuery baseQuery;
-        RigExecBakedGeomRevision revision;
-        VtVec3fArray sampledBase;
-        bool sampledHaveBase = false;
-        VtVec3fArray lastBase;
-        VtVec3fArray result;
-        /// The other half of the published double buffer; see the
-        /// chain's.
-        VtVec3fArray spare;
-        /// DerivedOut's content version of `result`, as the chain's.
-        uint64_t resultVersion = 0;
-        bool haveResult = false;
-        /// As the chain's, read by the prologue.
-        bool haveBase = false;
-        bool baseDirty = false;
-        /// A surface projector target (RigExecIsDerivedMatrixOp): no
-        /// authored base, and a MATRIX published in place of a vec3f
-        /// array -- when this run measured one or its ray missed.
-        bool matrixTarget = false;
-        RrMat4d matrix{1};
-        bool haveMatrix = false;
-    };
-    std::vector<Derived> derived;
     /// The first revision has no Revision-form weight field (Build state):
     /// the head of the op chain holding that revision samples the base;
     /// otherwise that field does.
@@ -982,6 +977,39 @@ struct RigExecBakedGeomChain {
     std::vector<int32_t> gpuExtentSample;
     uint64_t gpuExtentSerial = 0;
     uint64_t gpuExtentBaseVersion = ~uint64_t(0);
+};
+
+/// A geometry chain: its facts, and what a freeze copies one by one.
+struct RigExecBakedGeomChain : RigExecBakedGeomChainFacts {
+    std::vector<RigExecBakedGeomRevision> revisions;
+    // Derived maintenance reads this chain's FINAL points.
+    struct Derived {
+        SdfPath target;
+        /// `target` spelled at Build, for the body's diagnostic.
+        std::string targetText;
+        UsdAttributeQuery baseQuery;
+        RigExecBakedGeomRevision revision;
+        VtVec3fArray sampledBase;
+        bool sampledHaveBase = false;
+        VtVec3fArray lastBase;
+        VtVec3fArray result;
+        /// The other half of the published double buffer; see the
+        /// chain's.
+        VtVec3fArray spare;
+        /// DerivedOut's content version of `result`, as the chain's.
+        uint64_t resultVersion = 0;
+        bool haveResult = false;
+        /// As the chain's, read by the prologue.
+        bool haveBase = false;
+        bool baseDirty = false;
+        /// A surface projector target (RigExecIsDerivedMatrixOp): no
+        /// authored base, and a MATRIX published in place of a vec3f
+        /// array -- when this run measured one or its ray missed.
+        bool matrixTarget = false;
+        RrMat4d matrix{1};
+        bool haveMatrix = false;
+    };
+    std::vector<Derived> derived;
 };
 
 struct RigExecBakedWeightObject {
@@ -1097,6 +1125,64 @@ struct RigExecBakedOpProgram {
     std::shared_ptr<const RigExecRigDesc> desc;
     eval::OpMatchOutputs matchOutputs;
     bool useSimd = true;
+    /// The program a splice copied this one from, kept because the run state
+    /// points at its group bounds and constants. Null for one Build made.
+    std::shared_ptr<const RigExecBakedOpProgram> stateOf;
+};
+
+/// Whose captured array a property holds (bakedRepins.h): a Range skin's
+/// joint weights and indices or a blend sample's offsets and point indices or
+/// target points, by chain and revision; or a static weight's values and indices, \p revision
+/// the weight object.
+struct RigExecBakedPinnedValue {
+    enum class Kind : uint8_t { Skin, BlendSample, StaticWeight };
+    Kind kind = Kind::Skin;
+    int chain = -1;
+    int revision = -1;
+    int channel = -1;
+    int sample = -1;
+    bool operator==(const RigExecBakedPinnedValue &o) const
+    {
+        return kind == o.kind && chain == o.chain && revision == o.revision &&
+               channel == o.channel && sample == o.sample;
+    }
+};
+
+/// The skin arrays an edit was last judged by, and the verdict.
+struct RigExecBakedJudgedSkin {
+    RigExecBakedPinnedValue owner;
+    int size = 0;
+    VtIntArray held;
+    VtFloatArray weights;
+    VtIntArray indices;
+    std::vector<std::pair<int, int>> influences;
+    bool sameIndices = false;
+    bool ok = false;
+};
+
+struct RigExecBakedHeldEdits;
+struct RigExecBakedPatchedSkins;
+
+/// What value edits put in place of the op values Build captured: by
+/// constant (eval::OpStepLayout::constants), and the payloads of blend shape
+/// nodes; and the nodes reading any. Never written once a clone can hold it.
+struct RigExecBakedReplacedValues {
+    std::map<uint32_t, std::shared_ptr<const eval::OpConstantValue>> constants;
+    std::map<RigExecNodeId,
+             std::shared_ptr<const rigExecOps::BlendShapePayload>>
+        blends;
+    /// Influence slots per point, by Skin node.
+    std::map<RigExecNodeId, int32_t> elementSizes;
+    /// The operation of a property chain's node an edit bound, by node.
+    std::map<RigExecNodeId, uint32_t> mathOps;
+    std::set<RigExecNodeId> nodes;
+    /// What tells the arrays standing from the ones Build captured, by
+    /// content: 0 where they are the same, so an undone edit reads as none.
+    /// Frame cache keys fold it (GetConstantDigest).
+    uint64_t digest = 0;
+    /// After a replacement that failed: what the run may still read until
+    /// the rebuild.
+    std::shared_ptr<const RigExecBakedReplacedValues> before;
 };
 
 enum class RigExecBakedOpFamily : uint8_t {
@@ -1182,6 +1268,13 @@ struct RigExecBakedOpInjection {
     std::vector<eval::OpHostOutput> hostOutputs;
     std::vector<std::pair<std::string, RigExecOutputId>> outputs;
 };
+
+inline uint64_t
+RigExecBakedNextInstance()
+{
+    static std::atomic<uint64_t> last{0};
+    return ++last;
+}
 
 struct RigExecBakedProgramImpl {
     using ConstraintArrays = RigExecBakedConstraintArray;
@@ -1386,6 +1479,16 @@ struct RigExecBakedProgramImpl {
     std::vector<int> interveningSlots;
     std::vector<SdfPath> interveningAnchors;
     std::vector<int> interveningOf;
+    /// What the run last wrote of them (_SampleIntervening) was read at; never
+    /// cloned.
+    struct InterveningSample {
+        bool written = false;
+        UsdTimeCode time;
+        uint64_t stamp = 0, spliceSerial = 0, serial = 0;
+    };
+    InterveningSample interveningSample;
+    /// How often it wrote them since Build. Test observable.
+    uint64_t interveningSamples = 0;
     /// True when any channel of any ladder is read per frame. False is the
     /// ordinary rig, and it is what keeps the recompute off the frame path.
     bool ladderVarying = false;
@@ -1456,6 +1559,7 @@ struct RigExecBakedProgramImpl {
     std::vector<PoseInterpolator> poseInterpolators;
     /// Every weight property the interpolators publish, its value this run,
     /// and property path -> slot for the blend channel that reads one.
+    /// An empty path is room for a pose made later.
     std::vector<SdfPath> poseWeightPaths;
     std::vector<float> poseWeights;
     std::map<SdfPath, int> poseWeightIndex;
@@ -1571,6 +1675,11 @@ struct RigExecBakedProgramImpl {
     /// Set for a history tick: the masked graph runs, windowed bodies
     /// capture, and nothing is published.
     bool historyTick = false;
+    /// The op of opGraph that writes each operation value, or -1. Built by the
+    /// first RigExecPartialEvaluation of a compile, which empties it.
+    std::vector<int32_t> valueWriters;
+    /// Set while a RigExecPartialEvaluation runs. Nothing is published.
+    const RigExecBakedPart *part = nullptr;
     /// Per windowed op, written only by that op's body: the packet captured
     /// at this run's tick.
     std::vector<RigExecWindowPacketPtr> windowCaptures;
@@ -1698,6 +1807,8 @@ struct RigExecBakedProgramImpl {
     bool groupGates = true;
     /// The evaluator's role mode and export keep-set when Build ran.
     RigExecBakedRoleMode roleMode = RigExecBakedRoleMode::Live;
+    /// Whether Build kept room for poses made later (SetEditRoom).
+    bool editRoom = false;
     std::set<SdfPath> exportKeep;
     /// Export: the attribute paths the pins rest on (GetExportPinnedPaths).
     std::set<SdfPath> exportPinnedPaths;
@@ -1735,7 +1846,7 @@ struct RigExecBakedProgramImpl {
     /// Body reads counted under purityAudit. Relaxed, because nothing is
     /// published through it; the test thread reads it after the run joins.
     /// A copy or move starts at zero, so it does not make the program
-    /// immovable; _CloneImpl copies purityAudit and zeroes this, so a frozen
+    /// immovable; a clone copies purityAudit and zeroes this, so a frozen
     /// clone counts its own.
     struct PurityCounter {
         std::atomic<uint64_t> count{0};
@@ -1791,6 +1902,13 @@ struct RigExecBakedProgramImpl {
     /// and cleared, which the snapshot's own state has never seen.
     uint64_t valueEditSerial = 0;
     std::vector<uint64_t> editSerial;
+    /// RigExecBakedProgram::GetInstance. A clone has its own.
+    const uint64_t instance = RigExecBakedNextInstance();
+    /// Moves with every run, a partial evaluation's included, and with what
+    /// is placed for one: where it stands, no run wrote the program.
+    uint64_t runSerial = 0;
+    /// How many splices changed what the program reads (bakedSplice.h).
+    uint64_t spliceSerial = 0;
     /// Whether each chain's base read at all last run.
     std::vector<char> lastHaveBase;
     UsdTimeCode lastTime = UsdTimeCode::Default();
@@ -1962,7 +2080,34 @@ struct RigExecBakedProgramImpl {
     /// The op nodes the schedule runs, and this program's run of them; null
     /// without op nodes.
     std::shared_ptr<const RigExecBakedOpProgram> opProgram;
+    /// With edit room, copies of it for splices to write: what a splice
+    /// replaced comes back here, and is written again once no clone holds it.
+    /// None is of a clone.
+    std::vector<std::shared_ptr<RigExecBakedOpProgram>> spareOps;
     std::shared_ptr<eval::OpStepState> opState;
+    /// By pose interpolator: the state of the node it runs of its own, made
+    /// by its step. Never shared by a clone.
+    std::vector<std::shared_ptr<eval::OpStepState>> ownOpStates;
+    /// The properties whose captured arrays an edit replaces in place, each
+    /// under its owners; what has been replaced, null for nothing; and the
+    /// ops, ascending, the next run owes a replacement.
+    std::map<SdfPath, std::vector<RigExecBakedPinnedValue>> pinnedValues;
+    std::shared_ptr<const RigExecBakedReplacedValues> replacedValues;
+    std::vector<uint32_t> repinSeeds;
+    /// The edits a caller holds on the program (bakedHeldEdits.h); null for
+    /// none.
+    std::shared_ptr<const RigExecBakedHeldEdits> held;
+    /// A replacement since they were placed may have put the stage's arrays
+    /// back.
+    bool heldOwed = false;
+    /// What edits of a skin's rows write again (bakedRepins.h); null before
+    /// the first, and in a clone.
+    std::shared_ptr<RigExecBakedPatchedSkins> patchedSkins;
+    /// Notice-only memo, written on the owning thread.
+    mutable RigExecBakedJudgedSkin judgedSkin;
+    /// The skins, with the points they move, that an edit left with weights
+    /// below zero by rounding: the author is told once of each.
+    std::map<SdfPath, SdfPath> roundedSkins;
     /// RIGEXEC_VERIFY_CHAIN_VERSIONS, read at compile. After a run, the
     /// owner rebuilds each published point-version key over the points'
     /// bytes (RigExecBakedChainContentKey) and checks the two told the same
@@ -2061,9 +2206,18 @@ struct RigExecBakedProgramImpl {
     // dial, and the undo that takes it away -- is a value edit, routed like
     // one (_LiveInputResync), not a change of structure.
     std::set<SdfPath> liveInputPaths;
+    // The keyed attribute a connected input's query is pinned to. A time
+    // sample edit that leaves it keyed is answered by the query, as it is
+    // for an unconnected keyed input; any other change to it re-decides
+    // the walk.
+    std::set<SdfPath> pinnedQueryPaths;
     std::set<SdfPath> sourceBackedPaths;
     std::set<SdfPath> named;
     std::set<SdfPath> prims;
+    /// What blend channels alone put into `rebuild`, `named`, `prims` and
+    /// `resolvedRoutedPrims`, with how often: a splice that drops a channel
+    /// drops the paths nothing else asked about.
+    RigExecBakedOwnedPaths channelPaths;
     std::set<SdfPath> xformPrims;
 
     // One flag per registered input; see RigExecBakedRead. Kept as a dense
@@ -2072,6 +2226,10 @@ struct RigExecBakedProgramImpl {
     std::vector<char> overridden;
     /// Property path -> the inputs reading it, for the placeable case.
     std::map<SdfPath, std::vector<int>> overridableInputs;
+    /// Per override number: its binding was bound to a query that no source
+    /// backs (RigExecBakedProgram::ReselectQueries goes through the bindings
+    /// only for one that was).
+    std::vector<char> queriedOverrides;
 
     /// The sampled leaves (RigExecBakedNumberLeaves, RigExecBakedSampleLeaves).
     /// Prologue state: the sampler writes them before the region, on the
@@ -2118,6 +2276,8 @@ struct RigExecBakedProgramImpl {
     /// `leafRefs.size() + i` is entry i, filed in `leafByPath` under every
     /// path its read can reach.
     std::vector<RigExecBakedPathLeafRef> pathLeafRefs;
+    /// The entries of `pathLeafRefs` that name no owner yet.
+    std::vector<uint32_t> sparePathLeaves;
     /// The chain results the path leaves last compared against, and a serial
     /// that moves whenever they differ from the run's (a path leaf whose
     /// sample saw another serial re-reads).
@@ -2212,6 +2372,10 @@ struct RigExecBakedProgramImpl {
     /// version is not one buffer.
     std::vector<std::vector<GfVec3f>> chainVersionGather;
     std::vector<RigExecBakedHeadLeaf> headLeaves;
+    /// Where each of them is, by path and type, from the first splice that
+    /// binds a walk on (bakedProperties.cpp): absent until then, and made
+    /// anew when it does not hold as many as there are.
+    std::shared_ptr<std::map<std::pair<SdfPath, int>, uint32_t>> headLeafOf;
     /// Every path a head op reads an override at, and its slot.
     std::map<SdfPath, uint32_t> headOverrideSlots;
     /// The same slots keyed as an override names its property, (prim,
@@ -2277,10 +2441,6 @@ struct RigExecBakedProgramImpl {
     /// every memoized leaf and check it, and the vector's digest, against
     /// the unmemoized answer.
     bool verifyFrozenStatic = false;
-    /// RIGEXEC_VERIFY_CLONE_KEYS, read by RigExecFreezeProgram: an inherited
-    /// clone verdict is also computed and a disagreement counted here.
-    bool verifyCloneKeys = false;
-    size_t cloneVerdictMismatches = 0;
     /// The reads after the head tier that a chain result or a record can
     /// answer (RigExecBakedReaderWalk), bound at Build; per walk, whether
     /// something it depends on moved this run (RigExecBakedNoteReaderWalks)
@@ -2488,6 +2648,9 @@ bool RigExecRevisionLeafHopsComplete(const RigExecRevisionLeafKey &key);
 /// Fills `overridePathsSorted` from `*interactiveOverrides`. Owner thread,
 /// first thing in Run's prologue. (bakedGeometry.cpp)
 void RigExecBakedPrepareOverridePaths(RigExecBakedProgramImpl *program);
+/// Whether a reader of resolved inputs reaches \p path through connections.
+bool RigExecBakedConnectionReaches(const RigExecBakedProgramImpl &B,
+                                   const SdfPath &path);
 
 /// Numbers one leaf per binding _ForEachPatchableInput visits, in its order,
 /// seeded with the binding's constant, and files each under every path
@@ -2502,7 +2665,8 @@ GfMatrix4d RigExecBakedProviderParentRaw(const RigExecBakedProgramImpl &,
 bool RigExecBakedBuildSpaces(
     RigExecBakedProgramImpl *program, UsdTimeCode capture, std::string *error,
     const std::shared_ptr<const RigExecSceneDescriptors> &scene,
-    const UsdStageWeakPtr &sceneStage, uint64_t sceneSerial);
+    const UsdStageWeakPtr &sceneStage, uint64_t sceneSerial,
+    RigExecCompileMemo *memo);
 bool RigExecBakedBindOwnPropertySpaces(RigExecBakedProgramImpl *program,
                                        std::string *error);
 /// Build, once every non-provider step and cross-domain read is declared and
@@ -2541,6 +2705,44 @@ eval::spaces::ProviderProducers
 RigExecBakedProviderProducers(const RigExecBakedProgramImpl &program);
 
 void RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program);
+
+/// Declares \p key among the \p leaves of a numbered program, taking a spare
+/// key where there is one, bound to the stage and owing a sample. Its number.
+int RigExecBakedAddPathLeaf(const UsdStageRefPtr &stage,
+                            RigExecBakedPathLeaves *leaves,
+                            RigExecRevisionLeafKey key);
+
+/// Has key \p key of \p leaves read nothing, and spares it.
+void RigExecBakedDropPathLeaf(RigExecBakedPathLeaves *leaves, int key);
+
+/// The blend channel of \p input as the binding \p bound has it: its stage
+/// handles and the paths its bake asked about, no leaves yet.
+RigExecBakedGeomBlendChannel
+RigExecBakedBakeBlendChannel(const RigExecBakedProgramImpl &program,
+                             const RigExecRevisionBinding &bound,
+                             const SdfPath &input);
+
+/// Declares the leaves \p channel reads through \p add, which returns the
+/// number of the key given it.
+void RigExecBakedDeclareBlendLeaves(
+    RigExecBakedGeomBlendChannel *channel,
+    const std::function<int(RigExecRevisionLeafKey)> &add);
+
+/// Files \p paths in the program's invalidation index, or takes away what
+/// nothing else asked about.
+void RigExecBakedFileChannelPaths(RigExecBakedProgramImpl *program,
+                                  const RigExecBakedChannelPaths &paths);
+void RigExecBakedUnfileChannelPaths(RigExecBakedProgramImpl *program,
+                                    const RigExecBakedChannelPaths &paths);
+
+/// Keys channel \p c, new to the op blend shape \p revision of \p chain:
+/// its op samples, pins and vertex groups. False when a sample would be
+/// looked up each frame or Build would refuse it.
+bool
+RigExecBakedKeyBlendChannel(const RigExecBakedProgramImpl &program,
+                            const RigExecBakedProgramImpl::GeomChain &chain,
+                            RigExecBakedProgramImpl::GeomRevision *revision,
+                            size_t c);
 
 /// Resolves \p leaves' keys on \p stage at Build: each key's attribute, the
 /// paths its read can reach and whether it can move with the time; seeds
@@ -2681,6 +2883,12 @@ void RigExecBakedBuildPropertySteps(RigExecBakedProgramImpl *program);
 /// A head leaf is a raw stage value, so overrides and chain results never
 /// move it: the walk resolver reads those beside it. Owning thread,
 /// prologue only.
+/// Whether only head leaves read \p path, each an attribute that stands
+/// there with the type it had when the leaf was bound: a head leaf keeps no
+/// query, and whether it varies is settled again when an edit marks it.
+bool RigExecBakedReadByHeadLeaves(const RigExecBakedProgramImpl &program,
+                                  const SdfPath &path);
+
 void RigExecBakedSampleHeadLeaves(RigExecBakedProgramImpl *program,
                                   UsdTimeCode time, bool all);
 
@@ -2929,6 +3137,17 @@ std::string RigExecBakedConstraintFailure(const RigExecBakedProgramImpl &B,
 void RigExecBakedPlanComposeOps(RigExecBakedProgramImpl *program);
 /// The op node of compose family origin \p o (a pose walk origin), numbered
 /// \p o.
+/// Adds pose interpolator \p object as node \p node of \p builder.
+bool RigExecBakedAddInterpolatorOp(const RigExecBakedProgramImpl &B,
+                                   RigExecRigDescBuilder *builder,
+                                   eval::OpStepLayout *layout, size_t node,
+                                   uint32_t object, std::string *error);
+/// Makes the one-node program of pose interpolator \p object
+/// (RigExecBakedPoseInterpolator::own).
+bool
+RigExecBakedOwnInterpolator(const RigExecBakedProgramImpl &B, size_t object,
+                            std::shared_ptr<const RigExecBakedOpProgram> *own,
+                            std::string *error);
 bool RigExecBakedAddComposeOp(const RigExecBakedProgramImpl &B,
                               RigExecRigDescBuilder *builder,
                               eval::OpStepLayout *layout, size_t o,
@@ -3268,12 +3487,16 @@ struct RigExecBakedProgramSink {
     {
         program->liveInputPaths.insert(path);
     }
+    void Pinned(const SdfPath &path)
+    {
+        program->pinnedQueryPaths.insert(path);
+    }
 };
 
 /// The parallel sink: one chunk's facts, gathered on whichever thread runs
 /// the chunk and touching nothing shared.
 struct RigExecBakedCommitShard {
-    SdfPathVector prims, named, rebuild, folded, live;
+    SdfPathVector prims, named, rebuild, folded, live, pinned;
     /// (path, number RELATIVE to the chunk's first) per overridable walk
     /// step, in the order the program sink would have appended them.
     std::vector<std::pair<SdfPath, int>> overridable;
@@ -3314,6 +3537,10 @@ struct RigExecBakedCommitShard {
     void Live(const SdfPath &path)
     {
         live.push_back(path);
+    }
+    void Pinned(const SdfPath &path)
+    {
+        pinned.push_back(path);
     }
 
     /// Sorts and dedups the four path vectors, and sorts `overridable` by
@@ -3396,8 +3623,15 @@ RigExecBakedRecordBind(Sink *sink, const UsdPrim &prim, const TfToken &name,
         }
         return;
     }
+    const SdfPath pinned = input->varying && input->query.IsValid()
+                               ? input->query.GetAttribute().GetPath()
+                               : SdfPath();
     for (const SdfPath &path : walk) {
-        sink->Rebuild(path);
+        if (path == pinned) {
+            sink->Pinned(path);
+        } else {
+            sink->Rebuild(path);
+        }
     }
 }
 
@@ -3438,10 +3672,10 @@ bool RigExecBakedRunOpBatchNodes(RigExecBakedProgramImpl *program,
                                  RigExecBakedStep *const *steps, size_t count);
 void RigExecBakedPublishOpOutputs(const RigExecBakedProgramImpl &program,
                                   RigExecRigPose *pose);
-/// A clone's own run of the source's op nodes, pointed at the clone.
-bool RigExecBakedCloneOpState(const RigExecBakedProgramImpl &source,
-                              RigExecBakedProgramImpl *clone,
-                              std::string *error);
+/// A new run of \p program's op nodes at the values edits left them, that has
+/// run none of them.
+bool RigExecBakedMakeOpState(RigExecBakedProgramImpl *program,
+                             std::string *error);
 /// Op value \p slot's version in \p domain (OpValue or OpGroupValue).
 bool RigExecBakedOpValueVersion(const RigExecBakedProgramImpl &program,
                                 RigExecBakedSlotDomain domain, uint32_t slot,
@@ -4006,6 +4240,13 @@ RigExecBakedDescribePropertyChains(
 /// re-running the walk for either.
 void RigExecBakedDeclareInputDependencies(RigExecBakedProgramImpl *program);
 
+/// Puts the arrays \p program holds (bakedHeldEdits.h) where \p scene captured
+/// the stage's.
+void RigExecBakedHoldInOracle(const RigExecBakedProgramImpl &program,
+                              RigExecOracleScene *scene);
+void RigExecBakedHoldInOracle(const RigExecBakedProgramImpl &program,
+                              RigExecWeightReferenceContext *weight);
+
 struct RigExecBakedLadderTables {
     std::vector<RrMat4r> restM;
     std::vector<std::array<RrVec3r, 4>> restPts;
@@ -4263,6 +4504,10 @@ struct RigExecBakedProgramAccess {
 };
 
 /// Test-only access to evaluator state a baked run must not touch.
+/// One line per table of what Build made (RIGEXEC_BAKED_PROGRAM_DIGEST):
+/// equal lines, equal tables.
+std::string RigExecBakedProgramDigest(const RigExecBakedProgramImpl &B);
+
 struct RigExecBakedProgramTesting {
     /// Enables live per-operation exec witnesses. Build and Evaluate are
     /// owning-thread operations; native bodies only copy their bound values.
@@ -4335,9 +4580,11 @@ bool RigExecBakedStoreRevisionEnabled(RigExecBakedProgramImpl &B, uint32_t id,
 void RigExecBakedLookupGroups(const RigExecBakedProgramImpl &B,
                               const eval::OpLookup &lookup,
                               const uint32_t **groups, size_t *count);
-/// Exact captured current API4 input heads and connection hops. No stage access.
-bool RigExecBakedHasExternalInputRoute(const RigExecBakedProgramImpl &,
-                                       const SdfPath &);
+/// Whether an external mover's input or a projector's shader dial reads the
+/// path, itself or over a connection, through the resolved inputs. No stage
+/// access.
+bool RigExecBakedHasMoverInputRoute(const RigExecBakedProgramImpl &,
+                                    const SdfPath &);
 const std::vector<VtValue> &
 RigExecBakedResolvePathLeaves(const RigExecBakedProgramImpl &,
                               const RigExecBakedPathLeaves &);

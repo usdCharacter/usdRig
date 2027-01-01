@@ -54,6 +54,30 @@ RigExecDispatchCaptureSceneDescriptors(
 }
 
 bool
+RigExecDispatchRecaptureSceneDescriptors(
+    const UsdStageRefPtr &stage, const SdfPath &rigRoot,
+    const std::vector<UsdTimeCode> &identities, const RigExecSceneEdits &edits,
+    RigExecSceneDescriptors *scene, RigExecSceneRecapture *done,
+    std::string *error)
+{
+    return Dispatch(&RigExecSceneHooks::recapture, error, stage, rigRoot,
+                    identities, edits, scene, done, error);
+}
+
+bool
+RigExecDispatchCaptureScenePrims(const UsdStageRefPtr &stage,
+                                 const SdfPath &rigRoot,
+                                 const std::vector<UsdTimeCode> &identities,
+                                 const std::set<SdfPath> &prims,
+                                 const std::set<SdfPath> &nodes,
+                                 RigExecSceneDescriptors *result,
+                                 std::string *error)
+{
+    return Dispatch(&RigExecSceneHooks::capturePrims, error, stage, rigRoot,
+                    identities, prims, nodes, result, error);
+}
+
+bool
 RigExecDispatchTranslateScenePoseInterpolator(
     const RigExecSceneDescriptors &scene, const SdfPath &path,
     RigExecScenePoseInterpolatorDescriptor *descriptor, std::string *error)

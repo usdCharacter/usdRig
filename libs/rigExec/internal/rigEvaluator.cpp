@@ -1,6 +1,8 @@
 // Lifecycle, compiled program ownership, and generation dispatch.
 
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/internal/parallel.h"
@@ -46,12 +48,31 @@ _RetireBakedProgram(std::unique_ptr<RigExecBakedProgram> retiring)
     WorkRunDetachedTask(_ProgramRetirement{std::move(retiring)});
 }
 
+struct _EvaluatorRetirement {
+    mutable std::unique_ptr<RigExecRigEvaluator> evaluator;
+    void operator()() const
+    {
+        evaluator.reset();
+    }
+};
+
 } // namespace
+
+void
+RigExecRetireEvaluator(std::unique_ptr<RigExecRigEvaluator> retiring)
+{
+    retiring->UseFromAnyThread();
+    retiring->ReleaseStage();
+    if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive()) {
+        WorkRunDetachedTask(_EvaluatorRetirement{std::move(retiring)});
+    }
+}
 
 RigExecRigEvaluator::RigExecRigEvaluator(const UsdStageRefPtr &stage,
                                          const SdfPath &rigPath)
     : _stage(stage), _rigPath(rigPath),
-      _restInputNames(evaluatorDetail::_MakeRestInputNames())
+      _restInputNames(evaluatorDetail::_MakeRestInputNames()),
+      _compileMemo(std::make_unique<RigExecCompileMemo>())
 {
     if (gObserverFactory)
         gObserverFactory(*this);
@@ -74,6 +95,22 @@ RigExecRigEvaluator::~RigExecRigEvaluator()
 }
 
 void
+RigExecRigEvaluator::ReleaseStage()
+{
+    if (_released)
+        return;
+    _AssertOwnerThread();
+    // They may listen to the stage and hold its layers.
+    _observers.clear();
+    TfNotice::Revoke(_noticeKey);
+    if (_bakedProgram)
+        _bakedProgram->ReleaseStageReferences();
+    _compileMemo->ReleaseStage();
+    _stage.Reset();
+    _released = true;
+}
+
+void
 RigExecSetEvaluationObserverFactory(RigExecEvaluationObserverFactory factory)
 {
     gObserverFactory = factory;
@@ -88,9 +125,35 @@ RigExecRigEvaluator::AddEvaluationObserver(
         _observers.push_back(std::move(observer));
 }
 
+RigExecRigEvaluator::_Entry::_Entry(RigExecRigEvaluator *evaluator)
+    : _evaluator(evaluator)
+{
+    const std::thread::id mine = std::this_thread::get_id();
+    std::thread::id held;
+    if (evaluator->_inCall.compare_exchange_strong(held, mine))
+        _entered = true;
+    else if (held != mine)
+        refused = "another thread is evaluating this rig: its calls have to "
+                  "be made one at a time";
+    if (!refused && evaluator->_released)
+        refused = "the evaluator let go of its stage (ReleaseStage)";
+}
+
+RigExecRigEvaluator::_Entry::~_Entry()
+{
+    if (_entered)
+        _evaluator->_inCall.store(std::thread::id());
+}
+
 RigExecRigPose
 RigExecRigEvaluator::Evaluate(UsdTimeCode hostTime)
 {
+    const _Entry entry(this);
+    if (entry.refused) {
+        RigExecRigPose none;
+        none.diagnostics.push_back(entry.refused);
+        return none;
+    }
     _AssertOwnerThread();
     const RigExecTicks ticks = RigExecTicksOf(hostTime);
     const UsdTimeCode time = RigExecTimeCodeOf(ticks);
@@ -141,6 +204,17 @@ RigExecRigEvaluator::SetBakedRoleMode(RigExecBakedRoleMode mode,
     _programState.Transition(_ProgramState::Edge::Staled);
 }
 
+void
+RigExecRigEvaluator::SetEditRoom(bool room)
+{
+    _AssertOwnerThread();
+    if (room == _editRoom) {
+        return;
+    }
+    _editRoom = room;
+    _programState.Transition(_ProgramState::Edge::Staled);
+}
+
 RigExecScopedBakedRoleMode::RigExecScopedBakedRoleMode(
     RigExecRigEvaluator &evaluator, RigExecBakedRoleMode mode,
     std::set<SdfPath> exportKeep)
@@ -170,6 +244,7 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
 {
     const UsdTimeCode time = RigExecTimeCodeOf(ticks);
     TF_PY_ALLOW_THREADS_IN_SCOPE();
+    _generationStands = false;
     _programState.Transition(_ProgramState::Edge::GenerationBegan);
     RIGEXEC_PROFILE_SCOPE_CAT(
         _profiler,
@@ -208,6 +283,7 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
         if (!_SettleCompiledRig(&pose.diagnostics))
             return pose;
     }
+    _PlaceHeldEdits();
     if (_programState.Stale()) {
         // A full structural recompile already published its own compiled rig reason.
         const bool restTransition =
@@ -244,6 +320,12 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
         unavailable();
         return pose;
     }
+    if (const auto &held = _bakedProgram->_impl->held)
+        for (size_t e = 0; e < held->refused.size(); ++e)
+            if (!held->refused[e].empty())
+                pose.diagnostics.push_back(
+                    "held edit " + held->edits[e].target.GetString() + ": " +
+                    held->refused[e] + "; ignored");
     // Places this generation's inputs on the standing program and runs it.
     // False with *placed false when it refuses the interactive inputs.
     const size_t diagnosticsBeforeRun = pose.diagnostics.size();
@@ -304,7 +386,11 @@ RigExecRigEvaluator::_EvaluateGeneration(RigExecTicks ticks)
     }
     _NoteWindowCaptures(time);
     ++_bakedGenerations;
+    _generationStands = true;
+    _generationSerial = _stageEditSerial;
     _programState.Transition(_ProgramState::Edge::Published);
+    if (_spliceUnverified)
+        _VerifySplice(time, pose);
     return pose;
 }
 
@@ -328,6 +414,9 @@ RigExecRigEvaluator::_RebuildBakedProgram(
     const uint64_t buildSerial = _stageEditSerial;
     // Preserve concrete compile-admission reasons for an invalid generation.
     std::vector<std::string> reasons;
+    if (outgoing) {
+        outgoing->ReleaseSceneDescriptors();
+    }
     _bakedProgram = RigExecBakedProgram::_BuildWithSceneCapture(
         this, &reasons, scene, sceneStage, sceneSerial);
     if (_bakedProgram) {
@@ -356,6 +445,7 @@ RigExecRigEvaluator::_RebuildBakedProgram(
     _programState.Transition(_ProgramState::Edge::RebuildEnded,
                              _bakedProgram != nullptr, buildSerial,
                              std::move(reasons));
+    _PlaceHeldEdits(true);
     // Last, once the replacement has taken what it adopts from it.
     _RetireBakedProgram(std::move(outgoing));
     _Notify([&](RigExecEvaluationObserver &observer) {

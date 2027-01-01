@@ -138,6 +138,7 @@ RigExecRigEvaluator::_CompilePoseConstraints(_CompileAttempt &attempt)
     // result, so a constraint whose mask lands here keeps masksStatic false.
     std::set<SdfPath> propertyRevisedTargets;
     for (const RigExecMoverRecord &mover : newMovers) {
+        RigExecPollStageReading();
         if (!RigExecIsPropertyMover(mover.schemaType)) {
             continue;
         }
@@ -146,6 +147,7 @@ RigExecRigEvaluator::_CompilePoseConstraints(_CompileAttempt &attempt)
         }
     }
     for (const RigExecMoverRecord &mover : newMovers) {
+        RigExecPollStageReading();
         // A matrix mover in the TRANSFORM domain is frame work. It deforms a
         // frame, and a frame is what the pose walk orders, what later movers
         // observe, and what gets published -- none of which the point graph

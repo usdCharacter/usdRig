@@ -170,6 +170,13 @@ RigExecRun::~RigExecRun()
         for (const RigExecAlignedBuffer &buffer : scratch[at])
             d.range.scratch.destroy(buffer.Data());
     }
+    for (size_t b = 0; b < hostPayloads.size(); ++b) {
+        const RigExecProgramBatch &batch = program->batches[b];
+        if (hostPayloads[b].Size())
+            for (uint32_t k = 0; k < batch.nodeCount; ++k)
+                OpOf(batch.op).payload.destroy(hostPayloads[b].Data() +
+                                               k * batch.payloadStride);
+    }
     for (size_t i = 0; i < hostGroupValues.size(); ++i) {
         const RigExecTypeDesc &t =
             TypeOf(program->slots[program->inputSlots[i]].type);
@@ -803,7 +810,9 @@ RigExecRun::_View(uint32_t b) const
     view.count = batch.nodeCount;
     view.active = active.data() + batch.firstNode;
     if (batch.payloadOffset != SIZE_MAX) {
-        view.payloads = program->payloads.Data() + batch.payloadOffset;
+        view.payloads = b < hostPayloads.size() && hostPayloads[b].Size()
+                            ? hostPayloads[b].Data()
+                            : program->payloads.Data() + batch.payloadOffset;
         view.payloadStride = batch.payloadStride;
     }
     if (batch.stateOffset != SIZE_MAX) {
@@ -1510,6 +1519,79 @@ RigExecRun::PointInput(uint32_t input, const void *value)
     const uint32_t slot = program->inputSlots[input];
     _PointReaders(slot, value ? value
                               : channel->Front() + program->slots[slot].offset);
+}
+
+bool
+RigExecRun::RevalidateNode(uint32_t node)
+{
+    if (node >= program->batchPosition.size())
+        return false;
+    validated[program->batchPosition[node]] = 0;
+    return true;
+}
+
+bool
+RigExecRun::SetPayload(uint32_t node, const void *payload)
+{
+    const RigExecProgram &p = *program;
+    if (node >= p.batchPosition.size() || !payload)
+        return false;
+    const uint32_t at = p.batchPosition[node];
+    const uint32_t b = p.positionBatch[at];
+    const RigExecProgramBatch &batch = p.batches[b];
+    const RigExecOpDesc &d = OpOf(batch.op);
+    if (batch.payloadOffset == SIZE_MAX || !batch.payloadStride ||
+        d.payloadFieldCount || !d.payload.copy || !d.payload.destroy)
+        return false;
+    if (hostPayloads.empty())
+        hostPayloads.resize(p.batches.size());
+    RigExecAlignedBuffer &held = hostPayloads[b];
+    if (!held.Size()) {
+        held.Allocate(batch.nodeCount * batch.payloadStride);
+        for (uint32_t k = 0; k < batch.nodeCount; ++k)
+            d.payload.copy(held.Data() + k * batch.payloadStride,
+                           p.payloads.Data() + batch.payloadOffset +
+                               k * batch.payloadStride);
+    }
+    std::byte *own =
+        held.Data() + size_t(at - batch.firstNode) * batch.payloadStride;
+    d.payload.destroy(own);
+    d.payload.copy(own, payload);
+    return RevalidateNode(node);
+}
+
+bool
+RigExecRun::SetPayloadField(uint32_t node, const char *field, const void *value)
+{
+    const RigExecProgram &p = *program;
+    if (node >= p.batchPosition.size() || !value)
+        return false;
+    const uint32_t at = p.batchPosition[node];
+    const RigExecProgramBatch &batch = p.batches[p.positionBatch[at]];
+    const RigExecOpDesc &d = OpOf(batch.op);
+    size_t f = 0;
+    while (f < d.payloadFieldCount &&
+           std::strcmp(d.payloadFields[f].name, field))
+        ++f;
+    if (batch.firstPayloadColumn == kRigExecInvalidIndex ||
+        f == d.payloadFieldCount)
+        return false;
+    const size_t c = batch.firstPayloadColumn + f;
+    RigExecPayloadColumn &column = payloadColumns[c];
+    if (column.runs || column.count != 1 || !column.stride)
+        return false;
+    if (hostPayloadColumns.empty())
+        hostPayloadColumns.resize(payloadColumns.size());
+    RigExecAlignedBuffer &held = hostPayloadColumns[c];
+    if (!held.Size()) {
+        held.Allocate(batch.nodeCount * column.stride);
+        std::memcpy(held.Data(), column.base, batch.nodeCount * column.stride);
+        column.base = held.Data();
+    }
+    // Field types are trivially copyable.
+    std::memcpy(held.Data() + size_t(at - batch.firstNode) * column.stride,
+                value, TypeOf(p.payloadColumns[c].type).size);
+    return RevalidateNode(node);
 }
 
 bool

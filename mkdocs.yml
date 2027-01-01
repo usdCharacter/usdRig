@@ -142,8 +142,10 @@ nav:
       - concepts/external-movers.md
       - concepts/skeletons-2d.md
       - concepts/limb-zero-pose.md
+      - concepts/posed-shapes.md
       - concepts/live-evaluator-inspection.md
       - concepts/paths.md
+      - concepts/sculpt-brushes.md
       - Multi-stage imaging: multistage-imaging.md
       - Licensing and provenance: concepts/licensing.md
   # The node reference's sections are filled in by docs/_mkdocs/hooks.py

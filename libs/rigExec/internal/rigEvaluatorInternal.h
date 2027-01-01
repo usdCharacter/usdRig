@@ -18,6 +18,10 @@
 
 namespace rigExec {
 
+/// Lets go of \p retiring's stage and destroys the rest on another thread, for
+/// a caller others wait for.
+void RigExecRetireEvaluator(std::unique_ptr<RigExecRigEvaluator> retiring);
+
 namespace evaluatorDetail {
 
 SdfPathVector _AuthoredConnections(const UsdAttribute &attribute);
@@ -116,6 +120,7 @@ _ForEachConnectedInput(const UsdPrim &rig, const Visit &visit,
         return TfDictionaryLessThan()(a.GetString(), b.GetString());
     };
     const auto visitPrim = [&](const UsdPrim &prim) {
+        RigExecPollStageReading();
         // A property composes connections or targets only where a spec in
         // the prim's stack authors them, so the specs say which properties
         // to compose: a field lookup per authored property spec, instead
@@ -256,6 +261,20 @@ bool _IsFrameProvider(const UsdPrim &prim);
 
 // Own roots only: explicitly named connection sources are never filtered.
 bool _IsPoseInputSeed(const UsdAttribute &attribute);
+/// What the digest writes of an attribute a chain's binding names as
+/// structure, beside its type and sample count: whether a value is authored,
+/// whether it is blocked, and its variability.
+int _SampleState(const UsdAttribute &attribute);
+/// The sizes a points attribute has, which is all the structure digest
+/// writes of it: at its default where that is what it resolves to, at each
+/// of its time samples, and at its default after all where neither gave
+/// one. Empty for no attribute. A set, so another sample of a size it has
+/// is no other structure.
+std::set<size_t> _PointCardinalities(const UsdAttribute &points);
+/// Whether \p name is one of the numeric transform channels, whose values
+/// a notice may bring without the structure digest being asked
+/// (_NoticeIsAvarValuesOnly).
+bool _IsAvarValueChannel(const TfToken &name);
 
 bool _IsWeightObjectType(const TfToken &typeName);
 
@@ -275,6 +294,26 @@ bool _ValidateWeightObjectDomain(const UsdStageRefPtr &stage,
                                  bool operationDomain, size_t logicalCount,
                                  std::set<SdfPath> *visiting,
                                  std::string *error);
+
+// What a mover's weight is a weight of.
+struct _WeightedDomain {
+    SdfPath weight;    ///< rigExec:weightObject, empty when it binds none
+    SdfPath wireBinds; ///< a wire's bind coordinates, empty for the others
+    SdfPath target;    ///< what it moves, or the mover when that is several
+    bool pointDomain = false;
+    bool operationDomain = false;
+    size_t count = 1; ///< the target's points, or 1
+};
+
+// Fills \p domain from the mover's relationships and its target's points.
+bool _ResolveWeightedDomain(const UsdStageRefPtr &stage, const UsdPrim &mover,
+                            const SdfPathVector &targets,
+                            _WeightedDomain *domain, std::string *error);
+
+// Whether the mover's weight, and a wire's bind coordinates with it, are
+// usable over \p domain. The error names the mover.
+bool _ValidateMoverWeight(const UsdStageRefPtr &stage, const UsdPrim &mover,
+                          const _WeightedDomain &domain, std::string *error);
 
 // Every authored input computeRestFrame reads: exactly the seven
 // AttributeValue inputs of the computation (computations.cpp,

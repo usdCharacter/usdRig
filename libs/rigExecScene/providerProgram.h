@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string_view>
+#include <unordered_set>
 
 namespace rigExec {
 constexpr RigExecValueId RigExecNoProviderValue =
@@ -83,10 +84,20 @@ std::string RigExecProviderRoutedKey(const SdfPath &consumer,
                                      const TfToken &phase);
 /// Native rest and posed frames and intervening spaces are external leaves;
 /// each expression kernel enters the native graph as one ordinary op.
+/// \p readPrims, when given, gets every prim whose rows the build looked for,
+/// found or not: the program is a function of the structure of those prims and
+/// of \p selectedProviders (and of no value).
 bool RigExecBuildProviderProgram(
     const RigExecSceneDescriptors &scene, RigExecProviderProgram *program,
     std::string *error = nullptr,
-    const std::set<SdfPath> *selectedProviders = nullptr);
+    const std::set<SdfPath> *selectedProviders = nullptr,
+    std::unordered_set<SdfPath, SdfPath::Hash> *readPrims = nullptr);
+/// Whether two programs are the same, row for row.
+bool RigExecProviderProgramsEqual(const RigExecProviderProgram &a,
+                                  const RigExecProviderProgram &b);
+/// Copies \p program into \p into, a table on each worker.
+void RigExecCopyProviderProgram(const RigExecProviderProgram &program,
+                                RigExecProviderProgram *into);
 /// Clone one connected expression closure into a consumer's selected frame
 /// context. Explicit replacements are typed SSA IDs; computation name remaps
 /// create external bridge leaves. Other external/raw leaves remain shared.

@@ -1,7 +1,11 @@
 // USD notice classification and compiled rig invalidation.
 
 #include "rigExecSchema/schemaNames.h"
+#include "rigExec/api/moverRegistry.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
+#include "rigExec/internal/compileMemo.h"
+#include "rigExec/internal/bakedProgramImpl.h"
+#include "rigExec/internal/movers/frameMeasure.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/internal/rigEvaluatorPropertyBindings.h"
 #include "rigExec/internal/rigEvaluatorDependencies.h"
@@ -35,6 +39,13 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
     (RigExecControl)
     (RigExecPoseInterpolator)
     ((rigExecJointElements, SchemaAttrText::rigExecJointElements))
+    ((rigExecInputWeights, SchemaAttrText::rigExecInputWeights))
+    ((rigExecBaseWeight, SchemaAttrText::rigExecBaseWeight))
+    ((rigExecValues, SchemaAttrText::rigExecValues))
+    ((rigExecIndices, SchemaAttrText::rigExecIndices))
+    ((rigExecDefaultWeight, SchemaAttrText::rigExecDefaultWeight))
+    ((rigExecRepresentation, SchemaAttrText::rigExecRepresentation))
+    ((rigExecRangePolicy, SchemaAttrText::rigExecRangePolicy))
     ((avarsTx, SchemaAttrText::avarsTx))
     ((avarsTy, SchemaAttrText::avarsTy))
     ((avarsTz, SchemaAttrText::avarsTz))
@@ -89,12 +100,7 @@ _NoticeIsAvarValuesOnly(const UsdNotice::ObjectsChanged &notice)
     // baked program captures the sign once per slot and only a recompile
     // can move it.
     const auto isChannel = [](const TfToken &name) {
-        for (const TfToken &avar : _kAvarChannels) {
-            if (name == avar) {
-                return true;
-            }
-        }
-        return false;
+        return _IsAvarValueChannel(name);
     };
     bool sawAvar = false;
     for (const SdfPath &path : notice.GetResyncedPaths()) {
@@ -150,6 +156,17 @@ _IsDigestDiscoveredType(const TfToken &type)
 
 namespace evaluatorDetail {
 
+bool
+_IsAvarValueChannel(const TfToken &name)
+{
+    for (const TfToken &avar : _kAvarChannels) {
+        if (name == avar) {
+            return true;
+        }
+    }
+    return false;
+}
+
 _CertainStructuralCounts *
 _CertainStructuralVerifyCounts()
 {
@@ -177,6 +194,103 @@ _CertainStructuralVerifyCounts()
 
 } // namespace evaluatorDetail
 
+// A channel's spec that goes names no field, and may have held a connection:
+// the undo of a wire drawn into the channel. Whether a resynced property is
+// connected now, or was when the digest was written.
+bool
+RigExecRigEvaluator::_NoticeRewiresChannel(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    const _DigestGate &gate = _rigState.digestGate;
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        if (!path.IsPropertyPath()) {
+            continue;
+        }
+        if (gate.connected.count(path)) {
+            return true;
+        }
+        for (const _CertainFootprint &certain : gate.certain) {
+            if (certain.closureConnections.count(path)) {
+                return true;
+            }
+        }
+        const UsdAttribute attribute =
+            _stage ? _stage->GetAttributeAtPath(path) : UsdAttribute();
+        if (attribute && attribute.HasAuthoredConnections()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether a property the notice names has another type, number of time
+// samples or sample state than the digest wrote of it. A notice of nothing
+// but a channel's values can be that: a default given over the samples of
+// a channel something is connected to makes their number 0.
+bool
+RigExecRigEvaluator::_NoticeMovesCountedSamples(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    using SampleRead = _CertainFootprint::SampleRead;
+    const auto moved = [this](const SdfPath &path) {
+        if (!path.IsPropertyPath()) {
+            return false;
+        }
+        const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
+        for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
+            const auto found = certain.sampleCountReads.find(path);
+            if (found == certain.sampleCountReads.end()) {
+                continue;
+            }
+            const bool live = found->second.samples == SampleRead::kLive;
+            SampleRead now;
+            if (attribute) {
+                now.type = attribute.GetTypeName().GetAsToken();
+                now.samples =
+                    live ? SampleRead::kLive : attribute.GetNumTimeSamples();
+                if (found->second.state >= 0) {
+                    now.state = _SampleState(attribute);
+                }
+            }
+            if (!(now == found->second)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!_stage || !_rigState.digestGate.valid) {
+        return false;
+    }
+    for (const SdfPath &path : notice.GetResyncedPaths()) {
+        if (moved(path)) {
+            return true;
+        }
+    }
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+        if (moved(path)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool
+RigExecRigEvaluator::DigestCountsSamplesOf(const SdfPath &attribute) const
+{
+    const _DigestGate &gate = _rigState.digestGate;
+    if (!gate.valid) {
+        return true;
+    }
+    for (const _CertainFootprint &certain : gate.certain) {
+        const auto found = certain.sampleCountReads.find(attribute);
+        if (found != certain.sampleCountReads.end() &&
+            found->second.samples != _CertainFootprint::SampleRead::kLive) {
+            return true;
+        }
+    }
+    return false;
+}
+
 RigExecNoticeDisposition
 RigExecRigEvaluator::ClassifyNoticeDisposition(
     const UsdNotice::ObjectsChanged &notice,
@@ -193,7 +307,7 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         return RigExecNoticeDisposition::Edited;
     }
     std::vector<SdfPath> paths;
-    if (_NoticeIsAvarValuesOnly(notice) &&
+    if (_NoticeIsAvarValuesOnly(notice) && !_NoticeRewiresChannel(notice) &&
         _bakedProgram->DryRunAvarValueEdits(notice, &paths)) {
         if (patchedPaths) {
             *patchedPaths = std::move(paths);
@@ -207,9 +321,15 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         return RigExecNoticeDisposition::Edited;
     }
     // Avar values in the rebuild index beside edits nothing captured: the
-    // values are patched and the rest owes one whole run, not a rebuild.
+    // values are patched and the rest owes one whole run, not a rebuild. A
+    // captured array changed beside them is replaced by neither.
+    std::set<SdfPath> replaced;
+    _bakedProgram->DryRunPinnedValueEdits(notice, &replaced);
+    const RigExecNoticeDisposition wholeRun =
+        replaced.empty() ? RigExecNoticeDisposition::StampBumped
+                         : RigExecNoticeDisposition::Stale;
     if (_bakedProgram->DryRunAvarValuesBesideOthers(notice)) {
-        return RigExecNoticeDisposition::StampBumped;
+        return wholeRun;
     }
     if (_bakedProgram->IsInvalidatedBy(notice)) {
         return RigExecNoticeDisposition::Stale;
@@ -220,7 +340,7 @@ RigExecRigEvaluator::ClassifyNoticeDisposition(
         }
         return RigExecNoticeDisposition::Edited;
     }
-    return RigExecNoticeDisposition::StampBumped;
+    return wholeRun;
 }
 
 RigExecRigEvaluator::_DigestGate
@@ -229,31 +349,181 @@ RigExecRigEvaluator::_MakeDigestGate(
 {
     _DigestGate gate;
     gate.valid = true;
+    // Kept per segment rather than merged: each is asked by lookup, and
+    // three lookups cost less than building one table out of three.
+    gate.connected = std::move(parts[0].connected);
+    gate.connectedAt = parts[0].connectedAt;
+    for (_DigestFootprint &part : parts) {
+        gate.Cover(part);
+        gate.certain.push_back(std::move(part.certain));
+    }
+    for (_DigestFootprint &part : parts) {
+        for (_BlendBlock &block : part.blends) {
+            gate.Cover(*block.footprint);
+            gate.certain.push_back(std::move(block.footprint->certain));
+            block.parts = std::move(block.footprint->parts);
+            block.footprint.reset();
+            gate.blends.push_back(std::move(block));
+        }
+    }
+    for (_DigestFootprint &part : parts) {
+        for (_MoverBlock &block : part.movers) {
+            if (block.footprint) {
+                gate.Cover(*block.footprint);
+                gate.chainCertain[block.mover] =
+                    std::move(block.footprint->certain);
+                block.footprint.reset();
+            }
+            gate.movers.push_back(std::move(block));
+        }
+    }
+    gate.chainsCertain = gate.certain.size();
+    gate.certain.emplace_back();
+    gate.JoinChainCertain();
+    gate.drivesAt = parts[0].drivesAt;
+    _CertainFootprint drives;
+    if (parts[0].drives) {
+        gate.Cover(*parts[0].drives);
+        drives = std::move(parts[0].drives->certain);
+        gate.driveParts = std::move(parts[0].drives->parts);
+    }
+    gate.drivesCertain = gate.certain.size();
+    gate.certain.push_back(std::move(drives));
+    return gate;
+}
+
+namespace {
+
+constexpr size_t _pathBits = size_t(1) << 22;
+
+/// What the paths of the digest's text are made of, the slashes aside.
+bool
+_InName(char c)
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+           (c >= '0' && c <= '9') || c == '_' || (unsigned char)c >= 0x80;
+}
+
+constexpr uint64_t _pathSeed = 0xcbf29ce484222325ull;
+
+uint64_t
+_NextPathHash(uint64_t hash, char c)
+{
+    return (hash ^ (unsigned char)c) * 0x100000001b3ull;
+}
+
+size_t
+_PathBit(uint64_t hash)
+{
+    return size_t((hash ^ (hash >> 32)) % _pathBits);
+}
+
+} // namespace
+
+void
+RigExecRigEvaluator::_DigestGate::IndexPaths(const std::string &root)
+{
+    pathRoot = root;
+    paths.assign(_pathBits / 64, 0);
+    for (const std::string &segment : text)
+        AddPaths(segment);
+}
+
+void
+RigExecRigEvaluator::_DigestGate::AddPaths(const std::string &written)
+{
+    if (paths.empty())
+        return;
+    const auto spelled = [this](uint64_t hash) {
+        const size_t bit = _PathBit(hash);
+        paths[bit / 64] |= uint64_t(1) << (bit % 64);
+    };
+    for (size_t at = written.find(pathRoot); at != std::string::npos;
+         at = written.find(pathRoot, at + 1)) {
+        // Every prim on the way is spelled too.
+        uint64_t hash = _pathSeed;
+        for (size_t end = at + pathRoot.size();
+             end < written.size() &&
+             (written[end] == '/' || _InName(written[end]));
+             ++end) {
+            if (written[end] == '/')
+                spelled(hash);
+            hash = _NextPathHash(hash, written[end]);
+        }
+        spelled(hash);
+    }
+}
+
+bool
+RigExecRigEvaluator::_DigestGate::MaySpell(const std::string &path) const
+{
+    if (paths.empty() || path.compare(0, pathRoot.size(), pathRoot) != 0)
+        return true;
+    uint64_t hash = _pathSeed;
+    for (size_t i = pathRoot.size(); i < path.size(); ++i)
+        hash = _NextPathHash(hash, path[i]);
+    const size_t bit = _PathBit(hash);
+    return (paths[bit / 64] >> (bit % 64)) & 1;
+}
+
+void
+RigExecRigEvaluator::_DigestGate::AddChainCertain(
+    const _CertainFootprint &wrote)
+{
+    certain[chainsCertain].Add(wrote);
+}
+
+void
+RigExecRigEvaluator::_CertainFootprint::Add(const _CertainFootprint &wrote)
+{
+    _CertainFootprint &all = *this;
+    all.prims.insert(wrote.prims.begin(), wrote.prims.end());
+    for (const auto &[key, targets] : wrote.targets) {
+        const auto held = all.targets.emplace(key, targets);
+        held.first->second.sorted = held.first->second.sorted && targets.sorted;
+    }
+    all.jointElements.insert(wrote.jointElements.begin(),
+                             wrote.jointElements.end());
+    all.closurePrims.insert(wrote.closurePrims.begin(),
+                            wrote.closurePrims.end());
+    all.closureConnections.insert(wrote.closureConnections.begin(),
+                                  wrote.closureConnections.end());
+    all.closureAttributes.insert(wrote.closureAttributes.begin(),
+                                 wrote.closureAttributes.end());
+    all.valueReads.insert(wrote.valueReads.begin(), wrote.valueReads.end());
+    all.sampleCountReads.insert(wrote.sampleCountReads.begin(),
+                                wrote.sampleCountReads.end());
+    all.pointCounts.insert(wrote.pointCounts.begin(), wrote.pointCounts.end());
+}
+
+void
+RigExecRigEvaluator::_DigestGate::JoinChainCertain()
+{
+    certain[chainsCertain] = _CertainFootprint();
+    for (const auto &[mover, wrote] : chainCertain)
+        AddChainCertain(wrote);
+}
+
+void
+RigExecRigEvaluator::_DigestGate::Cover(const _DigestFootprint &part)
+{
     // Every recorded prim and every ancestor of one, walked up only until a
     // path already present: that path's own ancestors went in with it.
-    const auto cover = [&gate](const SdfPath &prim) {
+    const auto cover = [this](const SdfPath &prim) {
         for (SdfPath path = prim; !path.IsEmpty();
              path = path.GetParentPath()) {
-            if (!gate.covered.insert(path).second ||
-                path.IsAbsoluteRootPath()) {
+            if (!covered.insert(path).second || path.IsAbsoluteRootPath()) {
                 break;
             }
         }
     };
-    for (size_t i = 0; i < _DigestSegmentCount; ++i) {
-        const _DigestFootprint &part = parts[i];
-        for (const SdfPath &prim : part.read) {
-            gate.read.insert(prim);
-            cover(prim);
-        }
-        for (const SdfPath &prim : part.ancestors) {
-            cover(prim);
-        }
-        // Kept per segment rather than merged: each is asked by lookup, and
-        // three lookups cost less than building one table out of three.
-        gate.certain[i] = std::move(parts[i].certain);
+    for (const SdfPath &prim : part.read) {
+        read.insert(prim);
+        cover(prim);
     }
-    return gate;
+    for (const SdfPath &prim : part.ancestors) {
+        cover(prim);
+    }
 }
 
 bool
@@ -332,7 +602,15 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     const TfToken &kTypeName = _tokens->typeName;
     const TfToken &kCustom = _tokens->custom;
     const TfToken &kVariability = _tokens->variability;
-    const auto valueRead = [this](const SdfPath &path) {
+    // The digest wrote the size of a painted weight's values, and an edit
+    // the program takes in place keeps it.
+    std::set<SdfPath> replaced;
+    if (_bakedProgram)
+        _bakedProgram->DryRunPinnedValueEdits(notice, &replaced);
+    const auto valueRead = [this, &replaced](const SdfPath &path) {
+        if (replaced.count(path)) {
+            return false;
+        }
         for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
             if (certain.valueReads.count(path)) {
                 return true;
@@ -353,13 +631,38 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             if (found == certain.sampleCountReads.end()) {
                 continue;
             }
-            if (std::find(fields.begin(), fields.end(), kSamples) !=
-                fields.end()) {
+            // Of a live channel the digest wrote no count at all.
+            using SampleRead = _CertainFootprint::SampleRead;
+            const bool live = found->second.samples == SampleRead::kLive;
+            if (!live && std::find(fields.begin(), fields.end(), kSamples) !=
+                             fields.end()) {
                 return true;
             }
-            const TfToken now =
-                attribute ? attribute.GetTypeName().GetAsToken() : TfToken();
-            if (now != found->second) {
+            // A default given over samples in a weaker layer, or taken
+            // away from over them, names no sample and moves the count.
+            _CertainFootprint::SampleRead now;
+            if (attribute) {
+                now.type = attribute.GetTypeName().GetAsToken();
+                now.samples =
+                    live ? SampleRead::kLive : attribute.GetNumTimeSamples();
+                if (found->second.state >= 0)
+                    now.state = _SampleState(attribute);
+            }
+            if (!(now == found->second)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // Whether the digest wrote the sizes of these points, and they are no
+    // longer the sizes it wrote: a point added or taken, a sample of another
+    // size, or the attribute coming or going.
+    const auto countsMoved = [this](const SdfPath &path) {
+        for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
+            const auto found = certain.pointCounts.find(path);
+            if (found != certain.pointCounts.end() &&
+                found->second !=
+                    _PointCardinalities(_stage->GetAttributeAtPath(path))) {
                 return true;
             }
         }
@@ -367,8 +670,10 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     };
     // What the digest wrote about this attribute's prim: whether it listed
     // the prim's attributes, and the type it wrote for this one if so.
-    const auto listed = [this](const SdfPath &path, const TfToken **type) {
+    const auto listed = [this](const SdfPath &path, const TfToken **type,
+                               const SdfPathVector **sources) {
         *type = nullptr;
+        *sources = nullptr;
         bool prim = false;
         for (const _CertainFootprint &certain : _rigState.digestGate.certain) {
             prim = prim || certain.closurePrims.count(path.GetPrimPath()) > 0;
@@ -376,8 +681,37 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
             if (found != certain.closureAttributes.end()) {
                 *type = &found->second;
             }
+            const auto connected = certain.closureConnections.find(path);
+            if (connected != certain.closureConnections.end()) {
+                *sources = &connected->second;
+            }
         }
         return prim;
+    };
+    // A spec that goes names no field, and may have held a connection. What
+    // the digest wrote of every connected input that is this attribute, or
+    // is led through it to its source, is written again and must read the
+    // same; and it may not be a connected input the digest has not seen.
+    const auto rewired = [this](const UsdAttribute &attribute) {
+        const std::map<SdfPath, std::string> &connected =
+            _rigState.digestGate.connected;
+        const SdfPath path = attribute.GetPath();
+        if (attribute.HasAuthoredConnections() && !connected.count(path)) {
+            return true;
+        }
+        const std::string &name = path.GetString();
+        for (const auto &[input, text] : connected) {
+            if (text.find(name) == std::string::npos) {
+                continue;
+            }
+            const auto now = _DigestConnectedInputs(
+                _stage->GetPrimAtPath(input.GetPrimPath()), nullptr);
+            const auto found = now.find(input);
+            if (found == now.end() || found->second != text) {
+                return true;
+            }
+        }
+        return false;
     };
     bool sawValue = false;
     // A property resync is a spec appearing or going away under a value --
@@ -386,10 +720,16 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
     // the walk of an input read the long way every frame, or on an avar the
     // program patches from the attribute itself: anything else may hold a
     // query pinned to the spec it resolved, which the settle refreshes.
+    // Or on the points a chain starts from, of which the digest wrote the
+    // sizes alone (countsMoved) and whose query the program makes again: a
+    // first stroke on a mesh in a layer that said nothing of it, and its
+    // undo.
     for (const SdfPath &path : notice.GetResyncedPaths()) {
         if (!path.IsPropertyPath() || valueRead(path) || !_bakedProgram ||
-            !(_bakedProgram->ReadsLive(path) ||
-              _bakedProgram->IsPatchableAvarPath(path))) {
+            !(replaced.count(path) || _bakedProgram->ReadsLive(path) ||
+              _bakedProgram->ReadsThroughQueries(path) ||
+              _bakedProgram->IsPatchableAvarPath(path) ||
+              _bakedProgram->ReadsAsBasePoints(path))) {
             return false;
         }
         for (const TfToken &field : notice.GetChangedFields(path)) {
@@ -401,13 +741,27 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
         }
         const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
         if (!attribute ||
-            samplesMoved(path, notice.GetChangedFields(path), attribute)) {
+            samplesMoved(path, notice.GetChangedFields(path), attribute) ||
+            countsMoved(path) || rewired(attribute)) {
             return false;
         }
         const TfToken *type = nullptr;
-        if (listed(path, &type) &&
-            (!type || *type != attribute.GetTypeName().GetAsToken())) {
-            return false; // appeared on, or retyped on, a listed prim
+        const SdfPathVector *sources = nullptr;
+        if (listed(path, &type, &sources)) {
+            // Retyped, or one the listing would hold now and did not. The
+            // listing holds a prim's pose-input seeds, so one that is none,
+            // a dial of the rig's own that nothing is connected into, was
+            // not in it and is not: its first opinion in a layer, and the
+            // last one going, leave the digest where it was.
+            if (type ? *type != attribute.GetTypeName().GetAsToken()
+                     : _IsPoseInputSeed(attribute)) {
+                return false;
+            }
+            // And connected as the listing has it.
+            if (_AuthoredConnections(attribute) !=
+                (sources ? *sources : SdfPathVector())) {
+                return false;
+            }
         }
         sawValue = true;
     }
@@ -429,7 +783,8 @@ RigExecRigEvaluator::_NoticeIsDigestValueNeutral(
                 return false;
             }
         }
-        if (samplesMoved(path, fields, _stage->GetAttributeAtPath(path))) {
+        if (samplesMoved(path, fields, _stage->GetAttributeAtPath(path)) ||
+            countsMoved(path)) {
             return false;
         }
         sawValue = true;
@@ -669,6 +1024,326 @@ RigExecRigEvaluator::_EditIsCertainlyStructural() const
     return false;
 }
 
+/// Whether \p notice names more than values: a prim or a property that came or
+/// went, the targets of a relationship, or a mover's mode.
+static bool
+RewiresAnything(const UsdNotice::ObjectsChanged &notice)
+{
+    const auto resynced = notice.GetResyncedPaths();
+    if (resynced.begin() != resynced.end())
+        return true;
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths()) {
+        if (!path.IsPropertyPath())
+            continue;
+        if (path.GetNameToken() == SchemaAttrText::rigExecMode)
+            return true;
+        for (const TfToken &field : notice.GetChangedFields(path))
+            if (field != _tokens->defaultToken &&
+                field != _tokens->timeSamples && field != _tokens->spline)
+                return true;
+    }
+    return false;
+}
+
+// The movers whose weight's data, or whose wire's bind coordinates, an edit can
+// reach.
+struct RigExecRigEvaluator::_WeightReaders {
+    /// By the path of each weight object, one read through others too, and of
+    /// each attribute of bind coordinates.
+    std::map<SdfPath, std::vector<SdfPath>> of;
+    std::map<SdfPath, _WeightedDomain> domains;
+};
+
+const RigExecRigEvaluator::_WeightReaders &
+RigExecRigEvaluator::_GetWeightReaders() const
+{
+    if (_weightReaders)
+        return *_weightReaders;
+    const auto made = std::make_shared<_WeightReaders>();
+    auto &readers = made->of;
+    const auto add = [&](const SdfPath &path) {
+        const UsdPrim mover = _stage->GetPrimAtPath(path);
+        SdfPathVector targets;
+        _WeightedDomain domain;
+        std::string error;
+        if (!mover || !RigExecMoverTargets(mover, &targets) ||
+            !_ResolveWeightedDomain(_stage, mover, targets, &domain, &error))
+            return;
+        if (domain.weight.IsEmpty() && domain.wireBinds.IsEmpty())
+            return;
+        if (!domain.wireBinds.IsEmpty())
+            readers[domain.wireBinds].push_back(path);
+        std::set<SdfPath> seen;
+        SdfPathVector weights;
+        if (!domain.weight.IsEmpty())
+            weights.push_back(domain.weight);
+        while (!weights.empty()) {
+            const UsdPrim weight = _stage->GetPrimAtPath(weights.back());
+            weights.pop_back();
+            if (!weight || !seen.insert(weight.GetPath()).second)
+                continue;
+            readers[weight.GetPath()].push_back(path);
+            for (const TfToken &name :
+                 {_tokens->rigExecInputWeights, _tokens->rigExecBaseWeight})
+                for (const SdfPath &input :
+                     RigExecRelationshipTargets(weight, name))
+                    weights.push_back(input);
+        }
+        made->domains.emplace(path, std::move(domain));
+    };
+    for (const RigExecMoverRecord &mover : _movers)
+        add(mover.moverPath);
+    for (const auto &[mover, reason] : _skippedOperations)
+        add(mover);
+    _weightReaders = made;
+    return *made;
+}
+
+// Whether an input a mover takes only as a held value is now one that a
+// compile answers otherwise: time samples come over a delta mush's rest
+// points and the compile leaves the mover out, or go and it takes it again.
+// Told by the names a notice holds, so an edit of anything else costs a
+// lookup of its prim's type.
+bool
+RigExecRigEvaluator::_NoticeMovesStaticInput(
+    const UsdNotice::ObjectsChanged &notice) const
+{
+    std::set<SdfPath> asked;
+    // \p name is the input that is named, or empty for all of the mover.
+    const auto moves = [&](const SdfPath &mover, const TfToken &name) {
+        const UsdPrim prim = _stage->GetPrimAtPath(mover);
+        const RigExecMoverHandler *handler =
+            prim ? RigExecFindMoverHandler(prim.GetTypeName()) : nullptr;
+        if (!handler || !handler->validate)
+            return false;
+        const std::vector<TfToken> &names = handler->staticAttributes;
+        if (names.empty() ||
+            (!name.IsEmpty() &&
+             std::find(names.begin(), names.end(), name) == names.end()) ||
+            !asked.insert(mover).second)
+            return false;
+        const auto skipped = _skippedOperations.find(mover);
+        const bool left = skipped != _skippedOperations.end();
+        if (!left && std::none_of(_movers.begin(), _movers.end(),
+                                  [&](const RigExecMoverRecord &record) {
+                                      return record.moverPath == mover;
+                                  }))
+            return false;
+        SdfPathVector targets;
+        if (!RigExecMoverTargets(prim, &targets) || targets.empty())
+            return false;
+        std::string error;
+        const RigExecMoverValidateContext context{_stage, prim, targets,
+                                                  handler};
+        if (handler->validate(context, &error))
+            error.clear();
+        return left ? error != skipped->second : !error.empty();
+    };
+    const auto named = [&](const SdfPath &path) {
+        return path.IsPropertyPath() &&
+               moves(path.GetPrimPath(), path.GetNameToken());
+    };
+    // A prim's spec that goes takes what it said of the inputs with it, and
+    // the notice names the prim, or one above it.
+    const auto under = [&](const SdfPath &path) {
+        if (path.IsPropertyPath())
+            return named(path);
+        for (const auto &operation : _skippedOperations)
+            if (operation.first.HasPrefix(path) &&
+                moves(operation.first, TfToken()))
+                return true;
+        return std::any_of(_movers.begin(), _movers.end(),
+                           [&](const RigExecMoverRecord &record) {
+                               return record.moverPath.HasPrefix(path) &&
+                                      moves(record.moverPath, TfToken());
+                           });
+    };
+    const auto resynced = notice.GetResyncedPaths();
+    const auto changed = notice.GetChangedInfoOnlyPaths();
+    return std::any_of(resynced.begin(), resynced.end(), under) ||
+           std::any_of(changed.begin(), changed.end(), named);
+}
+
+bool
+RigExecRigEvaluator::_NoticeMovesOperation(
+    const UsdNotice::ObjectsChanged &notice, bool absorbs) const
+{
+    if (!_rigState.Compiled() || !_stage)
+        return false;
+    if (_NoticeMovesStaticInput(notice))
+        return true;
+    // The movers whose weight, or a wire's bind coordinates, it names.
+    std::set<SdfPath> weighted;
+    const TfType coordinates = TfType::Find<VtVec2fArray>();
+    const auto weighs = [&](const SdfPath &path) {
+        if (!path.IsPropertyPath()) {
+            const auto &readers = _GetWeightReaders().of;
+            for (auto at = readers.lower_bound(path);
+                 at != readers.end() && at->first.HasPrefix(path); ++at)
+                weighted.insert(at->second.begin(), at->second.end());
+            return;
+        }
+        const TfToken &name = path.GetNameToken();
+        const bool data = name == _tokens->rigExecValues ||
+                          name == _tokens->rigExecIndices ||
+                          name == _tokens->rigExecDefaultWeight ||
+                          name == _tokens->rigExecRepresentation ||
+                          name == _tokens->rigExecRangePolicy;
+        // Told by its type, so that no other edit looks for the readers.
+        if (!data) {
+            const UsdAttribute attribute = _stage->GetAttributeAtPath(path);
+            if (attribute && attribute.GetTypeName().GetType() != coordinates)
+                return;
+        }
+        const auto &readers = _GetWeightReaders().of;
+        const auto found = readers.find(data ? path.GetPrimPath() : path);
+        if (found != readers.end())
+            weighted.insert(found->second.begin(), found->second.end());
+    };
+    for (const SdfPath &path : notice.GetResyncedPaths())
+        weighs(path);
+    for (const SdfPath &path : notice.GetChangedInfoOnlyPaths())
+        if (path.IsPropertyPath())
+            weighs(path);
+    if (weighted.empty() && absorbs && _skippedOperations.empty())
+        return false;
+    const auto names = [&notice](const SdfPath &path) {
+        for (const SdfPath &moved : notice.GetResyncedPaths())
+            if (path.HasPrefix(moved))
+                return true;
+        for (const SdfPath &moved : notice.GetChangedInfoOnlyPaths())
+            if (path == moved)
+                return true;
+        return false;
+    };
+    // What a compile would say of the mover's data now, empty for nothing,
+    // when the notice names some of it. How many points the mesh has is
+    // structure, which the digest covers.
+    const auto says = [&](const SdfPath &mover, std::string *error) {
+        error->clear();
+        const UsdPrim prim = _stage->GetPrimAtPath(mover);
+        const RigExecMoverHandler *handler =
+            prim && prim.GetTypeName() == SchemaTypeName::RigExecSkinMover
+                ? RigExecFindMoverHandler(prim.GetTypeName())
+                : nullptr;
+        SdfPathVector targets;
+        if (!prim || !RigExecMoverTargets(prim, &targets))
+            return false;
+        const bool layout =
+            handler && handler->validate &&
+            std::any_of(handler->layoutAttributes.begin(),
+                        handler->layoutAttributes.end(),
+                        [&](const TfToken &name) {
+                            return names(mover.AppendProperty(name));
+                        });
+        const bool weight = weighted.count(mover) != 0;
+        if (!layout && !weight)
+            return false;
+        // In the compile's order. A skipped skin's reason may be its layout's
+        // while the notice names its weight.
+        if (handler && handler->validate &&
+            (layout || _IsSkippedOperation(mover))) {
+            const RigExecMoverValidateContext context{_stage, prim, targets,
+                                                      handler};
+            if (!handler->validate(context, error))
+                return true;
+            error->clear();
+        }
+        const auto &domains = _GetWeightReaders().domains;
+        if (const auto domain = domains.find(mover); domain != domains.end())
+            _ValidateMoverWeight(_stage, prim, domain->second, error);
+        return true;
+    };
+    std::string error;
+    for (const auto &[mover, reason] : _skippedOperations)
+        if (says(mover, &error) && error != reason)
+            return true;
+    for (const SdfPath &mover : weighted)
+        if (!_IsSkippedOperation(mover) && says(mover, &error) &&
+            !error.empty())
+            return true;
+    if (absorbs || !_bakedProgram)
+        return false;
+    for (const auto &chain : _bakedProgram->_impl->chains)
+        for (const auto &revision : chain.revisions)
+            if (revision.op == RigExecRevisionOp::Skin &&
+                says(revision.moverPath, &error) && !error.empty())
+                return true;
+    return false;
+}
+
+void
+RigExecRigEvaluator::_NoteRoundedSkins()
+{
+    for (const auto &[mover, target] : _bakedProgram->_impl->roundedSkins)
+        if (_roundedSkinsNoted.insert(mover).second)
+            _splicedNotes.push_back(RigExecRoundedSkinLine(mover, target));
+}
+
+bool
+RigExecRigEvaluator::_NamesWeightList(const UsdNotice::ObjectsChanged &notice)
+{
+    const auto named = [](const auto &paths) {
+        return std::any_of(paths.begin(), paths.end(), [](const SdfPath &path) {
+            return path.IsPropertyPath() &&
+                   path.GetNameToken() == _tokens->rigExecIndices;
+        });
+    };
+    return named(notice.GetResyncedPaths()) ||
+           named(notice.GetChangedInfoOnlyPaths());
+}
+
+void
+RigExecRigEvaluator::_WriteWeightLists(const UsdNotice::ObjectsChanged &notice)
+{
+    _DigestGate &gate = _rigState.digestGate;
+    // What waits for the settle may have changed the movers otherwise too:
+    // the settle computes the digest, finds the list moved, and compiles.
+    if (_rigState.StructureDirty())
+        return _ReleaseSplice();
+    std::set<SdfPath> movers;
+    const auto collect = [&](const auto &paths) {
+        for (const SdfPath &path : paths) {
+            if (!path.IsPropertyPath() ||
+                path.GetNameToken() != _tokens->rigExecIndices)
+                continue;
+            const auto &readers = _GetWeightReaders().of;
+            const auto found = readers.find(path.GetPrimPath());
+            if (found != readers.end())
+                movers.insert(found->second.begin(), found->second.end());
+        }
+    };
+    collect(notice.GetResyncedPaths());
+    collect(notice.GetChangedInfoOnlyPaths());
+    if (movers.empty())
+        return;
+    std::string &text = gate.text[_DigestSegmentCount - 1];
+    for (const SdfPath &mover : movers) {
+        const auto block = std::find_if(
+            gate.movers.begin(), gate.movers.end(),
+            [&mover](const _MoverBlock &held) { return held.mover == mover; });
+        if (!gate.valid || block == gate.movers.end())
+            return _rigState.Transition(
+                _CompiledRigState::Edge::StructureSuspect);
+        const auto next = std::next(block);
+        const size_t from = block->at;
+        const size_t size =
+            (next == gate.movers.end() ? text.size() : next->at) - from;
+        const std::string now = _ComputeStructureDigest(
+            _DigestMovers | _DigestOneMover, nullptr, mover);
+        text.replace(from, size, now);
+        const auto shift = [&](size_t *at) {
+            if (*at > from)
+                *at += now.size() - size;
+        };
+        for (_MoverBlock &held : gate.movers)
+            shift(&held.at);
+        for (_BlendBlock &held : gate.blends)
+            shift(&held.at);
+    }
+    _structureDigest = _JoinStructureDigest(gate.text);
+}
+
 RigExecRigEvaluator::_NoticeVerdict
 RigExecRigEvaluator::_ClassifyNotice(
     const UsdNotice::ObjectsChanged &notice) const
@@ -696,7 +1371,10 @@ RigExecRigEvaluator::_ClassifyNotice(
                 RigExecProjectorMeshCaptureAffected(notice,
                                                     revision.binding.base))
                 verdict.captureMoved = true;
-    verdict.avarValuesOnly = _NoticeIsAvarValuesOnly(notice);
+    // ... nor one that moves a number of time samples the digest wrote.
+    verdict.avarValuesOnly = _NoticeIsAvarValuesOnly(notice) &&
+                             !_NoticeRewiresChannel(notice) &&
+                             !_NoticeMovesCountedSamples(notice);
     // ... unless the avar the notice names is one a property chain READS.
     //
     // A chain's inputs:value may be connected to a control's avar -- that is
@@ -724,9 +1402,18 @@ RigExecRigEvaluator::_ClassifyNotice(
     // suspect even inside the rig, where every other notice is: a suspect
     // notice's settle recomputes the whole digest, which would dominate a
     // switch flip.
-    verdict.structureSuspect = !verdict.avarValuesOnly &&
-                               !_NoticeIsDigestValueNeutral(notice) &&
-                               _NoticeIsDigestSuspect(notice);
+    // So is one of the points a weight lists, unless the program takes them.
+    verdict.structureSuspect =
+        !verdict.avarValuesOnly &&
+        (!_NoticeIsDigestValueNeutral(notice) ||
+         (!verdict.ValueEdits() && _NamesWeightList(notice))) &&
+        _NoticeIsDigestSuspect(notice);
+    if (!verdict.avarValuesOnly &&
+        _NoticeMovesOperation(notice,
+                              verdict.Patched() || verdict.ValueEdits())) {
+        verdict.operationMoved = true;
+        verdict.disposition = RigExecNoticeDisposition::Stale;
+    }
     return verdict;
 }
 
@@ -736,6 +1423,7 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
 {
     _AssertOwnerThread();
     RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Notice.Evaluator", "notice");
+    _compileMemo->NoteEdits(notice);
     _NoticeVerdict verdict = _ClassifyNotice(notice);
     _rigState.lastNoticeDisposition = verdict.disposition;
     _rigState.lastNoticePatchedPaths = std::move(verdict.patchedPaths);
@@ -772,7 +1460,9 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     // writes because of its type, a relationship whose targets it writes, a
     // connection inside a pose-input closure. When one of them has changed,
     // the digest has moved, and the settle compiles without computing it.
-    if (verdict.captureMoved) {
+    // What an earlier notice left for the settle to judge is no splice's.
+    const bool spliceable = !_rigState.StructureDirty() || _pendingSplice.any;
+    if (verdict.captureMoved || verdict.operationMoved) {
         _rigState.Transition(_CompiledRigState::Edge::CaptureMoved);
     }
     if (verdict.chainReadsAvar) {
@@ -786,10 +1476,14 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             _rigState.Transition(_CompiledRigState::Edge::StructureSuspect);
             _NoteCertainStructuralCandidates(notice);
         } else if (!_rigState.StructureDirty() && _rigState.Compiled() &&
-                   _kDigestGateVerifyRequested) {
+                   _kDigestGateVerifyRequested && !_NamesWeightList(notice)) {
             _VerifyNeutralNotice(notice);
         }
     }
+    // Who reads a weight goes by prims and by relationships: a value moves
+    // neither, and a compile finds them again.
+    if (_weightReaders && !verdict.avarValuesOnly && RewiresAnything(notice))
+        _weightReaders.reset();
     // The compiled rig's rest frames answer to their own gate, not to the
     // digest: the digest reads no rest:* value, so a rest:rx edit is not a
     // structural edit and never recompiles.
@@ -801,7 +1495,17 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
     // chains, layouts and shapes the edit never touched.
     _ClearValueCaches(notice, verdict.avarValuesOnly);
     // Signature excludes values; the bake read-index decides rebuilds.
-    if (_bakedProgram) {
+    bool held = false;
+    if (verdict.captureMoved || verdict.operationMoved) {
+        _ReleaseSplice();
+    } else if (!verdict.avarValuesOnly && verdict.structureSuspect) {
+        held = spliceable && _HoldForSplice(notice, verdict.disposition);
+    }
+    if (_bakedProgram && held) {
+        // Where the settle finds the rig as it was, the program runs on.
+        if (verdict.disposition != RigExecNoticeDisposition::Stale)
+            _bakedProgram->ReselectQueries(notice);
+    } else if (_bakedProgram) {
         if (verdict.Patched()) {
             // Patched in place: the program's avar table already holds the
             // new constants, and its by-value slot comparison re-runs only
@@ -819,14 +1523,26 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             // inputs the edit reached are marked, and the next run re-runs
             // the cone of the steps that read them instead of everything.
             // Whatever else the notice named is compared by value where it
-            // is read, or read by nothing. A refusal (impossible after the
-            // classification, but fail-closed) falls back to the stamp.
-            // A mixed notice (patchable avars beside routed values) is
-            // applied as the classification decided it.
+            // is read, or read by nothing. A mixed notice (patchable avars
+            // beside routed values) is applied as the classification decided
+            // it. A refusal (impossible after the classification, but
+            // fail-closed) may leave part of the edit written, which no run
+            // of this program can put right: it is rebuilt.
             if (!_bakedProgram->ApplyMixedValueEdits(notice) &&
                 !_bakedProgram->ApplyValueEdits(notice)) {
+                _programState.Transition(_ProgramState::Edge::NoticeStaled);
                 _bakedProgram->BumpProgramStamp();
+                verdict.disposition = RigExecNoticeDisposition::Stale;
+                _rigState.lastNoticeDisposition = verdict.disposition;
+                if (_NamesWeightList(notice))
+                    _rigState.Transition(
+                        _CompiledRigState::Edge::StructureSuspect);
+            } else if (_NamesWeightList(notice)) {
+                _WriteWeightLists(notice);
+                if (_kDigestGateVerifyRequested && !_rigState.StructureDirty())
+                    _VerifyNeutralNotice(notice);
             }
+            _NoteRoundedSkins();
         } else if (verdict.disposition == RigExecNoticeDisposition::Stale) {
             // The rebuild is allowed to refuse where the standing program did
             // not, and a refusal remembered from before this notice would
@@ -847,6 +1563,9 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
             // sources by value from then on. Avars the bake captured and the
             // notice also moved take their new values here.
             _bakedProgram->ApplyAvarValuesBesideOthers(notice);
+            // The whole run reads through the queries, and a value that came
+            // or went in a spec that stays moves what they resolved.
+            _bakedProgram->ReselectQueries(notice);
             _bakedProgram->BumpProgramStamp();
         }
     }
@@ -856,17 +1575,17 @@ RigExecRigEvaluator::_OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
         ++_stageStructureSerial;
     }
     _LogValueEdit(notice);
+    if (!_rigState.StructureDirty())
+        _PlaceHeldEdits();
 }
 
 void
 RigExecRigEvaluator::_LogValueEdit(const UsdNotice::ObjectsChanged &notice)
 {
-    constexpr size_t kMaxValueEdits = 64;
     const bool absorbed =
         _rigState.lastNoticeDisposition == RigExecNoticeDisposition::Patched ||
         _rigState.lastNoticeDisposition == RigExecNoticeDisposition::Edited;
-    _ValueEdit edit;
-    edit.serial = _stageEditSerial;
+    std::vector<SdfPath> paths;
     // A property resync -- a spec appearing or going away under a value, as
     // a first key or its undo does -- names its path like a value edit. A
     // read reaching a property that did not exist lists that path among its
@@ -877,7 +1596,7 @@ RigExecRigEvaluator::_LogValueEdit(const UsdNotice::ObjectsChanged &notice)
             break;
         }
         covered = path.IsPropertyPath();
-        edit.paths.push_back(path);
+        paths.push_back(path);
     }
     // Changed info on a PRIM -- an `over` authored above a first value, or
     // metadata -- moves no attribute value: every field that could change
@@ -890,13 +1609,23 @@ RigExecRigEvaluator::_LogValueEdit(const UsdNotice::ObjectsChanged &notice)
             continue;
         }
         covered = path.IsPropertyPath();
-        edit.paths.push_back(path);
+        paths.push_back(path);
     }
     if (!covered) {
         _valueEdits.clear();
         _valueEditsFloor = _stageEditSerial;
         return;
     }
+    _NoteValueEdit(std::move(paths));
+}
+
+void
+RigExecRigEvaluator::_NoteValueEdit(std::vector<SdfPath> paths)
+{
+    constexpr size_t kMaxValueEdits = 64;
+    _ValueEdit edit;
+    edit.serial = _stageEditSerial;
+    edit.paths = std::move(paths);
     if (_valueEdits.size() == kMaxValueEdits) {
         _valueEditsFloor = _valueEdits.front().serial;
         _valueEdits.erase(_valueEdits.begin());

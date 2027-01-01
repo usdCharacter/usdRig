@@ -4,6 +4,7 @@
 #define RIGEXEC_VALUE_ADDRESS_H
 
 #include "pxr/pxr.h"
+#include "pxr/base/gf/vec3f.h"
 #include "pxr/base/tf/token.h"
 #include "pxr/base/vt/value.h"
 #include "pxr/usd/sdf/path.h"
@@ -63,6 +64,35 @@ struct RigExecValueOverride {
     }
 
     bool operator!=(const RigExecValueOverride &other) const
+    {
+        return !(*this == other);
+    }
+};
+
+/// An edit of a painted array that stands on an evaluator and is not authored
+/// (RigExecRigEvaluator::SetHeldEdits).
+struct RigExecHeldEdit {
+    /// What it edits: a RigExecBlendSample whose shape holds offsets, a
+    /// RigExecStaticWeight with values at points, or a skin mover.
+    SdfPath target;
+    /// Points of the mesh, each once.
+    std::vector<int> points;
+    /// A sample's: per point, what is added to its offset.
+    std::vector<GfVec3f> offsets;
+    /// A weight's: per point, the value it has instead. A skin's: per point,
+    /// a row of rigExec:elementSize weights it has instead.
+    std::vector<float> weights;
+    /// A skin's: the influence each of \a weights is of, an index into
+    /// rigExec:influences.
+    std::vector<int> influences;
+
+    bool operator==(const RigExecHeldEdit &other) const
+    {
+        return target == other.target && points == other.points &&
+               offsets == other.offsets && weights == other.weights &&
+               influences == other.influences;
+    }
+    bool operator!=(const RigExecHeldEdit &other) const
     {
         return !(*this == other);
     }

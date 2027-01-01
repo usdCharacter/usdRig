@@ -12,8 +12,12 @@
 #include "pxr/usd/usd/relationship.h"
 #include "pxr/usd/usd/stage.h"
 #include "pxr/usd/usd/timeCode.h"
+#include "pxr/usd/usdGeom/tokens.h"
 #include "pxr/usd/usdGeom/xformCache.h"
+#include "pxr/usd/usdGeom/xformOp.h"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
 #include <map>
 #include <set>
@@ -121,12 +125,35 @@ _ProbeTime(const UsdStageRefPtr &stage)
                : UsdTimeCode(0.0);
 }
 
+/// Whether a value edit of \p path can move a UsdGeomXformCache's answer.
 inline bool
-_SampleIntervening(RigExecBakedProgramImpl *program, UsdTimeCode time)
+_IsXformProperty(const SdfPath &path)
+{
+    const TfToken &name = path.GetNameToken();
+    return name == UsdGeomTokens->xformOpOrder ||
+           UsdGeomXformOp::IsXformOp(name);
+}
+
+/// Writes the intervening spaces at \p time as the program's inputs, unless
+/// those the last call wrote are what it would write: the same time, and
+/// nothing since but value edits of no transform.
+inline bool
+_SampleIntervening(RigExecBakedProgramImpl *program, UsdTimeCode time, bool all)
 {
     auto &B = *program;
     if (B.interveningSlots.empty())
         return true;
+    auto &last = B.interveningSample;
+    const uint64_t serial = B.evaluator->GetStageEditSerial();
+    std::vector<SdfPath> edited;
+    if (!all && last.written && last.time == time &&
+        last.stamp == B.programStamp && last.spliceSerial == B.spliceSerial &&
+        (last.serial == serial ||
+         (B.evaluator->GetValueEditsSince(last.serial, &edited) &&
+          std::none_of(edited.begin(), edited.end(), _IsXformProperty)))) {
+        last.serial = serial;
+        return true;
+    }
     UsdGeomXformCache cache(time);
     RigExecBakedStageInputEdit edit(B);
     bool written = true;
@@ -138,7 +165,10 @@ _SampleIntervening(RigExecBakedProgramImpl *program, UsdTimeCode time)
             B.stage->GetPrimAtPath(B.interveningAnchors[k]), &matrix);
         written = edit.Intervening(slot, matrix) && written;
     }
-    return edit.Commit() && written;
+    written = edit.Commit() && written;
+    last = {written, time, B.programStamp, B.spliceSerial, serial};
+    ++B.interveningSamples;
+    return written;
 }
 
 } // namespace bakedProgramDetail

@@ -3,6 +3,7 @@
 # a token or table built once at load, or a cold diagnostic path.
 # Regenerate with --write-allowlist and review the diff like code.
 
+libs/rigExec/internal/rigCopy.cpp | env | const bool _verifyCopy = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_SPLICE", false);
 libs/rigExecPlayback/backgroundScheduler.h | lock | std::mutex &FenceMutex() const
 libs/rigExecPlayback/backgroundScheduler.h | lock | mutable std::mutex _mutex;
 libs/rigExecPlayback/backgroundScheduler.h | lock | mutable std::mutex _fenceMutex;
@@ -91,7 +92,7 @@ libs/rigExec/internal/bakedScheduleCosts.cpp | env | const int value = TfGetenvI
 libs/rigExec/internal/bakedScheduleCosts.cpp | env | const int value = TfGetenvInt("RIGEXEC_BAKED_STEP_TIMING", 0);
 libs/rigExec/internal/bakedScheduleCosts.cpp | env | B.traceAllSteps = TfGetenvBool("RIGEXEC_TRACE_ALL_STEPS", false);
 
-libs/rigExec/internal/bakedSpaces.cpp | token-text | TfToken("rigExec:providerRaw:" + input.attribute.GetName())));
+libs/rigExec/internal/bakedSpaces.cpp | token-text | TfToken("rigExec:providerRaw:" + path.GetName()));
 libs/rigExec/internal/bakedSpaces.cpp | env | if (!TfGetenvBool("RIGEXEC_PROVIDER_PRUNE", true))
 libs/rigExec/internal/bakedSpaces.cpp | env | const bool verify = TfGetenvBool("RIGEXEC_VERIFY_PROVIDER_PRUNE", false);
 
@@ -99,6 +100,9 @@ libs/rigExec/internal/bakedVerify.cpp | env | TfGetenvBool("RIGEXEC_BAKED_VERIFY
 
 libs/rigExec/internal/compileGolden.h | env | const char *mode = std::getenv("RIGEXEC_COMPILE_GOLDEN");
 libs/rigExec/internal/compileGolden.h | env | const char *unit = std::getenv("RIGEXEC_GOLDEN_SUITE_NAME");
+
+libs/rigExec/internal/compileMemo.cpp | env | const bool _kVerifyReuse = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_REUSE", false);
+libs/rigExec/internal/rigEvaluatorSplice.cpp | env | const bool _verifySplice = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_SPLICE", false);
 
 
 libs/rigExec/internal/frameCache.cpp | env | TfGetenvBool("RIGEXEC_VERIFY_FROZEN_STATIC", false);
@@ -131,7 +135,6 @@ libs/rigExec/internal/frozenDigest.cpp | local-static | static const std::vector
 libs/rigExec/internal/frozenSampling.cpp | token-text | TfToken("rigExec:override:" + o.computation.GetString()));
 libs/rigExec/internal/frozenSampling.cpp | token-text | TfToken("rigExec:override:" + o.computation.GetString()));
 
-libs/rigExec/internal/frozenSnapshot.cpp | env | program->verifyCloneKeys = TfGetenvBool("RIGEXEC_VERIFY_CLONE_KEYS", false);
 
 libs/rigExec/internal/gpuCloth.cpp | env | const char *value = std::getenv("RIGEXEC_GPU_CLOTH");
 libs/rigExec/internal/gpuCloth.cpp | env | const char *value = std::getenv("RIGEXEC_GPU_CLOTH_MIN_POINTS");
@@ -206,3 +209,25 @@ libs/rigExecScene/opPlugins.cpp | lock | std::call_once(gDiscovered, [] { Discov
 libs/rigExecScene/sceneDescriptors.cpp | token-text | scene.primvarNames.emplace(primvar, TfToken(primvar));
 
 libs/rigExec/internal/rigEvaluatorHostInputs.cpp | token-text | [](const std::string_view *e) { return TfToken(std::string(*e)); });
+
+libs/rigExec/api/stageReading.h | lock | std::mutex _mutex;
+libs/rigExec/api/stageReading.h | lock | std::condition_variable _left;
+
+libs/rigExec/internal/stageReading.cpp | lock | const std::lock_guard<std::mutex> lock(_mutex);
+libs/rigExec/internal/stageReading.cpp | lock | std::unique_lock<std::mutex> lock(_mutex);
+
+libs/rigExec/internal/rigEvaluatorRoom.cpp | env | const bool _verifySplice = TfGetenvBool("RIGEXEC_VERIFY_COMPILE_SPLICE", false);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | mutable std::mutex mutex;
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::condition_variable ended;
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::unique_lock<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | std::unique_lock<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(_impl->mutex);
+libs/rigExec/internal/rigEvaluatorRoom.cpp | lock | const std::lock_guard<std::mutex> lock(I.mutex);

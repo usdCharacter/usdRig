@@ -1049,7 +1049,9 @@ def _StageKey(stage):
 
 
 def _OnObjectsChanged(notice, stage):
-    if not _INDEX:
+    # A stage that only C++ holds, such as an evaluator's own, has no name
+    # here: it is None.
+    if not _INDEX or stage is None:
         return
     if notice.GetResyncedPaths() or any(
             path.name in (MOVES, "active")

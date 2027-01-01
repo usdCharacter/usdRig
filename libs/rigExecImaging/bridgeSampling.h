@@ -16,8 +16,6 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace rigExec {
 
-class RigExecBakedProgram;
-
 /// The bridge-owned live-sampling component. UI thread only, like the
 /// bridge: bindings hold live stage handles.
 class RigExecBridgeSampling {
@@ -104,7 +102,7 @@ private:
     /// weight's answer can come from geometry parented under it.
     mutable std::vector<SdfPath> _liveChainWeights;
 
-    const RigExecBakedProgram *_sampleSupportProgram = nullptr;
+    uint64_t _sampleSupportProgram = 0; ///< RigExecBakedProgram::GetInstance
     uint64_t _sampleSupportCompiledRig = 0;
     uint64_t _sampleSupportSerial = 0;
     bool _sampleSupportValid = false;

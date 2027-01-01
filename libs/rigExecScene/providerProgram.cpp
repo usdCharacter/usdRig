@@ -12,6 +12,7 @@
 #include "pxr/base/tf/hash.h"
 #include "pxr/base/vt/array.h"
 #include "pxr/base/vt/types.h"
+#include "pxr/base/work/dispatcher.h"
 #include "pxr/base/work/loops.h"
 #include "pxr/usd/usdGeom/xformOp.h"
 #include <algorithm>
@@ -208,17 +209,25 @@ RigExecProviderRoutedKey(const SdfPath &consumer, const TfToken &phase)
     return "connection:" + consumer.GetString() + ":" + phase.GetString();
 }
 bool
-RigExecBuildProviderProgram(const RigExecSceneDescriptors &scene,
-                            RigExecProviderProgram *output, std::string *error,
-                            const std::set<SdfPath> *selectedProviders)
+RigExecBuildProviderProgram(
+    const RigExecSceneDescriptors &scene, RigExecProviderProgram *output,
+    std::string *error, const std::set<SdfPath> *selectedProviders,
+    std::unordered_set<SdfPath, SdfPath::Hash> *readPrims)
 {
     if (!output)
         return Fail(error, "provider compiler needs an output");
+    // Noted before a row is looked for: that there is none is an answer too.
+    // The passes after the closure look only for rows it looked for.
+    const auto noteRead = [readPrims](const SdfPath &prim) {
+        if (readPrims)
+            readPrims->insert(prim);
+    };
     RigExecProviderProgram program;
     std::unordered_set<SdfPath, SdfPath::Hash> providerPaths, usedAttributes;
     std::function<void(const SdfPath &)> includeAttribute, includeProvider;
     std::function<void(const SdfPath &, uint32_t)> includeAffine;
     includeAttribute = [&](const SdfPath &path) {
+        noteRead(path.GetPrimPath());
         const auto attribute = scene.attributes.find(path);
         const auto owner = scene.nodes.find(path.GetPrimPath());
         if (attribute == scene.attributes.end() || owner == scene.nodes.end() ||
@@ -242,6 +251,7 @@ RigExecBuildProviderProgram(const RigExecSceneDescriptors &scene,
             if (name.IsEmpty())
                 return;
             for (const auto &target : AffineTargets(scene, prim, name)) {
+                noteRead(target.GetPrimPath());
                 const auto node = scene.nodes.find(target);
                 if (target.IsPrimPath() && node != scene.nodes.end() &&
                     node->second.fact.active &&
@@ -257,7 +267,15 @@ RigExecBuildProviderProgram(const RigExecSceneDescriptors &scene,
     includeProvider = [&](const SdfPath &path) {
         if (path.IsEmpty() || !providerPaths.insert(path).second)
             return;
-        includeProvider(ParentProvider(scene, path));
+        const SdfPath parentProvider = ParentProvider(scene, path);
+        if (readPrims)
+            for (SdfPath prim = path; !prim.IsEmpty();
+                 prim = prim.GetParentPath()) {
+                noteRead(prim);
+                if (prim == parentProvider)
+                    break;
+            }
+        includeProvider(parentProvider);
         const TfToken *const inputs[] = {&_tokens->restSpace,
                                          &_tokens->posedSpace,
                                          &_tokens->defaultSpace,
@@ -571,6 +589,75 @@ RigExecBuildProviderProgram(const RigExecSceneDescriptors &scene,
     RigExecSpellProviderOwners(&program);
     *output = std::move(program);
     return true;
+}
+bool
+RigExecProviderProgramsEqual(const RigExecProviderProgram &a,
+                             const RigExecProviderProgram &b)
+{
+    const auto rows = [](const auto &x, const auto &y, const auto &same) {
+        return x.size() == y.size() &&
+               std::equal(x.begin(), x.end(), y.begin(), same);
+    };
+    return a.valueKeys == b.valueKeys && a.valueIds == b.valueIds &&
+           a.rawInputs == b.rawInputs &&
+           a.attributeValues == b.attributeValues && a.leaves == b.leaves &&
+           a.ownerTexts == b.ownerTexts &&
+           rows(a.sampled, b.sampled,
+                [](const auto &p, const auto &q) {
+                    return p.value == q.value && p.attribute == q.attribute;
+                }) &&
+           rows(a.externalInputs, b.externalInputs,
+                [](const auto &p, const auto &q) {
+                    return p.value == q.value && p.owner == q.owner &&
+                           p.computation == q.computation;
+                }) &&
+           rows(a.routedInputs, b.routedInputs,
+                [](const auto &p, const auto &q) {
+                    return p.value == q.value && p.consumer == q.consumer &&
+                           p.source == q.source && p.readPhase == q.readPhase;
+                }) &&
+           rows(a.ops, b.ops,
+                [&](const auto &p, const auto &q) {
+                    return p.kind == q.kind && p.owner == q.owner &&
+                           p.output == q.output && p.inputs == q.inputs &&
+                           p.scaleAvars == q.scaleAvars &&
+                           p.ownerText == q.ownerText &&
+                           p.affineKind == q.affineKind &&
+                           p.affineTargets == q.affineTargets &&
+                           rows(p.xforms, q.xforms,
+                                [](const auto &x, const auto &y) {
+                                    return x.name == y.name && x.raw == y.raw &&
+                                           x.type == y.type;
+                                });
+                }) &&
+           rows(a.descriptors, b.descriptors, [](const auto &p, const auto &q) {
+               return p.key == q.key && p.kind == q.kind &&
+                      p.reads == q.reads && p.writes == q.writes &&
+                      p.predecessors == q.predecessors &&
+                      p.volatileInput == q.volatileInput;
+           });
+}
+void
+RigExecCopyProviderProgram(const RigExecProviderProgram &program,
+                           RigExecProviderProgram *into)
+{
+    if (!RigExecParallelEvaluationEnabled()) {
+        *into = program;
+        return;
+    }
+    WorkDispatcher tables;
+    tables.Run([&] { into->valueKeys = program.valueKeys; });
+    tables.Run([&] { into->valueIds = program.valueIds; });
+    tables.Run([&] { into->ops = program.ops; });
+    tables.Run([&] { into->descriptors = program.descriptors; });
+    tables.Run([&] { into->rawInputs = program.rawInputs; });
+    tables.Run([&] { into->attributeValues = program.attributeValues; });
+    into->sampled = program.sampled;
+    into->externalInputs = program.externalInputs;
+    into->routedInputs = program.routedInputs;
+    into->leaves = program.leaves;
+    into->ownerTexts = program.ownerTexts;
+    tables.Wait();
 }
 void
 RigExecSpellProviderOwners(RigExecProviderProgram *program)

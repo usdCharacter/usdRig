@@ -242,6 +242,43 @@ Place(RigExecBakedKeyTable *table)
     }
 }
 
+/// Every property a mover, a switch or a pose moves, all of them read off the
+/// program's arrays by path.
+void
+MovedKeys(const RigExecBakedProgramImpl &B,
+          std::vector<RigExecBakedPublishedKey> *keys)
+{
+    std::vector<RigExecBakedPublishedKey> &moved = *keys;
+    for (const auto &c : B.constraints) {
+        if (!c.ikFkMatch || c.sources.size() != 10)
+            continue;
+        moved.push_back(
+            HostKey(c.path.AppendProperty(_tokens->outputsIkValues)));
+        moved.push_back(
+            HostKey(c.path.AppendProperty(_tokens->outputsFkValues)));
+    }
+    for (const auto &sw : B.spaceSwitches)
+        if (sw.slot >= 0 && size_t(sw.slot) < B.paths.size())
+            moved.push_back(HostKey(B.paths[size_t(sw.slot)].AppendProperty(
+                _tokens->spacesMatchValues)));
+    for (const auto &chain : B.propertyChains) {
+        if (chain.spare)
+            continue;
+        moved.push_back(HostKey(chain.target));
+        for (const uint32_t r : chain.records)
+            if (r < B.propertyRecords.size())
+                moved.push_back(HostKey(B.propertyRecords[r].consumer));
+    }
+    for (const SdfPath &path : B.poseWeightPaths)
+        if (!path.IsEmpty())
+            moved.push_back(HostKey(path));
+    for (const auto &chain : B.chains) {
+        moved.push_back(HostKey(chain.target));
+        for (const auto &derived : chain.derived)
+            moved.push_back(HostKey(derived.target));
+    }
+}
+
 } // namespace
 
 const RigExecBakedPublishedKey *
@@ -304,32 +341,9 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
         else if (value.domain == uint32_t(RigExecBakedSlotDomain::FinalMatrix))
             eval::HoldFrame(&finalMatrices, value.slot);
     }
-    auto &moved = table->domains[size_t(D::MovedProperty)];
-    for (const auto &c : B.constraints) {
-        if (!c.ikFkMatch || c.sources.size() != 10)
-            continue;
-        moved.push_back(
-            HostKey(c.path.AppendProperty(_tokens->outputsIkValues)));
-        moved.push_back(
-            HostKey(c.path.AppendProperty(_tokens->outputsFkValues)));
-    }
-    for (const auto &sw : B.spaceSwitches)
-        if (sw.slot >= 0 && size_t(sw.slot) < B.paths.size())
-            moved.push_back(HostKey(B.paths[size_t(sw.slot)].AppendProperty(
-                _tokens->spacesMatchValues)));
-    for (const auto &chain : B.propertyChains) {
-        moved.push_back(HostKey(chain.target));
-        for (const uint32_t r : chain.records)
-            if (r < B.propertyRecords.size())
-                moved.push_back(HostKey(B.propertyRecords[r].consumer));
-    }
-    for (const SdfPath &path : B.poseWeightPaths)
-        moved.push_back(HostKey(path));
+    MovedKeys(B, &table->domains[size_t(D::MovedProperty)]);
     auto &fields = table->domains[size_t(D::WeightField)];
     for (const auto &chain : B.chains) {
-        moved.push_back(HostKey(chain.target));
-        for (const auto &derived : chain.derived)
-            moved.push_back(HostKey(derived.target));
         for (const auto &revision : chain.revisions)
             if (revision.weightObject >= 0 &&
                 size_t(revision.weightObject) < B.weightObjects.size())
@@ -424,6 +438,18 @@ RigExecBakedBuildKeyTable(const RigExecBakedProgramImpl &B)
                   table.get());
     ServeMatrices(std::move(xformSeeds), D::ProviderBaseTransform, table.get());
     Place(table.get());
+    return table;
+}
+
+std::shared_ptr<const RigExecBakedKeyTable>
+RigExecBakedMoveKeys(const RigExecBakedProgramImpl &B,
+                     const RigExecBakedKeyTable &standing)
+{
+    auto table = std::make_shared<RigExecBakedKeyTable>(standing);
+    auto &moved = table->domains[size_t(D::MovedProperty)];
+    moved.clear();
+    MovedKeys(B, &moved);
+    Settle(&moved);
     return table;
 }
 

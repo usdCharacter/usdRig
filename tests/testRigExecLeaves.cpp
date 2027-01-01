@@ -10,6 +10,7 @@
 #include "rigExec/api/bakedProgram.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bodyPurity.h"
+#include "rigExec/internal/evaluatorTesting.h"
 #include "rigExec/internal/frozenContextInternal.h"
 #include "rigExec/api/rigEvaluator.h"
 #include "rigExecBake/bake.h"
@@ -2454,6 +2455,83 @@ RoutedDeformerCases(const std::string &examples)
                         int(evaluator->GetLastNoticeDisposition()));
         }
     }
+    {
+        // A shader dial of the rig's own, which only the projector's packed
+        // dials read: a derived mover's leaf. Its first key in a stronger
+        // layer, a second one that makes it vary, and the last opinion
+        // going are values: nothing compiles, the structure digest is not
+        // asked, and the poses are a fresh compile's at two times.
+        UsdStageRefPtr stage = UsdStage::Open(
+            examples + "/../tests/fixtures/projector_spaces.usda");
+        CHECK(stage);
+        const SdfPath rig("/ProjectorAsset/Rig");
+        const UsdPrim control =
+            stage->GetPrimAtPath(SdfPath("/ProjectorAsset/Rig/Controls/Space"));
+        const UsdPrim projector =
+            stage->GetPrimAtPath(SdfPath("/ProjectorAsset/Rig/Movers/InSpace"));
+        CHECK(control && projector);
+        if (control && projector) {
+            const UsdAttribute dial = control.CreateAttribute(
+                TfToken("avars:pupil"), SdfValueTypeNames->Float);
+            CHECK(dial.Set(0.3f));
+            projector
+                .CreateAttribute(TfToken("rigExec:shaderDialPrimvar"),
+                                 SdfValueTypeNames->Token, false,
+                                 SdfVariabilityUniform)
+                .Set(TfToken("keyedDials"));
+            projector.CreateRelationship(TfToken("rigExec:shaderDialSources"))
+                .SetTargets({dial.GetPath()});
+            const UsdTimeCode t(stage->GetStartTimeCode() + 2.0);
+            const UsdTimeCode later(t.GetValue() + 3.0);
+            auto evaluator = MakeEvaluator(stage, rig);
+            const RigExecRigPose before =
+                RunChecked(evaluator.get(), {}, t, "keyed dial, before");
+            RunChecked(evaluator.get(), {}, later, "keyed dial, before, later");
+            const size_t builds = evaluator->GetBakedProgramBuildCount();
+            const auto curve =
+                [&](const std::vector<std::pair<double, float>> &at) {
+                    TsSpline spline(TfType::Find<float>());
+                    for (const auto &[time, value] : at) {
+                        TsKnot knot(TfType::Find<float>());
+                        knot.SetTime(time);
+                        knot.SetValue(value);
+                        knot.SetNextInterpolation(TsInterpLinear);
+                        spline.SetKnot(knot);
+                    }
+                    return spline;
+                };
+            const auto step = [&](const char *what) {
+                CHECK(!RigExecEvaluatorTesting::StructureDirty(*evaluator));
+                for (const UsdTimeCode time : {t, later}) {
+                    const RigExecRigPose pose =
+                        RunChecked(evaluator.get(), {}, time, what);
+                    CHECK(PoseMismatches(FreshPose(stage, rig, time), pose,
+                                         what) == 0);
+                }
+                CHECK(evaluator->GetBakedProgramBuildCount() == builds);
+                std::printf("%s: disposition %d\n", what,
+                            int(evaluator->GetLastNoticeDisposition()));
+            };
+            stage->SetEditTarget(stage->GetSessionLayer());
+            CHECK(dial.SetSpline(curve({{t.GetValue(), 0.6f}})));
+            step("keyed dial, a first key");
+            CHECK(ReadFrame(before).movedProperties !=
+                  ReadFrame(
+                      RunChecked(evaluator.get(), {}, t, "keyed dial, moved"))
+                      .movedProperties);
+            CHECK(dial.SetSpline(
+                curve({{t.GetValue(), 0.6f}, {later.GetValue(), 0.9f}})));
+            step("keyed dial, a second key at another time");
+            CHECK(dial.SetSpline(curve({{t.GetValue(), 0.6f}})));
+            step("keyed dial, the second key gone");
+            const SdfPrimSpecHandle owner =
+                stage->GetSessionLayer()->GetPrimAtPath(control.GetPath());
+            CHECK(owner);
+            if (owner)
+                owner->RemoveProperty(owner->GetPropertyAtPath(dial.GetPath()));
+            step("keyed dial, the first key gone");
+        }
+    }
     UsdStageRefPtr stage = UsdStage::Open(examples + "/06_LatticeBulge.usda");
     CHECK(stage);
     if (!stage) {
@@ -2571,7 +2649,7 @@ TestGeometryFixtureInputs(const std::string &examples)
     CHECK(selectedFixtures == representatives.size());
 }
 
-// Build's settings reach a frozen clone (frozenDetail::_CloneImpl): the
+// Build's settings reach a frozen clone (frozenDetail::_CloneForLane): the
 // clone's partition settings and the worker's kernels are the live
 // program's choices, and its bodies count into their own audit counter.
 // The stamps the prologue's flags answer to travel with them, and the
@@ -2618,7 +2696,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     source->verifyPathLeafGating = true;
     source->sparseSampling = false;
     source->verifySparseSampling = true;
-    source->verifyCloneKeys = true;
     source->opWorkspace.verifyReset = true;
     source->leafFlagCompiledRig = 11;
     source->avarConstantSerial = 13;
@@ -2629,7 +2706,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     source->providerPruneViolations = 23;
     source->pathLeafGateMismatches = 3;
     source->sparseSamplingMismatches = 5;
-    source->cloneVerdictMismatches = 7;
     source->leafVisits = 29;
     source->sourceWatchVisits = 31;
     auto clone = std::make_unique<RigExecBakedProgramImpl>();
@@ -2642,7 +2718,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     clone->verifyPathLeafGating = false;
     clone->sparseSampling = true;
     clone->verifySparseSampling = false;
-    clone->verifyCloneKeys = false;
     clone->opWorkspace.verifyReset = false;
     clone->leafFlagCompiledRig = 1;
     clone->avarConstantSerial = 1;
@@ -2652,10 +2727,9 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     clone->providerPruneViolations = 1;
     clone->pathLeafGateMismatches = 1;
     clone->sparseSamplingMismatches = 1;
-    clone->cloneVerdictMismatches = 1;
     clone->leafVisits = 1;
     clone->sourceWatchVisits = 1;
-    frozenDetail::_CloneImpl(*B, clone.get());
+    frozenDetail::_CloneForLane(*B, clone.get());
     CHECK(clone->groupVertexTarget == B->groupVertexTarget);
     CHECK(clone->groupCap == B->groupCap);
     CHECK(clone->useSimd == B->useSimd);
@@ -2665,7 +2739,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     CHECK(clone->verifyPathLeafGating);
     CHECK(!clone->sparseSampling);
     CHECK(clone->verifySparseSampling);
-    CHECK(clone->verifyCloneKeys);
     CHECK(clone->opWorkspace.verifyReset);
     CHECK(clone->leafFlagCompiledRig == 11);
     CHECK(clone->avarConstantSerial == 13);
@@ -2675,7 +2748,6 @@ TestAFrozenCloneKeepsTheBuildSettings(const std::string &examples)
     CHECK(clone->providerPruneViolations == 23);
     CHECK(clone->pathLeafGateMismatches == 0);
     CHECK(clone->sparseSamplingMismatches == 0);
-    CHECK(clone->cloneVerdictMismatches == 0);
     CHECK(clone->leafVisits == 0);
     CHECK(clone->sourceWatchVisits == 0);
 }
@@ -3300,7 +3372,8 @@ over "Asset"
 // The constraint operator arrays are compiled rig state (ConstraintArrays::
 // variance): the prologue reads a channel again only when the time moves
 // and its read can move with it, or the time moves to or from Default, and
-// every channel after any stage notice; the frozen plain sampler serves the
+// every channel after a stage notice but a value edit, after which it is the
+// channel the edit names; the frozen plain sampler serves the
 // fixed channels from its memo on the same terms. Every route that can move
 // a raw read is taken at a held frame -- a property first authored on a
 // channel no bake folds, a value and a time sample on it (Edited: no stamp
@@ -3310,7 +3383,7 @@ over "Asset"
 // switched -- and so are the two that cannot, an interactive override and
 // an upstream value. After every generation each raw channel equals a read
 // made now, the pose equals a freshly compiled program's, and a program
-// that stood through a notice read every channel.
+// that stood through a value edit read the channel it names alone.
 void
 TestConstraintArraysAreCompiledRigState()
 {
@@ -3398,9 +3471,10 @@ TestConstraintArraysAreCompiledRigState()
             }
             return after->constraintArrayReads - was;
         };
-    // A notice re-reads every channel of a program that stands through it.
+    // A notice re-reads the channel it names, or every one, of a program that
+    // stands through it.
     const auto reread = [&](uint64_t read) {
-        return read == kRebuilt || read == channels();
+        return read == kRebuilt || read == 1 || read == channels();
     };
     const auto midOf = [&mid](const RigExecRigPose &pose) {
         const auto found = ReadFrame(pose).jointFramesFinal.find(mid);
@@ -3555,7 +3629,7 @@ TestConstraintArraysAreCompiledRigState()
     CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Edited);
     read = step(UsdTimeCode(4), "unfolded channel edited");
-    CHECK(read != kRebuilt && read == channels());
+    CHECK(read == 1);
     CHECK(stampOf() == stamp);
     checkFrozen(UsdTimeCode(4), "frozen, unfolded channel edited");
     CHECK(memoCurrent(memo));
@@ -3567,14 +3641,14 @@ TestConstraintArraysAreCompiledRigState()
     // read again once, and then holds.
     CHECK(step(UsdTimeCode(5), "unfolded channel edited, time") == 1);
     CHECK(varianceOf(position, 1) == Arrays::kFixed);
-    // A time sample on the same channel: the full read the serial forces
-    // forgets kFixed, so the next time move reads it as varying.
+    // A time sample on the same channel: the read the edit forces forgets
+    // kFixed, so the next time move reads it as varying.
     CHECK(stage->GetAttributeAtPath(unread).Set(VtVec3dArray{GfVec3d(7, 8, 9)},
                                                 UsdTimeCode(6)));
     CHECK(evaluator->GetLastNoticeDisposition() ==
           RigExecNoticeDisposition::Edited);
     read = step(UsdTimeCode(5), "unfolded time sample added");
-    CHECK(read != kRebuilt && read == channels());
+    CHECK(read == 1);
     checkFrozen(UsdTimeCode(5), "frozen, unfolded time sample added");
     CHECK(memoCurrent(memo));
     CHECK(step(UsdTimeCode(7), "unfolded time sample added, past it") == 2);
@@ -3980,9 +4054,8 @@ TestSparseSourceKeys(const std::string &examples)
     CHECK(mark.IsClean());
 }
 
-// A frozen clone copies the source watch with the keys (_CloneImpl), so its
-// worker runs sparse from its first job: a held job builds fewer keys than
-// a full pass. Under RIGEXEC_VERIFY_SOURCE_KEYS, which the clone inherits,
+// A frozen clone runs sparse once its first job has built every key: a held
+// job builds fewer keys than a full pass. Under RIGEXEC_VERIFY_SOURCE_KEYS, which the clone inherits,
 // no job may keep a key a rebuild would change: held, at a moved time, and
 // on a snapshot patched after an avar value edit
 // (RigExecPatchFrozenAvarConstants), whose new constants the copied watch
@@ -4066,6 +4139,7 @@ TestAFrozenCloneKeepsSparseSourceKeys(const std::string &examples)
     if (!workspace) {
         return;
     }
+    job(frozen, workspace.get(), 1, "frozen, first");
     const size_t held = job(frozen, workspace.get(), 1, "frozen, held");
     std::printf("frozen source keys: %zu keyed, built held %zu\n", keyed, held);
     CHECK(held < keyed);
@@ -5169,7 +5243,7 @@ TestTheChangedListsClearTheFlags(const std::string &examples)
     const auto filed = B->leafByPath.find(control);
     CHECK(filed != B->leafByPath.end());
     auto lane = std::make_unique<RigExecBakedProgramImpl>();
-    frozenDetail::_CloneImpl(*B, lane.get());
+    frozenDetail::_CloneForLane(*B, lane.get());
     RigExecResolvedInputs laneResolved;
     lane->resolvedInputs = &laneResolved;
     for (int job = 0; job < 3; ++job) {

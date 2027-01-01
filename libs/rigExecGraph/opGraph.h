@@ -95,6 +95,12 @@ RigExecTranslateOpClusters(RigExecCompiledGraph *graph,
                            const std::vector<double> &opCostsUs, double grainUs,
                            const std::vector<std::vector<uint32_t>> &batches,
                            std::string *error = nullptr);
+/// With \p sides, a number per op or none: a chain is coarsened only over
+/// ops of the same number, so a cluster holds no op of two.
+bool RigExecTranslateOpClusters(
+    RigExecCompiledGraph *graph, const std::vector<double> &opCostsUs,
+    double grainUs, const std::vector<std::vector<uint32_t>> &batches,
+    const std::vector<uint32_t> &sides, std::string *error);
 
 void RigExecMarkBatchClusters(RigExecCompiledGraph *graph);
 

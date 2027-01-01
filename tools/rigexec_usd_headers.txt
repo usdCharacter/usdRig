@@ -19,10 +19,15 @@ rigExec/api/gfWeightFields.h
 rigExec/api/goldenPose.h
 rigExec/api/goldenSuite.h
 rigExec/api/moverRegistry.h
+rigExec/api/partialEvaluation.h
 rigExec/api/poseFrameReader.h
+rigExec/api/poseQuery.h
+rigExec/api/posedShape.h
 rigExec/api/programView.h
+rigExec/api/rigCopy.h
 rigExec/api/rigEvaluator.h
 rigExec/api/rigEvaluatorHostInputs.h
+rigExec/api/roomRefill.h
 rigExec/api/sceneDispatch.h
 rigExec/api/types.h
 rigExec/api/usdTicks.h

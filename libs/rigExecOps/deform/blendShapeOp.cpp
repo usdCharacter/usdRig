@@ -129,6 +129,9 @@ struct BlendState {
     std::vector<float> dense;
     std::vector<LiveChannel> channels;
     std::vector<BlendShapeLayout> built;
+    /// Moves when validate runs: what a range keyed by the payload's
+    /// samples was keyed under.
+    uint32_t checked = 0;
 };
 
 bool
@@ -258,8 +261,10 @@ Validate(const rigExec::RigExecOpCheck &check, std::string *error)
                       Fed(check, BlendShapeOffsets()) ||
                       Fed(check, BlendShapeSampleIndices());
     const bool known = base < rigExec::kRigExecPortUnfed;
-    if (BlendState *state = CheckState<BlendState>(check))
+    if (BlendState *state = CheckState<BlendState>(check)) {
         state->checkEachFrame = live || !known;
+        ++state->checked;
+    }
     if (live || !known)
         return true;
     std::vector<LiveChannel> channels(p.channels.size());
@@ -345,32 +350,34 @@ BlendStateAt(const rigExec::RigExecOpBatch &batch, size_t k)
 }
 
 /// The whole node: the summed deltas, carried on the surface frames when
-/// it has them, added to the points.
+/// it has them, added to the points. A range chain lends the points and takes
+/// the result through \p range alone.
 bool
 Whole(const BlendShapePayload &p, const BlendState &state,
-      const rigExec::RigExecOpIo &io, std::string *error)
+      const rigExec::RigExecOpIo &io, const rigExec::RigExecOpRange &range,
+      std::string *error)
 {
-    const Points &in = *In<Points>(io, BlendShapePoints());
+    const Vec3f *in = RangeIn<Vec3f>(io, range, BlendShapePoints());
+    Vec3f *out = RangeOut<Vec3f>(io, range, BlendShapeOut());
+    const size_t count = range.count;
     if (state.pass) {
-        Out<Points>(io, BlendShapeOut()).Assign(in.Data(), in.Size());
+        std::copy(in, in + count, out);
         return true;
     }
     const Envelope &weights = *In<Envelope>(io, BlendShapeWeights());
     const Points *base = In<Points>(io, BlendShapeBase());
-    if (!base)
-        base = &in;
     const LiveChannel *first = state.channels.data();
     std::vector<Vec3f> deltas;
     if (!rigExec::RigExecSumBlendChannelsKernel<LiveTraits>(
             state.channels,
             [&](const LiveChannel &c) { return weights[size_t(&c - first)]; },
-            base->Data(), base->Size(), &deltas,
+            base ? base->Data() : in, base ? base->Size() : count, &deltas,
             [](size_t n, const auto &fn) { fn(0, n); }))
         return Fail(error, "BlendShape",
                     "a channel has no samples or a sample doesn't fit");
 
-    std::vector<Vec3f> points = ToVector(in);
     if (p.surfaceFrame) {
+        const std::vector<Vec3f> points(in, in + count);
         std::vector<Vec3f> transported;
         if (!rigExec::RigExecTransportSurfaceOffsetsKernel<Vec3f, Vec3r>(
                 ToVector(*In<Points>(io, BlendShapeRest())), points,
@@ -381,17 +388,14 @@ Whole(const BlendShapePayload &p, const BlendState &state,
                         "surface frame needs a usable rest mesh");
         deltas.swap(transported);
     }
-    for (size_t i = 0; i < points.size(); ++i)
-        points[i] = points[i] + deltas[i];
-    if (!state.dense.empty()) {
-        BlendEnvelopeAt(in.Data(), state.dense.data(), points.data(),
-                        points.size());
-        return WritePoints(io, BlendShapeOut(), in, points, nullptr,
-                           "BlendShape", error);
-    }
-    return WritePoints(io, BlendShapeOut(), in, points,
-                       In<Envelope>(io, BlendShapeEnvelope()), "BlendShape",
-                       error);
+    for (size_t i = 0; i < count; ++i)
+        out[i] = in[i] + deltas[i];
+    BlendEnvelopeAt(in,
+                    state.dense.empty()
+                        ? RangeIn<float>(io, range, BlendShapeEnvelope())
+                        : state.dense.data(),
+                    out, count);
+    return true;
 }
 
 /// A range's summed deltas, and the channels with a sample reaching
@@ -400,6 +404,7 @@ struct BlendScratch {
     std::vector<Vec3f> deltas;
     std::vector<uint32_t> channels;
     size_t begin = 0, end = 0;
+    uint32_t checked = 0;
     bool keyed = false;
 };
 
@@ -427,7 +432,7 @@ BlendRange(const rigExec::RigExecOpBatch &batch, size_t k,
     const rigExec::RigExecOpIo io = rigExec::RigExecBatchInstance(batch, k);
     const BlendState &state = BlendStateAt(batch, k);
     if (!SumsInRanges(p))
-        return Whole(p, state, io, error);
+        return Whole(p, state, io, range, error);
     const Vec3f *in = RangeIn<Vec3f>(io, range, BlendShapePoints());
     Vec3f *out = RangeOut<Vec3f>(io, range, BlendShapeOut());
     const size_t count = range.end - range.begin;
@@ -437,8 +442,8 @@ BlendRange(const rigExec::RigExecOpBatch &batch, size_t k,
     }
     const Envelope &weights = *In<Envelope>(io, BlendShapeWeights());
     BlendScratch &scratch = *static_cast<BlendScratch *>(range.scratch);
-    if (!scratch.keyed || scratch.begin != range.begin ||
-        scratch.end != range.end) {
+    if (!scratch.keyed || scratch.checked != state.checked ||
+        scratch.begin != range.begin || scratch.end != range.end) {
         scratch.channels.clear();
         for (size_t c = 0; c < p.channels.size(); ++c)
             for (const BlendShapeSample &sample : p.channels[c].samples)
@@ -448,6 +453,7 @@ BlendRange(const rigExec::RigExecOpBatch &batch, size_t k,
                 }
         scratch.begin = range.begin;
         scratch.end = range.end;
+        scratch.checked = state.checked;
         scratch.keyed = true;
     }
     const Points *base = In<Points>(io, BlendShapeBase());

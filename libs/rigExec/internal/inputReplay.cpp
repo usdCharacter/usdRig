@@ -1213,6 +1213,48 @@ Requests(Writer &out, const std::vector<RigExecValueOverride> &requests)
         Value(out, request.value);
     }
 }
+void
+Edits(Writer &out, const std::vector<RigExecHeldEdit> &edits)
+{
+    out.U32(unsigned(edits.size()));
+    for (const auto &edit : edits) {
+        out.Text(edit.target.GetString());
+        Value(out, VtValue(VtIntArray(edit.points.begin(), edit.points.end())));
+        Value(out,
+              VtValue(VtVec3fArray(edit.offsets.begin(), edit.offsets.end())));
+        Value(out,
+              VtValue(VtFloatArray(edit.weights.begin(), edit.weights.end())));
+        Value(out, VtValue(VtIntArray(edit.influences.begin(),
+                                      edit.influences.end())));
+    }
+}
+std::vector<RigExecHeldEdit>
+ReadEdits(Reader &r)
+{
+    const auto count = r.U32();
+    if (count > r.bytes.size())
+        throw std::runtime_error("invalid held edit count");
+    std::vector<RigExecHeldEdit> edits(count);
+    for (RigExecHeldEdit &edit : edits) {
+        edit.target = SdfPath(r.Text());
+        const VtValue points = ReadValue(r), offsets = ReadValue(r),
+                      weights = ReadValue(r), influences = ReadValue(r);
+        if (!points.IsHolding<VtIntArray>() ||
+            !offsets.IsHolding<VtVec3fArray>() ||
+            !weights.IsHolding<VtFloatArray>() ||
+            !influences.IsHolding<VtIntArray>())
+            throw std::runtime_error("invalid held edit");
+        const auto &p = points.UncheckedGet<VtIntArray>();
+        const auto &o = offsets.UncheckedGet<VtVec3fArray>();
+        edit.points.assign(p.cbegin(), p.cend());
+        edit.offsets.assign(o.cbegin(), o.cend());
+        const auto &w = weights.UncheckedGet<VtFloatArray>();
+        edit.weights.assign(w.cbegin(), w.cend());
+        const auto &i = influences.UncheckedGet<VtIntArray>();
+        edit.influences.assign(i.cbegin(), i.cend());
+    }
+    return edits;
+}
 std::vector<RigExecValueOverride>
 ReadRequests(Reader &r, const Aliases &aliases)
 {
@@ -1683,6 +1725,19 @@ RigExecInputReplayObserver::UpstreamInputsChanging(
     RigExecRigEvaluator &, const std::vector<RigExecValueOverride> &inputs)
 {
     Upstream(inputs);
+}
+
+void
+RigExecInputReplayObserver::HeldEditsChanging(
+    RigExecRigEvaluator &, const std::vector<RigExecHeldEdit> &edits)
+{
+    try {
+        Writer out;
+        Edits(out, edits);
+        recorder->Action(_evaluator, Event::HeldEdits, out);
+    } catch (const std::exception &error) {
+        CaptureFailure(error.what());
+    }
 }
 
 RigExecInputReplayImplementationScope::RigExecInputReplayImplementationScope(
@@ -2495,6 +2550,9 @@ struct Session {
             break;
         case Event::Upstream:
             ptr->SetUpstreamInputs(ReadRequests(r, aliases));
+            break;
+        case Event::HeldEdits:
+            ptr->SetHeldEdits(ReadEdits(r));
             break;
         case Event::Evaluate:
             ApplyEvaluate(*ptr, owner, ordinal, r);

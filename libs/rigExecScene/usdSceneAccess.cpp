@@ -1,6 +1,7 @@
 #include "pxr/base/ts/spline.h"
 #include "pxr/usd/usdGeom/metrics.h"
 #include "usdSceneAccess.h"
+#include "rigExec/api/stageReading.h"
 #include "pxr/usd/pcp/layerStack.h"
 #include "pxr/usd/pcp/primIndex.h"
 #include "pxr/usd/sdf/layer.h"
@@ -111,8 +112,10 @@ RigExecUsdSceneAccess::Prims(const SdfPath &root) const
                           ? _stage->GetPseudoRoot()
                           : _stage->GetPrimAtPath(root);
     if (prim)
-        for (const auto &entry : UsdPrimRange(prim, UsdPrimAllPrimsPredicate))
+        for (const auto &entry : UsdPrimRange(prim, UsdPrimAllPrimsPredicate)) {
+            RigExecPollStageReading();
             result.push_back(entry.GetPath());
+        }
     std::sort(result.begin(), result.end());
     return result;
 }
@@ -285,6 +288,13 @@ RigExecUsdSceneAccess::ValueBlocked(const UsdAttributeQuery &query,
     const UsdAttribute &attribute = query.GetAttribute();
     return fact.hasAuthoredValue && attribute &&
            attribute.GetResolveInfo(time).ValueIsBlocked();
+}
+bool
+RigExecUsdSceneAccess::HasValueClips(const SdfPath &path) const
+{
+    const UsdPrim prim = _stage ? _stage->GetPrimAtPath(path) : UsdPrim();
+    return prim && (prim.HasAuthoredMetadata(UsdTokens->clips) ||
+                    prim.HasAuthoredMetadata(UsdTokens->clipSets));
 }
 double
 RigExecUsdSceneAccess::TimeCodesPerSecond() const

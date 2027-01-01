@@ -453,6 +453,212 @@ _ValidateWeightObjectDomain(const UsdStageRefPtr &stage,
     return true;
 }
 
+// The points of \p points as the compile knows them: how many a mesh has is
+// structure, so every sample must hold as many.
+static bool
+_PointCardinality(const UsdStageRefPtr &stage, const SdfPath &points,
+                  size_t *count, std::string *error)
+{
+    const UsdAttribute attribute = stage->GetAttributeAtPath(points);
+    VtVec3fArray value;
+    std::vector<double> sampleTimes;
+    if (attribute) {
+        attribute.GetTimeSamples(&sampleTimes);
+    }
+    const bool hasAuthoredDefault =
+        attribute &&
+        attribute.GetResolveInfo(UsdTimeCode::Default()).GetSource() ==
+            UsdResolveInfoSourceDefault;
+    bool resolved = false;
+    if (hasAuthoredDefault && attribute.Get(&value, UsdTimeCode::Default())) {
+        *count = value.size();
+        resolved = true;
+    }
+    for (double sampleTime : sampleTimes) {
+        VtVec3fArray sampled;
+        if (!attribute.Get(&sampled, UsdTimeCode(sampleTime))) {
+            continue;
+        }
+        if (!resolved) {
+            *count = sampled.size();
+            resolved = true;
+        } else if (sampled.size() != *count) {
+            *error = "weighted point-domain cardinality changes across the "
+                     "compiled rig at " +
+                     points.GetString();
+            return false;
+        }
+    }
+    if (!resolved && attribute &&
+        attribute.Get(&value, UsdTimeCode::Default())) {
+        // Schema fallback (usually an empty array) is the only remaining base
+        // when neither a default nor a sample is authored.
+        *count = value.size();
+        resolved = true;
+    }
+    if (!resolved) {
+        *error = "cannot resolve the weighted point domain's compile-time "
+                 "cardinality at " +
+                 points.GetString();
+    }
+    return resolved;
+}
+
+bool
+_ResolveWeightedDomain(const UsdStageRefPtr &stage, const UsdPrim &mover,
+                       const SdfPathVector &targets, _WeightedDomain *domain,
+                       std::string *error)
+{
+    const auto fail = [&](const std::string &message) {
+        *error = mover.GetTypeName().GetString() + " " +
+                 mover.GetPath().GetString() + message;
+        return false;
+    };
+    *domain = _WeightedDomain();
+    SdfPathVector weightObjects;
+    if (const UsdRelationship rel =
+            mover.GetRelationship(_tokens->rigExecWeightObject)) {
+        rel.GetTargets(&weightObjects);
+    }
+    if (weightObjects.size() > 1) {
+        return fail(" binds more than one rigExec:weightObject");
+    }
+    if (!weightObjects.empty()) {
+        domain->weight = weightObjects[0];
+    }
+    TfToken mode;
+    SdfPathVector binds;
+    if (mover.GetTypeName() == SchemaTypeName::RigExecCurveMover &&
+        mover.GetAttribute(_tokens->rigExecMode).Get(&mode) &&
+        mode == SchemaValueText::wire) {
+        if (const UsdRelationship rel =
+                mover.GetRelationship(_tokens->rigExecBindCoordinates)) {
+            rel.GetTargets(&binds);
+        }
+        if (!binds.empty() && binds[0].IsPropertyPath()) {
+            domain->wireBinds = binds[0];
+        }
+    }
+    if (domain->weight.IsEmpty() && domain->wireBinds.IsEmpty()) {
+        return true;
+    }
+    // A mover with multiple write targets is one atomic operation envelope,
+    // not an ambiguous spatial field per target. It therefore binds a
+    // constant, one-element field whose weightTarget is the mover itself; that
+    // scalar broadcasts to every application/joint.
+    domain->operationDomain = targets.size() != 1;
+    domain->target = domain->operationDomain ? mover.GetPath() : targets[0];
+    const UsdPrim owner =
+        domain->target.IsPropertyPath()
+            ? stage->GetPrimAtPath(domain->target.GetPrimPath())
+            : UsdPrim();
+    domain->pointDomain = !domain->operationDomain &&
+                          domain->target.IsPropertyPath() &&
+                          domain->target.GetNameToken() == "points" && owner &&
+                          owner.IsA<UsdGeomPointBased>();
+    std::string why;
+    if (domain->pointDomain &&
+        !_PointCardinality(stage, domain->target, &domain->count, &why)) {
+        return fail(": " + why);
+    }
+    return true;
+}
+
+// A wire takes a bind coordinate for every point, or one for every index of a
+// sparse weight. In the second form the other points have none, so there is
+// nothing to move them by and a weight they would get cannot be honoured.
+static bool
+_ValidateWireBinds(const UsdStageRefPtr &stage, const _WeightedDomain &domain,
+                   std::string *error)
+{
+    if (!domain.pointDomain || domain.count == 0) {
+        return true;
+    }
+    const UsdAttribute binds = stage->GetAttributeAtPath(domain.wireBinds);
+    VtVec2fArray coordinates;
+    if (!binds || !binds.Get(&coordinates, UsdTimeCode::EarliestTime())) {
+        return true;
+    }
+    if (coordinates.size() == domain.count) {
+        return true;
+    }
+    // A driven weight has the points of the one it is over.
+    UsdPrim weight = domain.weight.IsEmpty()
+                         ? UsdPrim()
+                         : stage->GetPrimAtPath(domain.weight);
+    std::set<SdfPath> seen;
+    while (weight &&
+           weight.GetTypeName() == SchemaTypeName::RigExecDynamicWeight &&
+           seen.insert(weight.GetPath()).second) {
+        const SdfPathVector base =
+            RigExecRelationshipTargets(weight, _tokens->rigExecBaseWeight);
+        if (base.empty()) {
+            break;
+        }
+        weight = stage->GetPrimAtPath(base[0]);
+    }
+    const std::string list =
+        weight ? weight.GetPath().GetString() : domain.weight.GetString();
+    VtIntArray indices;
+    float defaultWeight = 0.0f;
+    if (weight) {
+        TfToken representation(
+            SchemaFallback::RepresentationFor(weight.GetTypeName()));
+        weight.GetAttribute(_tokens->rigExecRepresentation)
+            .Get(&representation);
+        if (representation == SchemaValueText::sparse) {
+            weight.GetAttribute(_tokens->rigExecIndices).Get(&indices);
+            weight.GetAttribute(_tokens->rigExecDefaultWeight)
+                .Get(&defaultWeight);
+        }
+    }
+    const std::string binding = domain.wireBinds.GetString() + " holds " +
+                                std::to_string(coordinates.size());
+    const std::string mesh = domain.target.GetPrimPath().GetString() + " has " +
+                             std::to_string(domain.count);
+    // The cause and its cure first: a panel may show no more of it.
+    if (coordinates.size() != indices.size()) {
+        *error =
+            domain.wireBinds.GetString() +
+            " fits neither the points of the mesh nor those of a sparse "
+            "weight, and a wire needs a bind coordinate for each. (" +
+            binding + "; " + mesh +
+            (domain.weight.IsEmpty()
+                 ? std::string()
+                 : "; " + list + " lists " + std::to_string(indices.size())) +
+            ".)";
+        return false;
+    }
+    if (defaultWeight != 0.0f) {
+        *error = list + ": rigExec:defaultWeight " +
+                 TfStringify(defaultWeight) +
+                 " gives weight to points the wire has no bind coordinate "
+                 "for. Set it to 0. (" +
+                 binding + ", for the weight's own points; " + mesh + ".)";
+        return false;
+    }
+    return true;
+}
+
+bool
+_ValidateMoverWeight(const UsdStageRefPtr &stage, const UsdPrim &mover,
+                     const _WeightedDomain &domain, std::string *error)
+{
+    std::set<SdfPath> visiting;
+    std::string why;
+    if ((domain.weight.IsEmpty() ||
+         _ValidateWeightObjectDomain(stage, domain.weight, domain.target,
+                                     domain.pointDomain, domain.operationDomain,
+                                     domain.count, &visiting, &why)) &&
+        (domain.wireBinds.IsEmpty() ||
+         _ValidateWireBinds(stage, domain, &why))) {
+        return true;
+    }
+    *error = mover.GetTypeName().GetString() + " " +
+             mover.GetPath().GetString() + ": " + why;
+    return false;
+}
+
 } // namespace evaluatorDetail
 
 namespace {
@@ -518,6 +724,7 @@ RigExecRigEvaluator::_DiscoverMovers(
     int ordinal = 0;
     if (moverRig) {
         for (const UsdPrim &prim : _GetMoverExecutionOrder(moverRig)) {
+            RigExecPollStageReading();
             if (_IsSkippedOperation(prim.GetPath())) {
                 continue;
             }
@@ -869,101 +1076,12 @@ RigExecRigEvaluator::_DiscoverMovers(
                                     {prim.GetPath()});
                     }
                 }
-                SdfPathVector weightObjects;
-                if (const UsdRelationship rel =
-                        prim.GetRelationship(_tokens->rigExecWeightObject)) {
-                    rel.GetTargets(&weightObjects);
-                }
-                if (weightObjects.size() > 1) {
-                    return fail(record.schemaType.GetString() + " " +
-                                    prim.GetPath().GetString() +
-                                    " binds more than one rigExec:weightObject",
-                                {prim.GetPath()});
-                }
-                if (!weightObjects.empty()) {
-                    // A mover with multiple write targets is one atomic
-                    // operation envelope, not an ambiguous spatial field per
-                    // target. It therefore binds a constant, one-element
-                    // field whose weightTarget is the mover itself; that
-                    // scalar broadcasts to every application/joint.
-                    const bool operationDomain = record.targets.size() != 1;
-                    const SdfPath target =
-                        operationDomain ? prim.GetPath() : record.targets[0];
-                    const UsdPrim owner =
-                        target.IsPropertyPath()
-                            ? _stage->GetPrimAtPath(target.GetPrimPath())
-                            : UsdPrim();
-                    const bool pointDomain =
-                        !operationDomain && target.IsPropertyPath() &&
-                        target.GetNameToken() == "points" && owner &&
-                        owner.IsA<UsdGeomPointBased>();
-                    size_t logicalCount = 1;
-                    if (pointDomain) {
-                        const UsdAttribute pointsAttr =
-                            _stage->GetAttributeAtPath(target);
-                        VtVec3fArray points;
-                        std::vector<double> sampleTimes;
-                        if (pointsAttr) {
-                            pointsAttr.GetTimeSamples(&sampleTimes);
-                        }
-                        const bool hasAuthoredDefault =
-                            pointsAttr &&
-                            pointsAttr.GetResolveInfo(UsdTimeCode::Default())
-                                    .GetSource() == UsdResolveInfoSourceDefault;
-                        bool resolvedCardinality = false;
-                        if (hasAuthoredDefault &&
-                            pointsAttr.Get(&points, UsdTimeCode::Default())) {
-                            logicalCount = points.size();
-                            resolvedCardinality = true;
-                        }
-                        for (double sampleTime : sampleTimes) {
-                            VtVec3fArray sampled;
-                            if (!pointsAttr.Get(&sampled,
-                                                UsdTimeCode(sampleTime))) {
-                                continue;
-                            }
-                            if (!resolvedCardinality) {
-                                logicalCount = sampled.size();
-                                resolvedCardinality = true;
-                            } else if (sampled.size() != logicalCount) {
-                                return fail(
-                                    record.schemaType.GetString() + " " +
-                                        prim.GetPath().GetString() +
-                                        ": weighted point-domain cardinality "
-                                        "changes across the compiled rig at " +
-                                        target.GetString(),
-                                    {prim.GetPath()});
-                            }
-                        }
-                        if (!resolvedCardinality && pointsAttr &&
-                            pointsAttr.Get(&points, UsdTimeCode::Default())) {
-                            // Schema fallback (usually an empty array) is the
-                            // only remaining base when neither a default nor
-                            // a sample is authored.
-                            logicalCount = points.size();
-                            resolvedCardinality = true;
-                        }
-                        if (!resolvedCardinality) {
-                            return fail(
-                                record.schemaType.GetString() + " " +
-                                    prim.GetPath().GetString() +
-                                    ": cannot resolve the weighted point "
-                                    "domain's compile-time cardinality at " +
-                                    target.GetString(),
-                                {prim.GetPath()});
-                        }
-                    }
-                    std::set<SdfPath> visitingWeights;
-                    std::string weightError;
-                    if (!_ValidateWeightObjectDomain(
-                            _stage, weightObjects[0], target, pointDomain,
-                            operationDomain, logicalCount, &visitingWeights,
-                            &weightError)) {
-                        return fail(record.schemaType.GetString() + " " +
-                                        prim.GetPath().GetString() + ": " +
-                                        weightError,
-                                    {prim.GetPath()});
-                    }
+                std::string weightError;
+                _WeightedDomain domain;
+                if (!_ResolveWeightedDomain(_stage, prim, record.targets,
+                                            &domain, &weightError) ||
+                    !_ValidateMoverWeight(_stage, prim, domain, &weightError)) {
+                    return fail(weightError, {prim.GetPath()});
                 }
             }
 

@@ -19,6 +19,28 @@ CaptureStage(const UsdStageRefPtr &stage, const SdfPath &rigRoot,
                                           error);
 }
 
+bool
+RecaptureStage(const UsdStageRefPtr &stage, const SdfPath &rigRoot,
+               const std::vector<UsdTimeCode> &identities,
+               const RigExecSceneEdits &edits, RigExecSceneDescriptors *scene,
+               RigExecSceneRecapture *done, std::string *error)
+{
+    const RigExecUsdSceneAccess source(stage);
+    return RigExecRecaptureSceneDescriptors(source, rigRoot, identities, edits,
+                                            scene, done, error);
+}
+
+bool
+CapturePrims(const UsdStageRefPtr &stage, const SdfPath &rigRoot,
+             const std::vector<UsdTimeCode> &identities,
+             const std::set<SdfPath> &prims, const std::set<SdfPath> &nodes,
+             RigExecSceneDescriptors *result, std::string *error)
+{
+    const RigExecUsdSceneAccess source(stage);
+    return RigExecCaptureScenePrims(source, rigRoot, identities, prims, nodes,
+                                    result, error);
+}
+
 const RigExecSceneHooks hooks = {&CaptureStage,
                                  &RigExecTranslateScenePoseInterpolator,
                                  &RigExecTranslateSceneSpaceSwitch,
@@ -30,7 +52,9 @@ const RigExecSceneHooks hooks = {&CaptureStage,
                                  &RigExecEnsureSceneOpRegistry,
                                  &RigExecBindsExternalOp,
                                  &RigExecBuildExternalOp,
-                                 &RigExecDiscoverSceneOpPlugins};
+                                 &RigExecDiscoverSceneOpPlugins,
+                                 &RecaptureStage,
+                                 &CapturePrims};
 
 } // namespace
 

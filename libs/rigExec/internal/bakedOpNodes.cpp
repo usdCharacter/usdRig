@@ -1,5 +1,6 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedBuildContext.h"
+#include "rigExec/internal/bakedRepins.h"
 
 #include "rigExec/api/compile.h"
 #include "rigExec/api/opFields.h"
@@ -1201,51 +1202,22 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
             }
             if (revision.blendChunked) {
                 using Read = eval::OpRevisionRead;
-                static_assert(sizeof(rigExecStd::Vec3f) == sizeof(GfVec3f),
-                              "blend offsets copy as bytes");
                 if (!revision.opBlendError.empty())
                     return Fail(error, revision.moverPathText + ": " +
                                            revision.opBlendError);
-                rigExecOps::BlendShapePayload payload;
-                payload.channels.resize(revision.opBlendSamples.size());
+                const rigExecOps::BlendShapePayload payload =
+                    RigExecBakedBlendPayload(revision);
                 std::vector<int> activations, targets, sparse;
                 bool dense = false;
                 for (size_t ch = 0; ch < revision.opBlendSamples.size(); ++ch)
                     for (const auto &held : revision.opBlendSamples[ch]) {
-                        rigExecOps::BlendShapeSample sample;
-                        sample.activation = held.activation;
-                        sample.target = held.target;
-                        sample.sparse = held.sparse;
                         activations.push_back(held.flat);
                         if (held.target >= 0)
                             targets.push_back(held.flat);
                         if (held.sparse >= 0)
                             sparse.push_back(held.flat);
-                        if (held.layout) {
-                            auto shape = std::make_shared<
-                                rigExecOps::BlendShapeLayout>();
-                            shape->offsets.resize(held.layout->offsets.size());
-                            if (!held.layout->offsets.empty())
-                                std::memcpy(shape->offsets.data(),
-                                            held.layout->offsets.data(),
-                                            held.layout->offsets.size() *
-                                                sizeof(GfVec3f));
-                            shape->indices = held.layout->indices;
-                            shape->pointCount = held.layout->pointCount;
-                            shape->valid = held.layout->valid;
-                            sample.layout = std::move(shape);
-                        } else if (held.sparse < 0) {
-                            dense = true;
-                            sample.points.resize(held.points.size());
-                            if (!held.points.empty())
-                                std::memcpy(
-                                    sample.points.data(), held.points.cdata(),
-                                    held.points.size() * sizeof(GfVec3f));
-                        }
-                        payload.channels[ch].samples.push_back(
-                            std::move(sample));
+                        dense = dense || (!held.layout && held.sparse < 0);
                     }
-                payload.surfaceFrame = revision.opBlendSurfaceFrame;
                 const RigExecNodeId blend =
                     builder->AddOp(rigExecOps::BlendShape(), &payload);
                 const auto list = [&](const RigExecPortHandle &port,
@@ -1603,36 +1575,12 @@ AddPointChainOps(const RigExecBakedProgramImpl &B,
                     std::vector<std::vector<uint32_t>> &lists =
                         reach->back().second;
                     const auto &chunks = revision.chunks;
-                    const size_t groups = chunks.size();
-                    std::vector<int32_t> table = {int32_t(groups)};
-                    for (size_t g = 0; g < groups; ++g)
-                        table.push_back(chunks[g].begin);
-                    table.push_back(groups ? chunks.back().end : 0);
-                    int32_t offset = 0;
-                    for (size_t g = 0; g <= groups; ++g) {
-                        table.push_back(offset);
-                        offset +=
-                            g < groups ? int32_t(chunks[g].key.size()) : 0;
-                    }
-                    std::vector<int32_t> local(
-                        revision.partitionIndices.cbegin(),
-                        revision.partitionIndices.cend());
-                    const size_t e = size_t(revision.partitionElementSize);
-                    for (size_t g = 0; g < groups; ++g) {
-                        const std::vector<int> &key = chunks[g].key;
-                        lists.emplace_back(key.begin(), key.end());
-                        table.insert(table.end(), key.begin(), key.end());
-                        const size_t end =
-                            std::min(size_t(chunks[g].end) * e, local.size());
-                        for (size_t i = size_t(chunks[g].begin) * e; i < end;
-                             ++i) {
-                            const auto at = std::lower_bound(
-                                key.begin(), key.end(), local[i]);
-                            local[i] = at != key.end() && *at == local[i]
-                                           ? int32_t(at - key.begin())
-                                           : -1;
-                        }
-                    }
+                    const std::vector<int32_t> table =
+                        RigExecBakedSkinGroupTable(revision);
+                    const std::vector<int32_t> local =
+                        RigExecBakedSkinGroupIndices(revision);
+                    for (const auto &chunk : chunks)
+                        lists.emplace_back(chunk.key.begin(), chunk.key.end());
                     constant(skin, rigExecOps::SkinIndices(), local.data(),
                              local.size());
                     constant(skin, rigExecOps::SkinGroups(), table.data(),
@@ -2476,6 +2424,75 @@ RigExecBakedBuildOpSteps(RigExecBakedProgramImpl *program, std::string *error)
     return true;
 }
 
+bool
+RigExecBakedOwnInterpolator(const RigExecBakedProgramImpl &B, size_t object,
+                            std::shared_ptr<const RigExecBakedOpProgram> *own,
+                            std::string *error)
+{
+    auto op = std::make_shared<RigExecBakedOpProgram>();
+    eval::OpStepLayout &layout = op->layout;
+    RigExecRigDescBuilder builder;
+    if (!RigExecBakedAddInterpolatorOp(B, &builder, &layout, 0,
+                                       uint32_t(object), error))
+        return false;
+    std::string why;
+    op->desc = builder.Build(&why);
+    if (!op->desc)
+        return Fail(error, why);
+    RigExecCompileOptions options;
+    options.hostOrder = true;
+    options.hostCompiledOrder = true;
+    options.useSimd = B.useSimd;
+    layout.program = RigExecCompile(*op->desc, options, &why);
+    if (!layout.program)
+        return Fail(error, why);
+    op->useSimd = B.useSimd;
+    op->nodeRevision.assign(1, -1);
+    if (!eval::LayOutOpSteps(&layout, error))
+        return false;
+    *own = std::move(op);
+    return true;
+}
+
+namespace {
+
+/// The pose interpolator \p step runs, or -1.
+int
+InterpolatorOf(const RigExecBakedProgramImpl &B, const RigExecBakedStep &step)
+{
+    const RigExecBakedOpOrigin *origin = RigExecBakedOriginOf(B, step);
+    return origin && origin->family == RigExecBakedOpFamily::PoseInterpolator &&
+                   size_t(origin->object) < B.poseInterpolators.size()
+               ? origin->object
+               : -1;
+}
+
+/// Runs the node interpolator \p object has of its own.
+void
+RunOwnInterpolator(RigExecBakedProgramImpl *B, size_t object,
+                   RigExecBakedStep *step)
+{
+    const RigExecBakedOpProgram &op = *B->poseInterpolators[object].own;
+    std::shared_ptr<eval::OpStepState> &state = B->ownOpStates[object];
+    std::string error;
+    if (!state) {
+        auto made = std::make_shared<eval::OpStepState>();
+        if (BindOpRun(*B, op, made.get(), &error)) {
+            made->run->ReleaseOwner();
+            state = std::move(made);
+        }
+    }
+    const BakedOpHost host{*B, step};
+    if (state && eval::RunOpStep(op.layout, host, state.get(),
+                                 eval::OpStepKind(uint8_t(step->kind)), 0,
+                                 step->part, &error))
+        return;
+    step->failed = true;
+    step->diagnostics.push_back(error);
+}
+
+} // namespace
+
 std::vector<std::vector<uint32_t>>
 RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &B, size_t limit)
 {
@@ -2495,6 +2512,7 @@ RigExecBakedOpBatchGroups(const RigExecBakedProgramImpl &B, size_t limit)
             RigExecBakedDerivedOf(B, step) >= 0 ||
             RigExecBakedPropertyPartOf(B, step, nullptr, nullptr) ||
             RigExecBakedWaitsForGpu(B, step) ||
+            (B.editRoom && InterpolatorOf(B, step) >= 0) ||
             std::any_of(step.writes.begin(), step.writes.end(),
                         [](const RigExecBakedSlotRange &write) {
                             return write.domain == D::ChainBase;
@@ -2608,6 +2626,12 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
         step->diagnostics.push_back("op nodes: the program holds none");
         return;
     }
+    if (const int i = InterpolatorOf(B, *step); i >= 0) {
+        if (B.poseInterpolators[size_t(i)].own)
+            return RunOwnInterpolator(&B, size_t(i), step);
+        if (B.poseInterpolators[size_t(i)].spare)
+            return;
+    }
     if (const int d = RigExecBakedDerivedOf(B, *step); d >= 0) {
         const auto &[c, k] = B.derivedIndex[size_t(d)];
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[size_t(c)];
@@ -2635,6 +2659,8 @@ RigExecBakedRunOpStep(RigExecBakedProgramImpl *program, RigExecBakedStep *step)
     std::string error;
     size_t chain = 0, part = 0;
     const bool property = RigExecBakedPropertyPartOf(B, *step, &chain, &part);
+    if (property && B.propertyChains[chain].spare)
+        return;
     if (property) {
         step->lines.clear();
         RigExecBakedPropertyInputLines(B, chain, part, &step->lines);
@@ -2986,25 +3012,19 @@ RigExecBakedStageInputEdit::Commit()
 }
 
 bool
-RigExecBakedCloneOpState(const RigExecBakedProgramImpl &source,
-                         RigExecBakedProgramImpl *clone, std::string *error)
+RigExecBakedMakeOpState(RigExecBakedProgramImpl *program, std::string *error)
 {
-    clone->opProgram = source.opProgram;
-    clone->opState.reset();
-    if (!source.opProgram || !source.opState)
+    RigExecBakedProgramImpl &B = *program;
+    B.opState.reset();
+    if (!B.opProgram)
         return true;
     auto state = std::make_shared<eval::OpStepState>();
-    state->run = source.opState->run->Clone();
-    state->versions = source.opState->versions;
-    state->groupVersions = source.opState->groupVersions;
-    state->haloReads = source.opState->haloReads;
-    const RigExecBakedOpProgram &op = *source.opProgram;
-    const BakedOpHost host{*clone};
-    if (!eval::BindOpStepState(op.layout, host, state.get(), error))
+    if (!BindOpRun(B, *B.opProgram, state.get(), error))
         return false;
-    eval::CopyOpLookups(*source.opState, state.get());
+    if (!RigExecBakedBindRepins(B, state->run.get()))
+        return Fail(error, "the values edits replaced could not be bound");
     state->run->ReleaseOwner();
-    clone->opState = std::move(state);
+    B.opState = std::move(state);
     return true;
 }
 

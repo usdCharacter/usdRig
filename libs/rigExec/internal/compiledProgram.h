@@ -50,6 +50,7 @@
 #include "pxr/usd/usd/timeCode.h"
 
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -81,6 +82,8 @@ public:
     {
         if (_value.use_count() != 1)
             _value = std::make_shared<T>(*_value);
+        // A worker that let go last has finished reading before the write.
+        std::atomic_thread_fence(std::memory_order_acquire);
         return const_cast<T &>(*_value);
     }
     bool SharesWith(const RigExecSharedConst &other) const
@@ -99,6 +102,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace rigExec {
 
 struct RigExecBakedProgramImpl;
+struct RigExecBakedOpProgram;
 
 template <class T> struct RigExecBakedInput {
     T constant{};
@@ -286,6 +290,11 @@ struct RigExecBakedPathLeaves {
     /// Per key, the next sample must re-read it whatever else holds: a value
     /// edit reached one of its paths, or a sample skipped it.
     std::vector<char> mustSample;
+    /// Per key, its RigExecBakedProgramImpl::pathLeafRefs entry
+    /// (RigExecBakedNumberLeaves); and the keys that read nothing any more,
+    /// which the next one a splice declares takes (bakedSplice.h).
+    std::vector<uint32_t> refs;
+    std::vector<int> spare;
     /// What the last sample saw: whether there was one, its time, the
     /// program stamp, whether an interactive override stood, and the chain
     /// results' serial (RigExecBakedProgramImpl::pathLeafChainSerial).
@@ -347,6 +356,8 @@ enum class RigExecBakedPathLeafOwner : uint8_t {
     Weight,
     WeightField,
     Provider,
+    /// None yet: a number kept for the leaves a splice adds (bakedSplice.h).
+    None,
 };
 
 /// One path leaf: its owner (chain and revision, chain and derived target,
@@ -764,6 +775,13 @@ struct RigExecBakedPropertyValue {
 /// A property chain as the head tier runs it, bound at Build from the
 /// evaluator's compiled chain the way _EvaluatePropertyChains binds it
 /// (rigEvaluatorProperties.cpp).
+/// The paths a blend channel's bake or a property chain asked about, by the
+/// index of the program that holds them (RigExecBakedProgramImpl::rebuild
+/// and its neighbours).
+struct RigExecBakedChannelPaths {
+    std::vector<SdfPath> rebuild, named, prims, routed;
+};
+
 struct RigExecBakedPropertyChain {
     /// The runChain arm the target's type name selects.
     enum class Arm : uint8_t { Float, Double, Matrix4d, Vec3f };
@@ -812,7 +830,21 @@ struct RigExecBakedPropertyChain {
     std::vector<uint32_t> records;
     /// "property chain <target>", the head of every line the base emits.
     std::string linePrefix;
+    /// Room for a chain an edit makes, of as many revisions: it has no
+    /// target, and its steps run nothing (bakedSpliceChains.h).
+    bool spare = false;
+    /// What the chain has the program hold of its target and its movers.
+    RigExecBakedChannelPaths paths;
 };
+
+/// How many revisions the chains kept as room have, a chain for each entry
+/// (RigExecRigEvaluator::SetEditRoom): a combination of n shapes is a chain
+/// of n revisions, or of 2n. A chain takes room of just its size, so the
+/// sizes are the combinations a session makes most: products of two and of
+/// three shapes first.
+inline constexpr int kRigExecBakedChainRoom[] = {
+    2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4,  4,
+    4, 4, 4, 4, 5, 5, 6, 6, 6, 6, 6, 6, 7, 7, 8, 8, 8, 8, 10, 10};
 
 /// A phased record (RigExecPhasedConnection): its consumer reads the chain
 /// after `applied` revisions, converted to `consumerType`, unless an
@@ -827,6 +859,11 @@ struct RigExecBakedPropertyRecord {
     /// Its PropertyVersion id.
     uint32_t id = 0;
 };
+
+/// How many more poses each interpolator has room for, and how many
+/// interpolators there is room for.
+inline constexpr size_t kRigExecBakedPoseRoom = 16,
+                        kRigExecBakedInterpolatorRoom = 8;
 
 /// One version of a chain's running points: 0 is the authored base, v > 0
 /// what the fuse of the chain's revision v - 1 left.
@@ -1194,7 +1231,8 @@ inline const std::vector<RigExecBakedClusterSet> kRigExecBakedNoCones{};
 struct RigExecBakedCones {
     /// Forward closure of each cluster, including itself. Built once by
     /// RigExecBakedBuildCones and immutable after; program copies and the
-    /// imaging bridge's affected index share it. Null before BuildCones.
+    /// imaging bridge's affected index share it; an edit that adds a read
+    /// (bakedRepins.h) puts another in its place. Null before BuildCones.
     ///
     /// The only closure there is: versioned storage needs no restore
     /// closure.
@@ -1582,6 +1620,11 @@ struct RigExecBakedPoseInterpolator : RigExecPoseInterpolatorRecord {
     int weightBegin = 0, weightEnd = 0;
     std::vector<int> poseSlots;
     std::vector<int> disabledSlots;
+    /// Room for an interpolator an edit makes: its step runs nothing.
+    bool spare = false;
+    /// The one node this interpolator runs in place of the program's, once an
+    /// edit has changed what it solves.
+    std::shared_ptr<const RigExecBakedOpProgram> own;
 };
 
 struct RigExecBakedAvarBinding {
@@ -2015,6 +2058,8 @@ struct RigExecBakedGeomChunk {
 /// Float addition is not associative, so an order that differs from the
 /// dynamic walk's is a different last bit.
 struct RigExecBakedGeomBlendChannel {
+    /// What it adds to the invalidation index.
+    RigExecBakedChannelPaths paths;
     /// `inputs:weight` on the RigExecBlendInput prim. Invalid when the prim or
     /// the attribute is absent, which reads as the channel's default.
     UsdAttribute weight;

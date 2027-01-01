@@ -1126,6 +1126,18 @@ public:
             _valid = true;
         }
     }
+    /// \p count elements at \p data, where \p owner keeps them.
+    OpConstantValue(const RigExecTypeDesc &type, const void *data, size_t count,
+                    std::shared_ptr<const void> owner)
+        : _type(type), _owner(std::move(owner)),
+          _storage(type.size / sizeof(std::max_align_t) + 1)
+    {
+        if (_type.construct)
+            _type.construct(_storage.data());
+        _valid = _type.element && _type.borrow;
+        if (_valid)
+            _type.borrow(_storage.data(), data, count);
+    }
     ~OpConstantValue()
     {
         if (_type.destroy)
@@ -1145,6 +1157,7 @@ public:
 private:
     const RigExecTypeDesc &_type;
     std::vector<uint8_t> _bytes;
+    std::shared_ptr<const void> _owner;
     std::vector<std::max_align_t> _storage;
     bool _valid = false;
 };
@@ -1229,6 +1242,35 @@ struct OpNodeLists {
     }
 };
 
+/// The program's nodes, laid out once and shared by the copies of a layout.
+class OpLaidOutNodes {
+public:
+    void Assign(std::vector<RigExecNodeDesc> nodes)
+    {
+        _nodes = std::make_shared<const std::vector<RigExecNodeDesc>>(
+            std::move(nodes));
+    }
+    size_t size() const
+    {
+        return _nodes ? _nodes->size() : 0;
+    }
+    const RigExecNodeDesc &operator[](size_t n) const
+    {
+        return (*_nodes)[n];
+    }
+    const RigExecNodeDesc *begin() const
+    {
+        return size() ? _nodes->data() : nullptr;
+    }
+    const RigExecNodeDesc *end() const
+    {
+        return begin() + size();
+    }
+
+private:
+    std::shared_ptr<const std::vector<RigExecNodeDesc>> _nodes;
+};
+
 struct OpStepLayout {
     std::shared_ptr<const RigExecProgram> program;
     std::vector<OpHostInput> hostInputs;
@@ -1242,7 +1284,7 @@ struct OpStepLayout {
     /// Filled by LayOutOpSteps.
     std::vector<std::shared_ptr<const OpConstantValue>> constantValues;
     std::vector<uint32_t> constantIds;
-    std::vector<RigExecNodeDesc> nodes;
+    OpLaidOutNodes nodes;
     std::vector<RigExecChainDesc> chainDescs;
     /// Per program node: its chain and member index, or kRigExecInvalidIndex.
     std::vector<uint32_t> chainOf, memberOf;
@@ -1348,9 +1390,10 @@ LayOutOpSteps(OpStepLayout *layout, std::string *error)
                                        " range chains, the layout " +
                                        std::to_string(layout->chains.size()));
     layout->valueCount = uint32_t(RigExecProgramValueCount(program));
-    layout->nodes.assign(nodes, RigExecNodeDesc());
+    std::vector<RigExecNodeDesc> described(nodes);
     for (size_t n = 0; n < nodes; ++n)
-        RigExecProgramNodeAt(program, n, &layout->nodes[n]);
+        RigExecProgramNodeAt(program, n, &described[n]);
+    layout->nodes.Assign(std::move(described));
     IndexOpBatches(layout);
     layout->chainDescs.assign(chains, RigExecChainDesc());
     layout->chainOf.assign(nodes, kRigExecInvalidIndex);
@@ -1845,26 +1888,6 @@ OpLookedUpMoved(const RigExecTypeDesc &type, void *value,
         same = false;
     }
     return !same;
-}
-
-/// Gives \p to, bound by BindOpStepState, \p from's looked-up input values:
-/// a range step can run before its chain's head resolves them again.
-inline void
-CopyOpLookups(const OpStepState &from, OpStepState *to)
-{
-    for (size_t i = 0; i < to->lookedUp.size() && i < from.lookedUp.size();
-         ++i) {
-        if (!to->lookedUp[i] || !from.lookedUp[i])
-            continue;
-        const RigExecTypeDesc &type = to->lookedUp[i]->Type();
-        if (type.triviallyCopyable)
-            std::memcpy(to->lookedUp[i]->Value(), from.lookedUp[i]->Value(),
-                        type.size);
-        else if (type.copy)
-            type.copy(to->lookedUp[i]->Value(), from.lookedUp[i]->Value());
-    }
-    to->lookedUpBytes = from.lookedUpBytes;
-    to->valueBytes = from.valueBytes;
 }
 
 template <class TypeOf>
@@ -2501,12 +2524,19 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
     const OpChainLayout &chain = layout.chains[index];
     const uint32_t groups = chain.Groups();
     const RigExecChainDesc &desc = layout.chainDescs[index];
+    // A chain with no base to move runs no range. Its head still runs: a run
+    // in which the base is there again (points that hold time samples and no
+    // default, asked at the default time and then at a frame) reruns the
+    // ranges alone, which need the groups the head gave.
+    bool hasBase = true;
     for (const RigExecNodeId member : desc.members)
         for (const uint32_t o : layout.hostOutputsOf[member])
             if (layout.hostOutputs[o].target ==
                     uint8_t(OpOutputTarget::ChainGroup) &&
                 !host.RevisionChainHasBase(layout.hostOutputs[o].object))
-                return true;
+                hasBase = false;
+    if (!hasBase && kind != OpStepKind::ChainHead)
+        return true;
     if (kind == OpStepKind::ChainHead) {
         // The plan moves, and every range step reruns, only when a member's
         // looked-up input does: range steps read everything else themselves.
@@ -2560,8 +2590,21 @@ RunOpStep(const OpStepLayout &layout, Host &host, OpStepState *state,
         if (state->versions[layout.PlanSlot(index)] == 0)
             moved = true;
         if (!run.RunChainHead(index, chain.bounds.data(), groups, error,
-                              failedNode))
-            return false;
+                              failedNode)) {
+            if (hasBase)
+                return false;
+            // A head that measures the base (a lattice's rest points against
+            // the points) refuses when there is none. Nothing is moved, so
+            // that is no failure, and it reads the base, so it runs again
+            // when the base is there.
+            if (error)
+                error->clear();
+            if (failedNode)
+                *failedNode = kRigExecInvalidIndex;
+            if (moved)
+                ++state->versions[layout.PlanSlot(index)];
+            return true;
+        }
         for (const uint32_t i : layout.groupedOf[index]) {
             const uint32_t node = layout.hostInputs[i].node;
             if (layout.grouped[i] != 2)

@@ -21,6 +21,7 @@
 #include "rigExec/api/gfMath.h"
 #include "rigExecPoseCompare.h"
 #include "rigExecFrozenParity.h"
+#include "rigExecStandingLane.h"
 #include "rigExecRuntimeDrive.h"
 #include "rigExecFrameRead.h"
 #include "pxr/usd/sdf/layer.h"
@@ -2709,7 +2710,9 @@ TestWeightFieldTokenProducer()
                                  ? kRigExecFrozenSolverGuidesEnabled
                                  : 0);
             context.frozen = snapshot.get();
-            auto workspace = RigExecCreateFrozenWorkspace(snapshot);
+            const auto workspace =
+                rigExecTest::StandingLane(baked, snapshot, context);
+            CHECK(workspace);
             context.workspace = workspace.get();
             RigExecFrozenRunReport report;
             RigExecFrozenRunnerVerdict verdict;

@@ -84,6 +84,12 @@ public:
         if (_shadow)
             _shadow->SetUpstreamInputs(inputs);
     }
+    void HeldEditsChanging(RigExecRigEvaluator &,
+                           const std::vector<RigExecHeldEdit> &edits) override
+    {
+        if (_shadow)
+            _shadow->SetHeldEdits(edits);
+    }
 
 private:
     /// Builds the shadow the first time the observed evaluator compiles or
@@ -104,6 +110,8 @@ private:
                 evaluator.GetInteractiveOverrides());
         if (!evaluator.GetUpstreamInputs().empty())
             shadow->SetUpstreamInputs(evaluator.GetUpstreamInputs());
+        if (!evaluator.GetHeldEdits().empty())
+            shadow->SetHeldEdits(evaluator.GetHeldEdits());
         shadow->SetBakedRoleMode(evaluator.GetBakedRoleMode(),
                                  evaluator.GetBakedExportKeep());
         _shadow = std::move(shadow);

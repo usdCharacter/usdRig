@@ -346,7 +346,8 @@ public:
     }
 };
 
-/// A generation shared between holders; immutable once shared.
+/// A generation shared between holders; immutable once shared. Values only: it
+/// keeps no stage or layer, and may go on any thread, after them or before.
 using RigExecSharedFrame = std::shared_ptr<const RigExecFrameReader>;
 
 /// \p frame answered for \p time: every read but GetTime forwards to it.

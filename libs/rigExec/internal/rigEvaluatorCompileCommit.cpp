@@ -3,6 +3,7 @@
 #include "rigExecSchema/schemaNames.h"
 #include "rigExec/internal/rigEvaluatorInternal.h"
 #include "rigExec/internal/rigEvaluatorCompileAttempt.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/inputReplay.h"
 #include "rigExec/internal/moverGraph.h"
@@ -86,6 +87,7 @@ RigExecRigEvaluator::_CompileSpaceSwitches(_CompileAttempt &attempt)
     if (const UsdPrim rig = _stage->GetPrimAtPath(_rigPath)) {
         std::set<SdfPath> targets;
         for (const UsdPrim &prim : UsdPrimRange(rig)) {
+            RigExecPollStageReading();
             if (prim.GetTypeName() != SchemaTypeName::RigExecSpaceSwitch)
                 continue;
             const SdfPath path = prim.GetPath();
@@ -104,12 +106,11 @@ RigExecRigEvaluator::_CompileSpaceSwitches(_CompileAttempt &attempt)
             if (!defaultCapture || !compileSceneReusable ||
                 compileSceneStage != UsdStageWeakPtr(_stage) ||
                 compileSceneSerial != GetStageEditSerial()) {
-                compileScene = std::make_shared<RigExecSceneDescriptors>();
                 const uint64_t before = GetStageEditSerial();
                 std::string error;
-                if (!RigExecDispatchCaptureSceneDescriptors(
-                        _stage, _rigPath, {UsdTimeCode::Default()},
-                        compileScene.get(), &error))
+                compileScene = _compileMemo->Scene(
+                    _stage, _rigPath, {UsdTimeCode::Default()}, &error);
+                if (!compileScene)
                     return attempt.Fail(error);
                 // A notice during capture makes the snapshot ineligible for
                 // later reuse; the switch translation still runs here.
@@ -362,8 +363,10 @@ RigExecRigEvaluator::_CompileRestConstancy(_CompileAttempt &attempt)
     auto &newRestCompiledRigProviders = attempt.newRestCompiledRigProviders;
     // Close the provider universe from connected-expression facts. Values
     // are composed by native domain operations after all producers exist.
-    for (const auto &[provider, info] : newPoseInputInfo)
+    for (const auto &[provider, info] : newPoseInputInfo) {
+        RigExecPollStageReading();
         _SeedProvider(attempt, provider, false);
+    }
     auto &newCompiledRigRestsConstant = attempt.newCompiledRigRestsConstant;
     std::set<SdfPath> restChainTargets;
     for (const auto &entry : newPropertyChains)
@@ -430,6 +433,7 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     auto &newPhaseCheckpoints = attempt.newPhaseCheckpoints;
     // Publish descriptor facts atomically before graph translation.
     _movers = std::move(newMovers);
+    _weightReaders.reset();
     _jointPaths = std::move(newJointPaths);
     _controlPaths = std::move(newControlPaths);
     _poseInterpolators = std::move(newPoseInterpolators);
@@ -559,6 +563,7 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
     // life of the stage, so the cheeks stopped following the mouth corner
     // the moment an avar was AUTHORED rather than dragged.
     _propertyChainInputs.clear();
+    _propertyChainMoverInputs.clear();
     for (const auto &[target, revisions] : _propertyChains) {
         for (const _PropertyRevision &revision : revisions) {
             const UsdPrim mover = _stage->GetPrimAtPath(revision.moverPath);
@@ -572,6 +577,8 @@ RigExecRigEvaluator::_CompilePublish(_CompileAttempt &attempt)
                     continue;
                 for (const SdfPath &source : _AuthoredConnections(a)) {
                     _propertyChainInputs.insert(source);
+                    _propertyChainMoverInputs[revision.moverPath].push_back(
+                        source);
                 }
             }
         }
@@ -681,12 +688,22 @@ RigExecRigEvaluator::_CompileCommit(_CompileAttempt &attempt)
         // behind it on the rigs where the digest is the longer lane.
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Compile.DigestJoin", "compile");
         digestDispatcher.Wait();
+        RigExecPollStageReading();
         _structureDigest = _stage ? _JoinStructureDigest(digestParts) : 0;
         digestJoined = true;
+        RigExecPollStageReading();
     }
     if (_stage) {
         RIGEXEC_PROFILE_SCOPE_CAT(_profiler, "Compile.DigestGate", "compile");
-        _rigState.digestGate = _MakeDigestGate(digestFootprints);
+        RigExecRunOffStage([&] {
+            _rigState.digestGate = _MakeDigestGate(digestFootprints);
+            std::move(std::begin(digestParts), std::end(digestParts),
+                      std::begin(_rigState.digestGate.text));
+            // Splices look for the prims they change in it.
+            if (_editRoom) {
+                _rigState.digestGate.IndexPaths(_rigPath.GetString());
+            }
+        });
     }
     return true;
 }

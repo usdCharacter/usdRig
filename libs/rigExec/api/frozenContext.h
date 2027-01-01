@@ -63,7 +63,8 @@ using RigExecFrameGeneration = uint64_t;
 
 /// A worker-safe snapshot tied to a compiled rig, built on the UI
 /// thread by RigExecFreezeProgram. See that function for the contract;
-/// frozenProgram.h defines it.
+/// frozenProgram.h defines it. It keeps no stage or layer: like an evaluator
+/// after ReleaseStage, it may go on any thread while others write them.
 struct RigExecFrozenProgram;
 struct RigExecFrozenAvarPatch;
 
@@ -336,9 +337,46 @@ constexpr uint32_t kRigExecFrozenSolverGuidesEnabled = 1u << 1;
 /// placed, and each job carries its own (RigExecFrameInputs::upstream),
 /// which the worker diffs against it, so a value placed, moved or lifted
 /// since the freeze re-reads what it reaches.
+///
+/// The snapshot carries no run of the live program: a workspace's first job
+/// runs every op, and later ones what they move. Keep the workspace.
 bool RigExecFreezeProgram(const RigExecRigEvaluator &evaluator,
                           std::shared_ptr<const RigExecFrozenProgram> *frozen,
                           std::string *error = nullptr);
+
+/// RigExecFreezeProgram, a step at a time, for whoever cannot do without the
+/// program for as long as the whole takes. Call Step until it no longer
+/// answers Working. Between two steps the evaluator may evaluate; a step that
+/// finds the program edited or built again starts over by itself. The snapshot
+/// is what RigExecFreezeProgram would give at the last step.
+///
+/// UI thread only, like RigExecFreezeProgram. The steps use the work pool.
+class RigExecProgramFreezer {
+public:
+    enum class State {
+        Working, ///< more steps to come
+        Done,    ///< `frozen` is set
+        Refused  ///< RigExecFreezeProgram would refuse; `error` says why
+    };
+
+    RigExecProgramFreezer();
+    ~RigExecProgramFreezer();
+    RigExecProgramFreezer(const RigExecProgramFreezer &) = delete;
+    RigExecProgramFreezer &operator=(const RigExecProgramFreezer &) = delete;
+
+    /// Goes on for about \p milliseconds, or to the end when that is 0. The
+    /// last step is not divided and may take longer.
+    State Step(const RigExecRigEvaluator &evaluator, double milliseconds,
+               std::shared_ptr<const RigExecFrozenProgram> *frozen,
+               std::string *error = nullptr);
+
+    /// Forgets what was copied.
+    void Reset();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _impl;
+};
 
 /// Checks the same sampling/worker support contract as FreezeProgram without
 /// cloning its slot state. UI thread only. Unsupported rigs must use a cache
@@ -756,6 +794,26 @@ bool RigExecBindChainSampleInputs(const RigExecRigEvaluator &evaluator,
                                   RigExecChainSampleBindings *out,
                                   std::string *error = nullptr);
 
+/// RigExecBindChainSampleInputs, a step at a time: RigExecProgramFreezer's
+/// manner of going on. An edit of the stage between two steps starts it over.
+class RigExecChainBinder {
+public:
+    using State = RigExecProgramFreezer::State;
+
+    RigExecChainBinder();
+    ~RigExecChainBinder();
+    RigExecChainBinder(const RigExecChainBinder &) = delete;
+    RigExecChainBinder &operator=(const RigExecChainBinder &) = delete;
+
+    /// Goes on for about \p milliseconds, or to the end when that is 0.
+    State Step(const RigExecRigEvaluator &evaluator, double milliseconds,
+               RigExecChainSampleBindings *out, std::string *error = nullptr);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _impl;
+};
+
 /// Whether \p bindings still name \p evaluator's compiled rig: the same math
 /// movers over the same targets of the same types, the same phased reads
 /// over the same hops, and every folded constant still reading the value
@@ -888,6 +946,8 @@ struct RigExecBurstStaticSample {
 
 struct RigExecBurstSampleCache {
     const RigExecBakedProgram *program = nullptr;
+    /// RigExecBakedProgram::GetInstance of `program`, which may be gone.
+    uint64_t programInstance = 0;
     uint64_t compiledRigSignature = 0;
     RigExecChainSampleBindings bindings;
     std::vector<RigExecValueOverride> overrides;
@@ -904,6 +964,10 @@ struct RigExecBurstSampleCache {
     std::vector<char> readFlags;
     bool placeable = false;
     bool usable = false;
+    /// Whether a frame's inputs name the order their digest is folded in
+    /// (RigExecFrameInputs::digestOrder), whose making takes longer than the
+    /// frame. Turn it off once the burst is built if nothing digests them.
+    bool digestOrder = true;
     /// Static samples by route, filled lazily as frames serve them.
     /// Partitioned because one path can be sampled both stage-direct and
     /// through the resolved inputs at different values (an override
@@ -947,6 +1011,15 @@ RigExecBuildBurstSampleCache(const RigExecBakedProgram &program,
                              uint64_t compiledRigSignature,
                              RigExecBurstSampleCache *cache,
                              std::string *error = nullptr);
+
+/// Reads what the samplers keep between calls, for about \p milliseconds or to
+/// the end when that is 0: every read of \p evaluator's program that cannot
+/// move with the time, at \p time's Default-ness. True once all is kept; the
+/// next call goes on, and over what an edit in between moved. A sampler reads
+/// for itself what was not prepared, so calling this only moves the time: the
+/// samples are the same. UI thread only.
+bool RigExecPrepareFrameSampling(const RigExecRigEvaluator &evaluator,
+                                 UsdTimeCode time, double milliseconds);
 
 /// Samples exactly as RigExecSampleFrameInputsWithChainBindings, but
 /// through \p cache: no currency re-verification, and the time-invariant

@@ -163,6 +163,25 @@ RigExecRunState::PointInput(RigExecInputId input, const void *value)
     return true;
 }
 
+bool
+RigExecRunState::SetPayload(RigExecNodeId node, const void *payload)
+{
+    return _data->run.SetPayload(node, payload);
+}
+
+bool
+RigExecRunState::SetPayloadField(RigExecNodeId node, const char *field,
+                                 const void *value)
+{
+    return _data->run.SetPayloadField(node, field, value);
+}
+
+bool
+RigExecRunState::RevalidateNode(RigExecNodeId node)
+{
+    return _data->run.RevalidateNode(node);
+}
+
 void
 RigExecRunState::AcquireInputs()
 {

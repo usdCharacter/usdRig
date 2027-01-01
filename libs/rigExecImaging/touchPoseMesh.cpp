@@ -2,11 +2,16 @@
 #include "touchPoseMesh.h"
 
 #include "pxr/base/work/loops.h"
+#include "pxr/base/work/withScopedParallelism.h"
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <new>
+#include <system_error>
+#include <thread>
+#include <utility>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -23,8 +28,8 @@ constexpr int _kBins = 16;
 // Below this many elements a parallel loop costs more than it saves.
 constexpr size_t _kParallelGrain = 2048;
 
-// A refit that has made the tree this much worse than it was when built is
-// rebuilt instead. The measure is the SAH proxy -- total node surface area
+// A refit that has made the tree this much worse than it was when built has a
+// better one built aside. The measure is the SAH proxy -- total node surface area
 // relative to the root's -- which is what a ray actually pays for.
 constexpr double _kRebuildRatio = 1.6;
 
@@ -32,7 +37,8 @@ constexpr double _kRebuildRatio = 1.6;
 // the surface does not hit the face it starts on.
 constexpr double _kMinT = 1e-4;
 
-inline double _Area(const float lo[3], const float hi[3])
+inline double
+_Area(const float lo[3], const float hi[3])
 {
     const double x = std::max(0.0f, hi[0] - lo[0]);
     const double y = std::max(0.0f, hi[1] - lo[1]);
@@ -40,7 +46,10 @@ inline double _Area(const float lo[3], const float hi[3])
     return 2.0 * (x * y + y * z + z * x);
 }
 
-inline void _Empty(float lo[3], float hi[3])
+std::atomic<int> _rebuildsRunning{0};
+
+inline void
+_Empty(float lo[3], float hi[3])
 {
     for (int k = 0; k < 3; ++k) {
         lo[k] = std::numeric_limits<float>::max();
@@ -48,7 +57,8 @@ inline void _Empty(float lo[3], float hi[3])
     }
 }
 
-inline void _Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
+inline void
+_Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
 {
     for (int k = 0; k < 3; ++k) {
         lo[k] = std::min(lo[k], blo[k]);
@@ -56,31 +66,59 @@ inline void _Grow(float lo[3], float hi[3], const float *blo, const float *bhi)
     }
 }
 
-void _ParallelFor(size_t n, const std::function<void(size_t, size_t)> &body)
+// Callers hold the mesh's mutex. A thread that waits here must take nothing but
+// this loop's own work: another task may be a cast on the same mesh, which
+// would lock that mutex twice.
+void
+_ParallelFor(size_t n, const std::function<void(size_t, size_t)> &body)
 {
     if (n < _kParallelGrain) {
         body(0, n);
     } else {
-        WorkParallelForN(n, body, _kParallelGrain);
+        WorkWithScopedParallelism(
+            [&] { WorkParallelForN(n, body, _kParallelGrain); },
+            /* dropPythonGIL = */ false);
     }
 }
 
-}  // namespace
+// The bounds of the triangles [b, e).
+void
+_TriangleBounds(const GfVec3f *p, const uint32_t *tris, float *out, size_t b,
+                size_t e)
+{
+    for (size_t t = b; t < e; ++t) {
+        const GfVec3f &a = p[tris[3 * t]];
+        const GfVec3f &c = p[tris[3 * t + 1]];
+        const GfVec3f &d = p[tris[3 * t + 2]];
+        float *o = out + 6 * t;
+        for (int k = 0; k < 3; ++k) {
+            o[k] = std::min(a[k], std::min(c[k], d[k]));
+            o[3 + k] = std::max(a[k], std::max(c[k], d[k]));
+        }
+    }
+}
+
+} // namespace
+
+RigExecTouchPoseMesh::~RigExecTouchPoseMesh()
+{
+    _DropRebuild();
+}
 
 bool
-RigExecTouchPoseMesh::SetTopology(
-    const VtIntArray &counts, const VtIntArray &indices, size_t pointCount)
+RigExecTouchPoseMesh::SetTopology(const VtIntArray &counts,
+                                  const VtIntArray &indices, size_t pointCount)
 {
     std::lock_guard<std::mutex> lock(_mutex);
     _faceStarts.clear();
     _faceCounts.clear();
-    _tris.clear();
+    _tris = std::make_shared<const std::vector<uint32_t>>();
     _triFace.clear();
+    _drawn.clear();
     _indices = VtIntArray();
     _pointCount = 0;
-    _nodes.clear();
-    _order.clear();
-    _bvhBuilt = false;
+    _tree.reset();
+    _DropRebuild();
     _centroidVersion = ~uint64_t(0);
 
     size_t total = 0;
@@ -107,7 +145,8 @@ RigExecTouchPoseMesh::SetTopology(
 
     _faceStarts.resize(counts.size());
     _faceCounts.resize(counts.size());
-    _tris.reserve(triangles * 3);
+    std::vector<uint32_t> tris;
+    tris.reserve(triangles * 3);
     _triFace.reserve(triangles);
     int start = 0;
     for (size_t f = 0; f < counts.size(); ++f) {
@@ -115,13 +154,23 @@ RigExecTouchPoseMesh::SetTopology(
         _faceStarts[f] = start;
         _faceCounts[f] = c;
         for (int k = 1; k + 1 < c; ++k) {
-            _tris.push_back(uint32_t(indices[start]));
-            _tris.push_back(uint32_t(indices[start + k]));
-            _tris.push_back(uint32_t(indices[start + k + 1]));
+            tris.push_back(uint32_t(indices[start]));
+            tris.push_back(uint32_t(indices[start + k]));
+            tris.push_back(uint32_t(indices[start + k + 1]));
             _triFace.push_back(int(f));
         }
         start += c;
     }
+    std::vector<char> drawn(pointCount, 0);
+    for (const uint32_t corner : tris) {
+        drawn[corner] = 1;
+    }
+    for (size_t i = 0; i < pointCount; ++i) {
+        if (drawn[i]) {
+            _drawn.push_back(uint32_t(i));
+        }
+    }
+    _tris = std::make_shared<const std::vector<uint32_t>>(std::move(tris));
     _indices = indices;
     _pointCount = pointCount;
     _faceRegion.assign(counts.size(), -1);
@@ -169,56 +218,54 @@ RigExecTouchPoseMesh::_ComputeTriangleBounds(std::vector<float> *bounds) const
     const size_t n = _triFace.size();
     bounds->resize(n * 6);
     const GfVec3f *p = _points.cdata();
-    const uint32_t *tris = _tris.data();
+    const uint32_t *tris = _tris->data();
     float *out = bounds->data();
     _ParallelFor(n, [p, tris, out](size_t b, size_t e) {
-        for (size_t t = b; t < e; ++t) {
-            const GfVec3f &a = p[tris[3 * t]];
-            const GfVec3f &c = p[tris[3 * t + 1]];
-            const GfVec3f &d = p[tris[3 * t + 2]];
-            float *o = out + 6 * t;
-            for (int k = 0; k < 3; ++k) {
-                o[k] = std::min(a[k], std::min(c[k], d[k]));
-                o[3 + k] = std::max(a[k], std::max(c[k], d[k]));
-            }
-        }
+        _TriangleBounds(p, tris, out, b, e);
     });
 }
 
-void
-RigExecTouchPoseMesh::_Build() const
+double
+RigExecTouchPoseMesh::_Cost(const std::vector<_Node> &nodes)
 {
-    const size_t n = _triFace.size();
-    _nodes.clear();
-    _order.resize(n);
+    double sum = 0.0;
+    for (const _Node &node : nodes) {
+        sum += _Area(node.lo, node.hi);
+    }
+    return sum / std::max(_Area(nodes[0].lo, nodes[0].hi), 1e-30);
+}
+
+// Runs on the calling thread alone. False when \p stop was set meanwhile.
+bool
+RigExecTouchPoseMesh::_Build(const std::vector<uint32_t> &tris,
+                             const std::vector<float> &bounds,
+                             const std::atomic<bool> *stop, _Tree *tree)
+{
+    const size_t n = tris.size() / 3;
+    std::vector<_Node> &nodes = tree->nodes;
+    std::vector<uint32_t> &order = tree->order;
+    nodes.clear();
+    order.resize(n);
     for (size_t i = 0; i < n; ++i) {
-        _order[i] = uint32_t(i);
+        order[i] = uint32_t(i);
     }
+    tree->builtCost = 0.0;
     if (!n) {
-        _bvhBuilt = true;
-        _builtCost = 0.0;
-        return;
+        return true;
     }
 
-    std::vector<float> bounds;
-    _ComputeTriangleBounds(&bounds);
     std::vector<float> centroids(n * 3);
-    {
-        const float *bb = bounds.data();
-        float *out = centroids.data();
-        _ParallelFor(n, [bb, out](size_t b, size_t e) {
-            for (size_t t = b; t < e; ++t) {
-                for (int k = 0; k < 3; ++k) {
-                    out[3 * t + k] = 0.5f * (bb[6 * t + k] + bb[6 * t + 3 + k]);
-                }
-            }
-        });
+    for (size_t t = 0; t < n; ++t) {
+        for (int k = 0; k < 3; ++k) {
+            centroids[3 * t + k] =
+                0.5f * (bounds[6 * t + k] + bounds[6 * t + 3 + k]);
+        }
     }
 
-    _nodes.reserve(2 * n / _kLeafSize + 2);
-    _nodes.push_back(_Node());
-    _nodes[0].first = 0;
-    _nodes[0].count = uint32_t(n);
+    nodes.reserve(2 * n / _kLeafSize + 2);
+    nodes.push_back(_Node());
+    nodes[0].first = 0;
+    nodes[0].count = uint32_t(n);
 
     // Explicit stack: a biped's tree is ~20 deep, but a pathological mesh
     // should not be able to blow the thread's stack.
@@ -231,21 +278,24 @@ RigExecTouchPoseMesh::_Build() const
     };
 
     while (!stack.empty()) {
+        if (stop && stop->load(std::memory_order_relaxed)) {
+            return false;
+        }
         const uint32_t index = stack.back();
         stack.pop_back();
-        const uint32_t first = _nodes[index].first;
-        const uint32_t count = _nodes[index].count;
+        const uint32_t first = nodes[index].first;
+        const uint32_t count = nodes[index].count;
 
         float lo[3], hi[3], clo[3], chi[3];
         _Empty(lo, hi);
         _Empty(clo, chi);
         for (uint32_t i = first; i < first + count; ++i) {
-            const uint32_t t = _order[i];
+            const uint32_t t = order[i];
             _Grow(lo, hi, &bounds[6 * t], &bounds[6 * t + 3]);
             _Grow(clo, chi, &centroids[3 * t], &centroids[3 * t]);
         }
-        std::copy(lo, lo + 3, _nodes[index].lo);
-        std::copy(hi, hi + 3, _nodes[index].hi);
+        std::copy(lo, lo + 3, nodes[index].lo);
+        std::copy(hi, hi + 3, nodes[index].hi);
 
         if (count <= _kLeafSize) {
             continue;
@@ -272,7 +322,7 @@ RigExecTouchPoseMesh::_Build() const
                 return std::min(std::max(b, 0), _kBins - 1);
             };
             for (uint32_t i = first; i < first + count; ++i) {
-                const uint32_t t = _order[i];
+                const uint32_t t = order[i];
                 Bin &bin = bins[binOf(t)];
                 _Grow(bin.lo, bin.hi, &bounds[6 * t], &bounds[6 * t + 3]);
                 ++bin.count;
@@ -315,9 +365,9 @@ RigExecTouchPoseMesh::_Build() const
             }
             if (best >= 0) {
                 auto split = std::partition(
-                    _order.begin() + first, _order.begin() + first + count,
+                    order.begin() + first, order.begin() + first + count,
                     [&](uint32_t t) { return binOf(t) <= best; });
-                mid = uint32_t(split - _order.begin());
+                mid = uint32_t(split - order.begin());
             }
         }
         if (mid == first || mid == first + count) {
@@ -326,27 +376,110 @@ RigExecTouchPoseMesh::_Build() const
             mid = first + count / 2;
         }
 
-        const uint32_t left = uint32_t(_nodes.size());
-        _nodes.push_back(_Node());
-        _nodes.push_back(_Node());
-        _nodes[left].first = first;
-        _nodes[left].count = mid - first;
-        _nodes[left + 1].first = mid;
-        _nodes[left + 1].count = first + count - mid;
-        _nodes[index].first = left;
-        _nodes[index].count = 0;
+        const uint32_t left = uint32_t(nodes.size());
+        nodes.push_back(_Node());
+        nodes.push_back(_Node());
+        nodes[left].first = first;
+        nodes[left].count = mid - first;
+        nodes[left + 1].first = mid;
+        nodes[left + 1].count = first + count - mid;
+        nodes[index].first = left;
+        nodes[index].count = 0;
         stack.push_back(left + 1);
         stack.push_back(left);
     }
 
-    double sum = 0.0;
-    for (const _Node &node : _nodes) {
-        sum += _Area(node.lo, node.hi);
+    tree->builtCost = _Cost(nodes);
+    return true;
+}
+
+// The body of the thread aside: \p rebuild is all it touches, and it runs
+// nothing in parallel, so no other thread is given a part of it to do.
+void
+RigExecTouchPoseMesh::_RunRebuild(_Rebuild *rebuild)
+{
+    try {
+        std::vector<float> bounds(rebuild->tris->size() * 2);
+        _TriangleBounds(rebuild->points.data(), rebuild->tris->data(),
+                        bounds.data(), 0, rebuild->tris->size() / 3);
+        rebuild->built =
+            _Build(*rebuild->tris, bounds, &rebuild->stop, &rebuild->tree);
+    } catch (const std::bad_alloc &) {
+        // The refitted tree goes on.
+        rebuild->built = false;
     }
-    const double root = std::max(_Area(_nodes[0].lo, _nodes[0].hi), 1e-30);
-    _builtCost = sum / root;
-    _bvhBuilt = true;
+    rebuild->done.store(true, std::memory_order_release);
+}
+
+void
+RigExecTouchPoseMesh::_BeginRebuild() const
+{
+    auto rebuild = std::make_shared<_Rebuild>();
+    rebuild->tris = _tris;
+    // A copy, so that whoever poses the mesh next can write its array in place
+    // and nothing of the caller's is let go of on another thread.
+    rebuild->points.assign(_points.cbegin(), _points.cend());
+    rebuild->pointsVersion = _pointsVersion;
+    ++_rebuildsRunning;
+    try {
+        std::thread([rebuild]() mutable {
+            _RunRebuild(rebuild.get());
+            rebuild.reset();
+            --_rebuildsRunning;
+        }).detach();
+    } catch (const std::system_error &) {
+        --_rebuildsRunning;
+        return;
+    }
+    _rebuild = std::move(rebuild);
+}
+
+void
+RigExecTouchPoseMesh::_DropRebuild() const
+{
+    if (_rebuild) {
+        _rebuild->stop.store(true, std::memory_order_relaxed);
+        _rebuild.reset();
+    }
+}
+
+// Puts the tree that was built aside in the place of the refitted one, for the
+// points it was built from. A cast that walks the other keeps that.
+bool
+RigExecTouchPoseMesh::_TakeRebuild() const
+{
+    if (!_rebuild || !_rebuild->done.load(std::memory_order_acquire)) {
+        return false;
+    }
+    const std::shared_ptr<_Rebuild> rebuild = std::move(_rebuild);
+    _rebuild.reset();
+    if (!rebuild->built) {
+        return false;
+    }
+    _tree = std::make_shared<_Tree>(std::move(rebuild->tree));
+    _bvhVersion = rebuild->pointsVersion;
     ++_buildCount;
+    return true;
+}
+
+bool
+RigExecTouchPoseMesh::IsRebuilding() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    return bool(_rebuild);
+}
+
+bool
+RigExecTouchPoseMesh::IsRebuilt() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    return _rebuild && _rebuild->done.load(std::memory_order_acquire);
+}
+
+int
+RigExecTouchPoseMesh::GetRebuildsRunning()
+{
+    return _rebuildsRunning.load();
 }
 
 void
@@ -354,83 +487,95 @@ RigExecTouchPoseMesh::_Refit() const
 {
     std::vector<float> bounds;
     _ComputeTriangleBounds(&bounds);
+    std::vector<_Node> &nodes = _tree->nodes;
+    const std::vector<uint32_t> &order = _tree->order;
 
     // Leaves in parallel -- they are most of the work and independent.
-    const size_t nodeCount = _nodes.size();
+    const size_t nodeCount = nodes.size();
     {
-        _Node *nodes = _nodes.data();
-        const uint32_t *order = _order.data();
+        _Node *all = nodes.data();
+        const uint32_t *triangles = order.data();
         const float *bb = bounds.data();
-        _ParallelFor(nodeCount, [nodes, order, bb](size_t b, size_t e) {
+        _ParallelFor(nodeCount, [all, triangles, bb](size_t b, size_t e) {
             for (size_t i = b; i < e; ++i) {
-                _Node &node = nodes[i];
+                _Node &node = all[i];
                 if (!node.count) {
                     continue;
                 }
                 _Empty(node.lo, node.hi);
-                for (uint32_t j = node.first; j < node.first + node.count; ++j) {
-                    const uint32_t t = order[j];
+                for (uint32_t j = node.first; j < node.first + node.count;
+                     ++j) {
+                    const uint32_t t = triangles[j];
                     _Grow(node.lo, node.hi, bb + 6 * t, bb + 6 * t + 3);
                 }
             }
         });
     }
     // Interiors bottom-up: children are always stored after their parent.
-    double sum = 0.0;
     for (size_t i = nodeCount; i-- > 0;) {
-        _Node &node = _nodes[i];
+        _Node &node = nodes[i];
         if (!node.count) {
-            const _Node &l = _nodes[node.first];
-            const _Node &r = _nodes[node.first + 1];
+            const _Node &l = nodes[node.first];
+            const _Node &r = nodes[node.first + 1];
             for (int k = 0; k < 3; ++k) {
                 node.lo[k] = std::min(l.lo[k], r.lo[k]);
                 node.hi[k] = std::max(l.hi[k], r.hi[k]);
             }
         }
-        sum += _Area(node.lo, node.hi);
     }
     ++_refitCount;
-    const double root = std::max(_Area(_nodes[0].lo, _nodes[0].hi), 1e-30);
-    if (sum / root > _kRebuildRatio * _builtCost) {
-        _Build();
+}
+
+std::shared_ptr<const RigExecTouchPoseMesh::_Tree>
+RigExecTouchPoseMesh::_Current() const
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    if (!HasPoints() || _triFace.empty()) {
+        return nullptr;
     }
+    _TakeRebuild();
+    if (_tree && _bvhVersion == _pointsVersion) {
+        return _tree;
+    }
+    if (!_tree) {
+        std::vector<float> bounds;
+        _ComputeTriangleBounds(&bounds);
+        auto tree = std::make_shared<_Tree>();
+        _Build(*_tris, bounds, nullptr, tree.get());
+        _tree = std::move(tree);
+        ++_buildCount;
+    } else {
+        _Refit();
+        if (!_rebuild &&
+            _Cost(_tree->nodes) > _kRebuildRatio * _tree->builtCost) {
+            _BeginRebuild();
+        }
+    }
+    _bvhVersion = _pointsVersion;
+    return _tree;
 }
 
 void
 RigExecTouchPoseMesh::Prepare() const
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    if (_bvhVersion == _pointsVersion) {
-        return;
-    }
-    if (!HasPoints()) {
-        _nodes.clear();
-        _bvhBuilt = false;
-        _bvhVersion = _pointsVersion;
-        return;
-    }
-    if (!_bvhBuilt || _nodes.empty() || _order.size() != _triFace.size()) {
-        _Build();
-    } else {
-        _Refit();
-    }
-    _bvhVersion = _pointsVersion;
+    _Current();
 }
 
 // the cast
 
 bool
-RigExecTouchPoseMesh::_HitTriangle(
-    size_t tri, const GfVec3d &o, const GfVec3d &d, double tMax,
-    double *tOut) const
+RigExecTouchPoseMesh::_HitTriangle(size_t tri, const GfVec3d &o,
+                                   const GfVec3d &d, double tMax,
+                                   double *tOut) const
 {
     // Moller-Trumbore in double: the triangle is in float, but a ray from a
     // camera a few metres away across a centimetre-scale face is exactly
     // where float edge products start to lose the hit.
     const GfVec3f *p = _points.cdata();
-    const GfVec3d v0(p[_tris[3 * tri]]);
-    const GfVec3d e1 = GfVec3d(p[_tris[3 * tri + 1]]) - v0;
-    const GfVec3d e2 = GfVec3d(p[_tris[3 * tri + 2]]) - v0;
+    const uint32_t *corners = _tris->data() + 3 * tri;
+    const GfVec3d v0(p[corners[0]]);
+    const GfVec3d e1 = GfVec3d(p[corners[1]]) - v0;
+    const GfVec3d e2 = GfVec3d(p[corners[2]]) - v0;
     const GfVec3d pv = GfCross(d, e2);
     const double det = GfDot(e1, pv);
     if (std::fabs(det) < 1e-18) {
@@ -456,9 +601,8 @@ RigExecTouchPoseMesh::_HitTriangle(
 }
 
 int
-RigExecTouchPoseMesh::Cast(
-    const GfVec3d &worldOrigin, const GfVec3d &worldDirection,
-    double *tOut) const
+RigExecTouchPoseMesh::Cast(const GfVec3d &worldOrigin,
+                           const GfVec3d &worldDirection, double *tOut) const
 {
     if (tOut) {
         *tOut = -1.0;
@@ -467,10 +611,12 @@ RigExecTouchPoseMesh::Cast(
     if (length < 1e-12 || !HasPoints()) {
         return -1;
     }
-    Prepare();
-    if (_nodes.empty()) {
+    const std::shared_ptr<const _Tree> tree = _Current();
+    if (!tree) {
         return -1;
     }
+    const std::vector<_Node> &nodes = tree->nodes;
+    const std::vector<uint32_t> &order = tree->order;
 
     // Into local space WITHOUT renormalizing, so the ray parameter stays the
     // world distance along the normalized world direction.
@@ -512,12 +658,12 @@ RigExecTouchPoseMesh::Cast(
     uint32_t stack[128];
     int top = 0;
     double rootNear;
-    if (!slab(_nodes[0], best, &rootNear)) {
+    if (!slab(nodes[0], best, &rootNear)) {
         return -1;
     }
     stack[top++] = 0;
     while (top) {
-        const _Node &node = _nodes[stack[--top]];
+        const _Node &node = nodes[stack[--top]];
         double tNear;
         if (!slab(node, best, &tNear) || tNear > best) {
             continue;
@@ -525,9 +671,9 @@ RigExecTouchPoseMesh::Cast(
         if (node.count) {
             for (uint32_t j = node.first; j < node.first + node.count; ++j) {
                 double t;
-                if (_HitTriangle(_order[j], o, d, best, &t)) {
+                if (_HitTriangle(order[j], o, d, best, &t)) {
                     best = t;
-                    bestTri = int(_order[j]);
+                    bestTri = int(order[j]);
                 }
             }
             continue;
@@ -537,8 +683,8 @@ RigExecTouchPoseMesh::Cast(
         const uint32_t l = node.first;
         const uint32_t r = node.first + 1;
         double tl, tr;
-        const bool hl = slab(_nodes[l], best, &tl);
-        const bool hr = slab(_nodes[r], best, &tr);
+        const bool hl = slab(nodes[l], best, &tl);
+        const bool hr = slab(nodes[r], best, &tr);
         if (top + 2 > int(sizeof(stack) / sizeof(stack[0]))) {
             // Never on a sane tree; fall back to the exact answer.
             return CastBruteForce(worldOrigin, worldDirection, tOut);
@@ -567,9 +713,9 @@ RigExecTouchPoseMesh::Cast(
 }
 
 int
-RigExecTouchPoseMesh::CastBruteForce(
-    const GfVec3d &worldOrigin, const GfVec3d &worldDirection,
-    double *tOut) const
+RigExecTouchPoseMesh::CastBruteForce(const GfVec3d &worldOrigin,
+                                     const GfVec3d &worldDirection,
+                                     double *tOut) const
 {
     if (tOut) {
         *tOut = -1.0;
@@ -677,9 +823,10 @@ RigExecTouchPoseMesh::FaceCentroid(int face) const
 }
 
 std::vector<int>
-RigExecTouchPoseMesh::RegionsInRect(
-    const GfMatrix4d &viewProjection, double width, double height,
-    const GfVec3d &eye, double x0, double y0, double x1, double y1) const
+RigExecTouchPoseMesh::RegionsInRect(const GfMatrix4d &viewProjection,
+                                    double width, double height,
+                                    const GfVec3d &eye, double x0, double y0,
+                                    double x1, double y1) const
 {
     std::vector<int> result;
     if (!HasPoints() || width <= 0.0 || height <= 0.0) {
@@ -705,11 +852,14 @@ RigExecTouchPoseMesh::RegionsInRect(
     const GfVec3f *centroids = _centroids.data();
     const GfVec3f *normals = _normals.data();
     const int *regionOf = _faceRegion.data();
-    const double m[4][4] = {
-        {viewProjection[0][0], viewProjection[0][1], viewProjection[0][2], viewProjection[0][3]},
-        {viewProjection[1][0], viewProjection[1][1], viewProjection[1][2], viewProjection[1][3]},
-        {viewProjection[2][0], viewProjection[2][1], viewProjection[2][2], viewProjection[2][3]},
-        {viewProjection[3][0], viewProjection[3][1], viewProjection[3][2], viewProjection[3][3]}};
+    const double m[4][4] = {{viewProjection[0][0], viewProjection[0][1],
+                             viewProjection[0][2], viewProjection[0][3]},
+                            {viewProjection[1][0], viewProjection[1][1],
+                             viewProjection[1][2], viewProjection[1][3]},
+                            {viewProjection[2][0], viewProjection[2][1],
+                             viewProjection[2][2], viewProjection[2][3]},
+                            {viewProjection[3][0], viewProjection[3][1],
+                             viewProjection[3][2], viewProjection[3][3]}};
 
     _ParallelFor(faces, [&](size_t b, size_t e) {
         std::vector<uint8_t> local(regionCount, 0);
@@ -721,12 +871,15 @@ RigExecTouchPoseMesh::RegionsInRect(
             }
             const GfVec3f &c = centroids[f];
             // Row-vector convention: clip = [x y z 1] * M.
-            const double cw = c[0] * m[0][3] + c[1] * m[1][3] + c[2] * m[2][3] + m[3][3];
+            const double cw =
+                c[0] * m[0][3] + c[1] * m[1][3] + c[2] * m[2][3] + m[3][3];
             if (!(cw > 1e-9)) {
-                continue;       // behind the eye: would project mirrored
+                continue; // behind the eye: would project mirrored
             }
-            const double cx = c[0] * m[0][0] + c[1] * m[1][0] + c[2] * m[2][0] + m[3][0];
-            const double cy = c[0] * m[0][1] + c[1] * m[1][1] + c[2] * m[2][1] + m[3][1];
+            const double cx =
+                c[0] * m[0][0] + c[1] * m[1][0] + c[2] * m[2][0] + m[3][0];
+            const double cy =
+                c[0] * m[0][1] + c[1] * m[1][1] + c[2] * m[2][1] + m[3][1];
             const double px = (cx / cw * 0.5 + 0.5) * width - 0.5;
             const double py = (0.5 - cy / cw * 0.5) * height - 0.5;
             if (px < loX || px > hiX || py < loY || py > hiY) {
@@ -758,8 +911,8 @@ RigExecTouchPoseMesh::RegionsInRect(
 }
 
 std::vector<int>
-RigExecTouchPoseMesh::Brush(
-    const GfVec3d &center, const GfVec3d &direction, double radius) const
+RigExecTouchPoseMesh::Brush(const GfVec3d &center, const GfVec3d &direction,
+                            double radius) const
 {
     std::vector<int> result;
     if (!HasPoints() || !(radius > 0.0)) {
@@ -786,7 +939,8 @@ RigExecTouchPoseMesh::Brush(
             if (useDirection) {
                 const GfVec3f &n = normals[f];
                 if (!(n[0] * direction[0] + n[1] * direction[1] +
-                      n[2] * direction[2] < 0.0)) {
+                          n[2] * direction[2] <
+                      0.0)) {
                     continue;
                 }
             }
@@ -807,18 +961,27 @@ RigExecTouchPoseMesh::GetWorldBounds(GfVec3d *lo, GfVec3d *hi) const
     if (!HasPoints()) {
         return false;
     }
-    Prepare();
     std::lock_guard<std::mutex> lock(_mutex);
-    if (_nodes.empty()) {
+    if (_triFace.empty()) {
         return false;
     }
-    const _Node &root = _nodes[0];
+    if (_boxVersion != _pointsVersion) {
+        float lowest[3], highest[3];
+        _Empty(lowest, highest);
+        const GfVec3f *p = _points.cdata();
+        for (const uint32_t point : _drawn) {
+            _Grow(lowest, highest, p[point].data(), p[point].data());
+        }
+        _boxLo = GfVec3f(lowest);
+        _boxHi = GfVec3f(highest);
+        _boxVersion = _pointsVersion;
+    }
     GfVec3d l(std::numeric_limits<double>::max());
     GfVec3d h(-std::numeric_limits<double>::max());
     for (int i = 0; i < 8; ++i) {
-        GfVec3d corner((i & 1) ? root.hi[0] : root.lo[0],
-                       (i & 2) ? root.hi[1] : root.lo[1],
-                       (i & 4) ? root.hi[2] : root.lo[2]);
+        GfVec3d corner((i & 1) ? _boxHi[0] : _boxLo[0],
+                       (i & 2) ? _boxHi[1] : _boxLo[1],
+                       (i & 4) ? _boxHi[2] : _boxLo[2]);
         if (!_identity) {
             corner = _xform.Transform(corner);
         }
@@ -832,4 +995,4 @@ RigExecTouchPoseMesh::GetWorldBounds(GfVec3d *lo, GfVec3d *hi) const
     return true;
 }
 
-}  // namespace rigExec
+} // namespace rigExec

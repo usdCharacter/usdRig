@@ -1,6 +1,7 @@
 #include "sceneDescriptors.h"
 #include "usdSceneAccess.h"
 #include "rigExec/internal/moverGraph.h"
+#include "rigExec/api/stageReading.h"
 #include "rigExec/api/moverRegistry.h"
 #include "rigExec/api/parallel.h"
 #include "rigExecSchema/schemaTokens.h"
@@ -9,8 +10,11 @@
 #include "pxr/usd/usd/schemaRegistry.h"
 #include "pxr/usd/usdGeom/pointBased.h"
 #include "pxr/usd/usdGeom/xformable.h"
+#include "pxr/usd/sdf/assetPath.h"
 #include <algorithm>
+#include <iterator>
 #include <set>
+#include <utility>
 #include "pxr/base/tf/staticTokens.h"
 
 namespace rigExec {
@@ -232,12 +236,36 @@ struct PrimCapture {
     std::vector<RigExecSceneAttributeDescriptor> attributes;
     std::vector<RigExecSceneRelationshipDescriptor> relationships;
     bool captured = false;
+    /// It holds a file path, or value clips.
+    bool files = false;
+    bool clips = false;
     std::string error;
 };
+bool
+HoldsFile(const VtValue &value)
+{
+    if (value.IsHolding<SdfAssetPath>())
+        return !value.UncheckedGet<SdfAssetPath>().GetAssetPath().empty();
+    if (value.IsHolding<VtArray<SdfAssetPath>>())
+        return !value.UncheckedGet<VtArray<SdfAssetPath>>().empty();
+    if (value.IsHolding<VtDictionary>())
+        for (const auto &[key, entry] : value.UncheckedGet<VtDictionary>())
+            if (HoldsFile(entry))
+                return true;
+    return false;
+}
+bool
+HoldsFile(const VtDictionary &metadata)
+{
+    for (const auto &[key, entry] : metadata)
+        if (HoldsFile(entry))
+            return true;
+    return false;
+}
 void
 CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             const SdfPath &path, const std::vector<UsdTimeCode> &identities,
-            PrimCapture *capture)
+            bool properties, PrimCapture *capture)
 {
     RigExecSceneNodeDescriptor &node = capture->node;
     if (!source.Prim(path, &node.fact)) {
@@ -245,13 +273,17 @@ CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
         return;
     }
     node.domain = Domain(node.fact.type);
-    node.attributes = source.Attributes(path);
-    node.relationships = source.Relationships(path);
+    if (properties) {
+        node.attributes = source.Attributes(path);
+        node.relationships = source.Relationships(path);
+    }
     const auto schemaType =
         UsdSchemaRegistry::GetTypeFromSchemaTypeName(node.fact.type);
     node.transformProvider = node.domain == RigExecSceneDomain::Provider ||
                              schemaType.IsA<UsdGeomXformable>();
     node.pointBased = schemaType.IsA<UsdGeomPointBased>();
+    capture->files = HoldsFile(node.fact.metadata);
+    capture->clips = usd && usd->HasValueClips(path);
     capture->attributes.reserve(node.attributes.size());
     for (const auto &property : node.attributes) {
         RigExecSceneAttributeDescriptor attr;
@@ -276,8 +308,10 @@ CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             }
             input.rawBlocked = usd ? usd->ValueBlocked(query, attr.fact, time)
                                    : source.ValueBlocked(property, time);
+            capture->files = capture->files || HoldsFile(input.raw);
             attr.inputs.push_back(std::move(input));
         }
+        capture->files = capture->files || HoldsFile(attr.fact.metadata);
         capture->attributes.push_back(std::move(attr));
     }
     capture->relationships.reserve(node.relationships.size());
@@ -287,6 +321,7 @@ CapturePrim(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
             !Phase(rel.fact.metadata, &rel.readPhase, &capture->error,
                    property))
             return;
+        capture->files = capture->files || HoldsFile(rel.fact.metadata);
         capture->relationships.push_back(std::move(rel));
     }
     capture->captured = true;
@@ -297,68 +332,99 @@ template <class Body>
 void
 ForEachIndex(size_t count, bool parallel, const Body &body)
 {
-    const auto range = [&body](size_t begin, size_t end) {
-        for (size_t i = begin; i < end; ++i)
+    const RigExecStageReadingShare share = RigExecShareStageReading();
+    const auto range = [&body, &share](size_t begin, size_t end) {
+        const RigExecStageReadingScope reading(share);
+        for (size_t i = begin; i < end; ++i) {
+            RigExecPollStageReading();
             body(i);
+        }
     };
     if (parallel && count > 1)
-        WorkParallelForN(count, range);
+        RigExecReadStageInLoop([&] { WorkParallelForN(count, range); });
     else
         range(0, count);
 }
-} // namespace
+/// The stage-wide facts, and whether every identity can be read.
 bool
-RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
-                               const SdfPath &root,
-                               const std::vector<UsdTimeCode> &identities,
-                               RigExecSceneDescriptors *output,
-                               std::string *error)
+CaptureHeader(const RigExecSceneAccess &source, const SdfPath &root,
+              const std::vector<UsdTimeCode> &identities,
+              RigExecSceneDescriptors *scene, std::string *error)
 {
-    if (!output || identities.empty())
-        return Fail(error,
-                    "scene capture needs an output and exact identities");
-    RigExecSceneDescriptors scene;
-    const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
-    scene.rigRoot = root;
-    scene.identities = identities;
-    scene.timeCodesPerSecond = source.TimeCodesPerSecond();
-    scene.framesPerSecond = source.FramesPerSecond();
-    scene.interpolation = source.Interpolation();
-    scene.upAxis = source.UpAxis();
+    scene->rigRoot = root;
+    scene->identities = identities;
+    scene->timeCodesPerSecond = source.TimeCodesPerSecond();
+    scene->framesPerSecond = source.FramesPerSecond();
+    scene->interpolation = source.Interpolation();
+    scene->upAxis = source.UpAxis();
+    // The first look at the mover registry loads the op plugins: here, not on
+    // a worker.
+    scene->moverHandlers = RigExecMoverHandlers().size();
     for (const auto time : identities)
         if (!source.HasIdentity(time))
             return Fail(error, "scene capture identity unavailable");
-    // Prims are in path order and each one's properties sort right after it,
-    // so every row is appended where it belongs. Only the prim's own facts
-    // are read here, which a USD stage answers on any thread.
-    const SdfPathVector prims = source.Prims(SdfPath::AbsoluteRootPath());
-    // The first look at the mover registry loads the op plugins: here, not on
-    // a worker.
-    RigExecMoverHandlers();
-    const bool parallel = usd && RigExecParallelEvaluationEnabled();
+    return true;
+}
+/// Files the rows of \p prims, which \p scene has none of. Only each prim's
+/// own facts are read, which a USD stage answers on any thread. \p whole,
+/// when given, names the prims whose properties are read too, not all.
+bool
+CaptureRows(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
+            const SdfPathVector &prims, bool parallel,
+            RigExecSceneDescriptors *scene, std::string *error,
+            const std::set<SdfPath> *whole = nullptr)
+{
     std::vector<PrimCapture> captures(prims.size());
     ForEachIndex(prims.size(), parallel, [&](size_t i) {
-        CapturePrim(source, usd, prims[i], identities, &captures[i]);
+        CapturePrim(source, usd, prims[i], scene->identities,
+                    !whole || whole->count(prims[i]), &captures[i]);
     });
+    // Prims are in path order and each one's properties sort right after it,
+    // so each row belongs right after the one before it, or, in a scene that
+    // holds other prims, close to it.
+    auto nodes = scene->nodes.end();
+    auto attributes = scene->attributes.end();
+    auto relationships = scene->relationships.end();
+    const auto file = [](auto *rows, auto *next, const SdfPath &path,
+                         auto &&row) {
+        *next = std::next(
+            rows->emplace_hint(*next, path, std::forward<decltype(row)>(row)));
+    };
     for (size_t i = 0; i < prims.size(); ++i) {
+        RigExecPollStageReading();
         PrimCapture &capture = captures[i];
         if (!capture.captured)
             return capture.error.empty() ? false : Fail(error, capture.error);
         for (size_t k = 0; k < capture.attributes.size(); ++k)
-            scene.attributes.emplace_hint(scene.attributes.end(),
-                                          capture.node.attributes[k],
-                                          std::move(capture.attributes[k]));
+            file(&scene->attributes, &attributes, capture.node.attributes[k],
+                 std::move(capture.attributes[k]));
         for (size_t k = 0; k < capture.relationships.size(); ++k)
-            scene.relationships.emplace_hint(
-                scene.relationships.end(), capture.node.relationships[k],
-                std::move(capture.relationships[k]));
-        scene.nodes.emplace_hint(scene.nodes.end(), prims[i],
-                                 std::move(capture.node));
+            file(&scene->relationships, &relationships,
+                 capture.node.relationships[k],
+                 std::move(capture.relationships[k]));
+        file(&scene->nodes, &nodes, prims[i], std::move(capture.node));
+        if (capture.files)
+            scene->filePrims.insert(prims[i]);
+        if (capture.clips)
+            scene->recapturable = false;
     }
+    return true;
+}
+/// Every row that several prims decide, from the captured ones. \p read, when
+/// given, names the prims captured since the rows were last derived.
+bool
+DeriveRows(const RigExecSceneAccess &source, bool parallel,
+           const std::set<SdfPath> *read, RigExecSceneDescriptors *output,
+           std::string *error)
+{
+    RigExecSceneDescriptors &scene = *output;
+    const SdfPath &root = scene.rigRoot;
+    const auto &identities = scene.identities;
     // Primvar names translation publishes to: an animated map's authored
     // rigExec:primvarName or its prim name, a projector's authored shader
     // primvars and the eyeProjector fallback. Interned here, on the owner
     // thread, so translation never builds a token from text.
+    scene.primvarNames.clear();
     const auto intern = [&](const std::string &name) {
         if (name.empty())
             return;
@@ -371,6 +437,7 @@ RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
         if (node.fact.type == SchemaTypeName::RigExecAnimatedMap)
             intern(path.GetName());
     for (const auto &[path, attribute] : scene.attributes) {
+        RigExecPollStageReading();
         const TfToken &name = path.GetNameToken();
         if (name != _tokens->rigExecPrimvarName &&
             name != _tokens->rigExecShaderPrimvar &&
@@ -414,10 +481,13 @@ RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
         node.stackOrdinal = ordinal++;
         return true;
     };
-    if (!walk(root))
+    if (!RigExecRunOffStage([&] { return walk(root); }))
         return false;
     for (auto &[path, relation] : scene.relationships) {
+        RigExecPollStageReading();
         std::set<SdfPath> visiting;
+        relation.forwardedTargets.clear();
+        relation.targetExists.clear();
         if (!Forward(scene, path, &visiting, &relation.forwardedTargets, error))
             return false;
         for (const auto &target : relation.forwardedTargets) {
@@ -434,16 +504,24 @@ RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
         attributes;
     attributes.reserve(scene.attributes.size());
     for (auto &[path, attr] : scene.attributes)
-        attributes.emplace_back(&path, &attr);
+        // Unconnected, an input is resolved from its own prim's rows alone:
+        // it stands with them.
+        if (!read || !attr.fact.connections.empty() ||
+            read->count(path.GetPrimPath()))
+            attributes.emplace_back(&path, &attr);
     std::vector<std::vector<RigExecSceneInput>> resolved(attributes.size());
     ForEachIndex(attributes.size(), parallel, [&](size_t k) {
         resolved[k].reserve(identities.size());
         for (size_t i = 0; i < identities.size(); ++i)
             resolved[k].push_back(Input(scene, *attributes[k].first, i));
     });
-    for (size_t k = 0; k < attributes.size(); ++k)
-        attributes[k].second->inputs = std::move(resolved[k]);
+    RigExecRunOffStage([&] {
+        for (size_t k = 0; k < attributes.size(); ++k)
+            attributes[k].second->inputs = std::move(resolved[k]);
+    });
+    scene.jointBindings.clear();
     for (const auto &[path, node] : scene.nodes) {
+        RigExecPollStageReading();
         if (node.stackOrdinal < 0 || !node.fact.active)
             continue;
         const auto joints = scene.relationships.find(
@@ -487,7 +565,219 @@ RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
             }
         }
     }
+    return true;
+}
+/// Takes the rows of the prims in [first, last) out of \p from into \p into.
+template <class Row>
+void
+MoveRows(std::map<SdfPath, Row> *from,
+         typename std::map<SdfPath, Row>::iterator first,
+         typename std::map<SdfPath, Row>::iterator last,
+         std::map<SdfPath, Row> *into)
+{
+    while (first != last)
+        into->insert(into->end(), from->extract(first++));
+}
+/// Moves the rows of \p prim, or of everything from it down, to \p removed.
+void
+RemoveRows(RigExecSceneDescriptors *scene, const SdfPath &prim, bool subtree,
+           RigExecSceneDescriptors *removed)
+{
+    const auto take = [&](auto *rows, auto *into) {
+        const auto first = rows->lower_bound(prim);
+        auto last = first;
+        while (last != rows->end() &&
+               (subtree ? last->first.HasPrefix(prim)
+                        : last->first.GetAbsoluteRootOrPrimPath() == prim))
+            ++last;
+        MoveRows(rows, first, last, into);
+    };
+    take(&scene->nodes, &removed->nodes);
+    take(&scene->attributes, &removed->attributes);
+    take(&scene->relationships, &removed->relationships);
+}
+/// Whether \p prim's rows differ in anything but values and metadata.
+bool
+Restructured(const RigExecSceneDescriptors &before,
+             const RigExecSceneDescriptors &after, const SdfPath &prim)
+{
+    const auto a = before.nodes.find(prim), b = after.nodes.find(prim);
+    if (a == before.nodes.end() || b == after.nodes.end())
+        return true;
+    if (a->second.fact.type != b->second.fact.type ||
+        a->second.fact.active != b->second.fact.active ||
+        a->second.domain != b->second.domain ||
+        a->second.attributes != b->second.attributes ||
+        a->second.relationships != b->second.relationships)
+        return true;
+    for (const auto &path : a->second.attributes) {
+        const auto &x = before.attributes.at(path);
+        const auto &y = after.attributes.at(path);
+        if (x.fact.type != y.fact.type || x.readPhase != y.readPhase ||
+            x.fact.connections != y.fact.connections)
+            return true;
+    }
+    for (const auto &path : a->second.relationships) {
+        const auto &x = before.relationships.at(path);
+        const auto &y = after.relationships.at(path);
+        if (x.readPhase != y.readPhase || x.fact.targets != y.fact.targets)
+            return true;
+    }
+    return false;
+}
+/// Re-reads what \p edits name in \p scene. False when it does not agree with
+/// the stage, or a row cannot be read or derived; \p scene is then partly
+/// changed.
+bool
+Recapture(const RigExecSceneAccess &source, const RigExecUsdSceneAccess *usd,
+          const RigExecSceneEdits &edits, bool parallel,
+          RigExecSceneDescriptors *scene, RigExecSceneRecapture *done)
+{
+    RigExecSceneDescriptors removed;
+    std::set<SdfPath> prims = edits.prims;
+    prims.insert(scene->filePrims.begin(), scene->filePrims.end());
+    // The outermost of the subtrees: the set is in path order.
+    SdfPathVector subtrees;
+    for (const SdfPath &path : edits.subtrees)
+        if (subtrees.empty() || !path.HasPrefix(subtrees.back()))
+            subtrees.push_back(path);
+    std::set<SdfPath> read;
+    for (const SdfPath &path : subtrees) {
+        const SdfPath parent = path.GetParentPath();
+        const auto above = scene->nodes.find(parent);
+        // What stands under no captured prim is not traversed: a prim inside
+        // an instance, or below one that is itself not there.
+        if (above == scene->nodes.end())
+            continue;
+        RemoveRows(scene, path, true, &removed);
+        // The parent lists its children, in order.
+        prims.insert(parent);
+        RigExecScenePrim fact;
+        if (!source.Prim(parent, &fact))
+            return false;
+        if (std::find(fact.children.begin(), fact.children.end(), path) !=
+            fact.children.end())
+            for (const SdfPath &prim : source.Prims(path))
+                read.insert(prim);
+    }
+    for (const SdfPath &prim : prims) {
+        // Read with its subtree, gone with it, or never captured.
+        if (read.count(prim) || !scene->nodes.count(prim))
+            continue;
+        RemoveRows(scene, prim, false, &removed);
+        read.insert(prim);
+    }
+    for (const auto &[path, node] : removed.nodes)
+        scene->filePrims.erase(path);
+    std::string unused;
+    if (!CaptureRows(source, usd, SdfPathVector(read.begin(), read.end()),
+                     parallel, scene, &unused) ||
+        !scene->recapturable ||
+        !DeriveRows(source, parallel, &read, scene, &unused))
+        return false;
+    done->full = false;
+    done->prims = read.size();
+    for (const auto &[path, node] : removed.nodes)
+        read.insert(path);
+    for (const SdfPath &path : read)
+        if (Restructured(removed, *scene, path))
+            done->restructured.insert(path);
+    return true;
+}
+} // namespace
+bool
+RigExecCaptureSceneDescriptors(const RigExecSceneAccess &source,
+                               const SdfPath &root,
+                               const std::vector<UsdTimeCode> &identities,
+                               RigExecSceneDescriptors *output,
+                               std::string *error)
+{
+    if (!output || identities.empty())
+        return Fail(error,
+                    "scene capture needs an output and exact identities");
+    RigExecSceneDescriptors scene;
+    const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
+    scene.recapturable = usd != nullptr;
+    const bool parallel = usd && RigExecParallelEvaluationEnabled();
+    if (!CaptureHeader(source, root, identities, &scene, error) ||
+        !CaptureRows(source, usd, source.Prims(SdfPath::AbsoluteRootPath()),
+                     parallel, &scene, error) ||
+        !DeriveRows(source, parallel, nullptr, &scene, error))
+        return false;
     *output = std::move(scene);
     return true;
+}
+bool
+RigExecCaptureScenePrims(const RigExecSceneAccess &source, const SdfPath &root,
+                         const std::vector<UsdTimeCode> &identities,
+                         const std::set<SdfPath> &prims,
+                         const std::set<SdfPath> &nodes,
+                         RigExecSceneDescriptors *output, std::string *error)
+{
+    if (!output || identities.empty())
+        return Fail(error,
+                    "scene capture needs an output and exact identities");
+    std::set<SdfPath> read{SdfPath::AbsoluteRootPath()};
+    for (const auto *some : {&prims, &nodes})
+        for (const SdfPath &prim : *some)
+            for (SdfPath path = prim;
+                 !path.IsEmpty() && read.insert(path).second;)
+                path = path.GetParentPath();
+    RigExecSceneDescriptors scene;
+    const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
+    const bool parallel = usd && RigExecParallelEvaluationEnabled();
+    if (!CaptureHeader(source, root, identities, &scene, error) ||
+        !CaptureRows(source, usd, SdfPathVector(read.begin(), read.end()),
+                     parallel, &scene, error, &prims))
+        return false;
+    for (auto &[path, node] : scene.nodes) {
+        auto &children = node.fact.children;
+        children.erase(std::remove_if(children.begin(), children.end(),
+                                      [&read](const SdfPath &child) {
+                                          return !read.count(child);
+                                      }),
+                       children.end());
+    }
+    if (!DeriveRows(source, parallel, nullptr, &scene, error))
+        return false;
+    *output = std::move(scene);
+    return true;
+}
+bool
+RigExecRecaptureSceneDescriptors(const RigExecSceneAccess &source,
+                                 const SdfPath &root,
+                                 const std::vector<UsdTimeCode> &identities,
+                                 const RigExecSceneEdits &edits,
+                                 RigExecSceneDescriptors *scene,
+                                 RigExecSceneRecapture *done,
+                                 std::string *error)
+{
+    RigExecSceneRecapture local;
+    if (!done)
+        done = &local;
+    *done = RigExecSceneRecapture();
+    if (!scene || identities.empty())
+        return Fail(error,
+                    "scene capture needs an output and exact identities");
+    const auto *usd = dynamic_cast<const RigExecUsdSceneAccess *>(&source);
+    RigExecSceneDescriptors header;
+    const SdfPath &stageRoot = SdfPath::AbsoluteRootPath();
+    if (usd && scene->recapturable && !edits.all &&
+        !edits.prims.count(stageRoot) && !edits.subtrees.count(stageRoot) &&
+        CaptureHeader(source, root, identities, &header, nullptr) &&
+        scene->rigRoot == header.rigRoot &&
+        scene->identities == header.identities &&
+        scene->timeCodesPerSecond == header.timeCodesPerSecond &&
+        scene->framesPerSecond == header.framesPerSecond &&
+        scene->interpolation == header.interpolation &&
+        scene->upAxis == header.upAxis &&
+        scene->moverHandlers == header.moverHandlers &&
+        Recapture(source, usd, edits, RigExecParallelEvaluationEnabled(), scene,
+                  done))
+        return true;
+    *done = RigExecSceneRecapture();
+    *scene = RigExecSceneDescriptors();
+    return RigExecCaptureSceneDescriptors(source, root, identities, scene,
+                                          error);
 }
 } // namespace rigExec

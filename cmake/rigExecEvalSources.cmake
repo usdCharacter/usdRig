@@ -26,6 +26,12 @@ add_library(rigExecEval OBJECT
     libs/rigExec/internal/bakedScheduleValidate.cpp
     libs/rigExec/internal/bakedSlotDomains.cpp
     libs/rigExec/internal/bakedOpNodes.cpp
+    libs/rigExec/internal/bakedGraphEdits.cpp
+    libs/rigExec/internal/bakedRepins.cpp
+    libs/rigExec/internal/bakedHeldEdits.cpp
+    libs/rigExec/internal/bakedSplice.cpp
+    libs/rigExec/internal/bakedSpliceChains.cpp
+    libs/rigExec/internal/bakedSpliceDrives.cpp
     libs/rigExec/internal/bakedCommitOps.cpp
     libs/rigExec/internal/bakedConstraintOps.cpp
     libs/rigExec/internal/bakedComposeOps.cpp

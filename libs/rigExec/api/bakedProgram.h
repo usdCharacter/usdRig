@@ -266,6 +266,13 @@ public:
     static std::vector<RigExecUpstreamArrayRow>
     DescribeUpstreamArrays(const RigExecRigEvaluator &evaluator);
 
+    /// Tells this program from every other of the process. Whatever keeps
+    /// what it made of a program compares this and not the program's address,
+    /// which a later program can be given once this one is freed, nor an edit
+    /// count or a compiled rig signature alone, which start again and repeat.
+    /// Never 0.
+    uint64_t GetInstance() const;
+
     /// Runs the whole program at \p time and publishes into \p pose.
     ///
     /// Returns false with an invalid generation when execution cannot complete.
@@ -337,9 +344,23 @@ public:
     bool IsInvalidatedBy(const UsdNotice::ObjectsChanged &notice) const;
 
     /// Whether \p property lies on the walk of an input the program reads
-    /// the long way every frame, rather than through a query pinned to the
-    /// spec it resolved at bake -- which a new stronger spec escapes.
+    /// the long way, every frame or when an edit reaches it, rather than
+    /// through a query pinned to the spec it resolved at bake -- which a new
+    /// stronger spec escapes.
     bool ReadsLive(const SdfPath &property) const;
+
+    /// Whether \p property is read only by inputs that hold a query and
+    /// have a route: a value spec that comes or goes there is taken by
+    /// ApplyValueEdits, which selects their queries again. False where
+    /// the structure digest counts the attribute's time samples.
+    bool ReadsThroughQueries(const SdfPath &property) const;
+
+    /// Whether \p property is the points a chain of movers starts from, or
+    /// what is derived from them, and no input folded it or holds a query
+    /// on it. A run reads them through a query and compares what it read,
+    /// ReselectQueries makes that query again where a spec comes or goes,
+    /// and the leaves that read them besides read the attribute itself.
+    bool ReadsAsBasePoints(const SdfPath &property) const;
 
     /// Absorbs \p notice without a rebuild when it is nothing but new
     /// DEFAULT VALUES on avars the bake captured as constants, and says
@@ -434,8 +455,16 @@ public:
     /// declined: returns false, having changed NOTHING, for any resync, for
     /// layer metadata, for a field other than a value, for a property the
     /// bake named but no step declares, and for an input no reader re-reads.
-    /// The caller then bumps the stamp.
+    /// The caller then bumps the stamp. After DryRunValueEdits said yes, a
+    /// false means a replaced array could not be placed and part of the edit
+    /// may stand: the caller rebuilds the program.
     bool ApplyValueEdits(const UsdNotice::ObjectsChanged &notice);
+
+    /// Selects again every query the program holds on a property \p notice
+    /// names, as ApplyValueEdits does, for a notice that is answered by a
+    /// whole run instead: a query keeps the spec it resolved, and a value
+    /// that came or went elsewhere escapes it.
+    void ReselectQueries(const UsdNotice::ObjectsChanged &notice);
 
     /// The read-only half of ApplyValueEdits: whether it would route
     /// \p notice, and in \p readPaths the property paths the notice names
@@ -443,6 +472,15 @@ public:
     /// still retire for. A path read by nothing is left out.
     bool DryRunValueEdits(const UsdNotice::ObjectsChanged &notice,
                           std::vector<SdfPath> *readPaths) const;
+
+    /// Whether \p notice brings new values for painted arrays the bake
+    /// captured (a skin's weight table, sparse blend offsets, static
+    /// weight values) that ApplyValueEdits replaces in place, with those
+    /// properties in \p paths. False when one needs a rebuild instead: an
+    /// array of the wrong size, or an influence computed from the vertex
+    /// group that would read it.
+    bool DryRunPinnedValueEdits(const UsdNotice::ObjectsChanged &notice,
+                                std::set<SdfPath> *paths) const;
 
     /// Places the standing interactive overrides for the generations that
     /// follow, returning false when one of them names something the program
@@ -521,6 +559,10 @@ public:
     /// dropped -- and the stage torn down -- on a worker behind the host's
     /// back.
     void ReleaseStageReferences();
+    /// Drops this program's hold on the scene captured for its Build, so the
+    /// next compile may bring that capture up to date in place. The program
+    /// runs no more: only its replacement still reads it.
+    void ReleaseSceneDescriptors();
 
     /// The same compiled rig as the sealed read-only view
     /// (compiledProgram.h): counts, records by index, the operation graph,
@@ -547,7 +589,10 @@ private:
     // (bakedProgramImpl.h), because only this class is the evaluator's friend.
     friend struct RigExecBakedProgramTesting;
     friend struct RigExecBakedProgramAccess;
+    friend class RigExecRigCopier;
+    friend class RigExecRigCopy;
     friend class RigExecRigEvaluator;
+    friend class RigExecPartialEvaluation;
     /// Project the common compiler's exact SCC members to authored operation
     /// owners for the evaluator's public compile report. Neutral Build is unchanged.
     std::map<SdfPath, std::string>

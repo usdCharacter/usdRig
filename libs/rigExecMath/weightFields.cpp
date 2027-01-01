@@ -9,13 +9,16 @@
 
 namespace rigExec {
 
-std::vector<float>
-RigExecBuildFalloffLut(RigExecFalloffProfile profile, size_t count)
+void
+RigExecFillFalloffLut(RigExecFalloffProfile profile, size_t count,
+                      std::vector<float> *out)
 {
     if (count < 2) {
-        return {};
+        out->clear();
+        return;
     }
-    std::vector<float> lut(count);
+    out->resize(count);
+    std::vector<float> &lut = *out;
     for (size_t i = 0; i < count; ++i) {
         const float r = float(i) / float(count - 1);
         switch (profile) {
@@ -36,6 +39,13 @@ RigExecBuildFalloffLut(RigExecFalloffProfile profile, size_t count)
             break;
         }
     }
+}
+
+std::vector<float>
+RigExecBuildFalloffLut(RigExecFalloffProfile profile, size_t count)
+{
+    std::vector<float> lut;
+    RigExecFillFalloffLut(profile, count, &lut);
     return lut;
 }
 

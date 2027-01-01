@@ -1929,6 +1929,55 @@ TestAnAnimatedXformAboveAProvider()
     }
 }
 
+// The spaces above the providers are read again for another time and for an
+// edit of a transform, and for no other value edit.
+static void
+TestAnInterveningXformIsReadWhenItMoves()
+{
+    const UsdStageRefPtr stage = MakeAnInterveningXformRig(true);
+    RigExecRigEvaluator rig(stage, SdfPath("/Asset/Rig"));
+    CHECK(rig.Compile());
+    const auto samples = [&](double frame, const char *what) {
+        const auto was = rigExec::RigExecBakedProgramAccess::StepGraph(
+                             *rig.GetBakedProgram())
+                             .interveningSamples;
+        const size_t builds = rig.GetBakedProgramBuildCount();
+        const auto pose = rig.Evaluate(UsdTimeCode(frame));
+        RigExecRigEvaluator fresh(stage, SdfPath("/Asset/Rig"));
+        CHECK(fresh.Compile());
+        const auto expected = fresh.Evaluate(UsdTimeCode(frame));
+        CHECK(pose.valid && expected.valid);
+        CHECK(ReadFrame(pose).jointFramesFinal ==
+              ReadFrame(expected).jointFramesFinal);
+        const auto now = rigExec::RigExecBakedProgramAccess::StepGraph(
+                             *rig.GetBakedProgram())
+                             .interveningSamples;
+        std::printf("  %s: %zu\n", what, size_t(now - was));
+        return rig.GetBakedProgramBuildCount() == builds ? int(now - was) : -1;
+    };
+    const auto set = [&](const char *path, const auto &value,
+                         UsdTimeCode time = UsdTimeCode::Default()) {
+        CHECK(stage->GetAttributeAtPath(SdfPath(path)).Set(value, time));
+    };
+    samples(1, "the first");
+    CHECK(samples(1, "the same again") == 0);
+    set("/Asset/Rig/Group/Arm.avars:tx", 5.0);
+    CHECK(samples(1, "an avar") == 0);
+    CHECK(samples(2, "another time") == 1);
+    set("/Asset/Rig/Group.xformOp:translate", GfVec3d(0, 9, 0), UsdTimeCode(1));
+    CHECK(samples(2, "a key of the transform") != 0);
+    set("/Asset/Rig/Group/Arm.avars:tx", 6.0);
+    set("/Asset/Rig/Group.xformOp:translate", GfVec3d(0, 1, 4), UsdTimeCode(3));
+    set("/Asset/Rig/Group/Arm.avars:tx", 7.0);
+    CHECK(samples(2, "a key between avars") != 0);
+    CHECK(samples(2, "held") == 0);
+    // An xform of the asset the rig hangs under, authored first now.
+    UsdGeomXform::Define(stage, SdfPath("/Asset/Rig/Group"))
+        .AddScaleOp()
+        .Set(GfVec3f(2));
+    samples(2, "another op");
+}
+
 static void
 TestInterveningXformUsesOneRest()
 {
@@ -2164,6 +2213,7 @@ main(int argc, char **argv)
     // Grouping transforms carry provider points through their own graph inputs.
     TestAnInterveningXformAboveAProvider();
     TestAnAnimatedXformAboveAProvider();
+    TestAnInterveningXformIsReadWhenItMoves();
     TestInterveningXformUsesOneRest();
 
     // Every compiled example checks original independent scalar arithmetic.

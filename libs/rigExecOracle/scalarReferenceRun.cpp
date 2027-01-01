@@ -130,6 +130,7 @@ RigExecOracleBeginBody(RigExecBakedProgramImpl *program, uint64_t generation,
             B.stage, *B.resolvedInputs, time, 0, roots, B.upstream,
             RigExecOracleCaptureMode::PublicationFacts);
     }();
+    RigExecBakedHoldInOracle(B, &source);
     if (B.oraclePublications->RestExtent() < 0.0)
         B.oraclePublications->SetRestExtent(RigRestExtent(B));
     B.oraclePublications->Begin(generation, std::move(source),
@@ -144,10 +145,11 @@ RigExecOracleBeginBody(RigExecBakedProgramImpl *program, uint64_t generation,
             B.profiler && B.profiler->IsEnabled() ? B.profiler : nullptr,
             B.profiler && B.profiler->IsEnabled() ? "Oracle.CaptureWeight" : "",
             B.profiler && B.profiler->IsEnabled() ? "reference" : "");
-        B.oracleWeightInputs.emplace(
-            weight.path, RigExecCaptureWeightReference(
-                             B.stage, weight.path, *B.resolvedInputs,
-                             B.upstream, time, noPlacement));
+        auto inputs = RigExecCaptureWeightReference(
+            B.stage, weight.path, *B.resolvedInputs, B.upstream, time,
+            noPlacement);
+        RigExecBakedHoldInOracle(B, &inputs);
+        B.oracleWeightInputs.emplace(weight.path, std::move(inputs));
     }
 }
 

@@ -42,6 +42,7 @@
 #include <atomic>
 #include <cassert>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -63,6 +64,12 @@ using namespace evaluatorDetail;
 bool
 RigExecRigEvaluator::Compile(std::vector<std::string> *errors)
 {
+    const _Entry entry(this);
+    if (entry.refused) {
+        if (errors)
+            errors->push_back(entry.refused);
+        return false;
+    }
     _AssertOwnerThread();
     _Notify([&](RigExecEvaluationObserver &observer) {
         observer.CompileStarting(*this, errors);
@@ -78,6 +85,7 @@ RigExecRigEvaluator::Compile(std::vector<std::string> *errors)
         _stage ? _stage->GetPrimAtPath(_rigPath) : UsdPrim();
     if (inputRoot)
         for (const auto &prim : UsdPrimRange(inputRoot)) {
+            RigExecPollStageReading();
             for (const auto &attribute : prim.GetAttributes()) {
                 if (!attribute.HasAuthoredMetadata(_tokens->inputElement))
                     continue;
@@ -119,6 +127,7 @@ RigExecRigEvaluator::_CompileRig(std::vector<std::string> *errors)
     static constexpr size_t kMaxSkippedOperations = 64;
 
     _skippedOperations.clear();
+    _roundedSkinsNoted.clear();
     std::vector<std::string> attempt;
     for (;;) {
         attempt.clear();
@@ -279,8 +288,8 @@ RigExecRigEvaluator::_CompileAttempt::_CompileAttempt(
       profileCompile(evaluator._profiler.IsEnabled()),
       compileRegionStart(profileCompile ? RigExecProfiler::NowUs() : 0),
       verifyDigestOnEarlyReturn([this]() {
-          if (!digestJoined && this->evaluator._stage &&
-              _DigestSplitVerifyRequested()) {
+          if (!digestJoined && !std::uncaught_exceptions() &&
+              this->evaluator._stage && _DigestSplitVerifyRequested()) {
               digestDispatcher.Wait();
               this->evaluator._JoinStructureDigest(digestParts);
           }
@@ -306,6 +315,7 @@ RigExecRigEvaluator::_CompileAttempt::Fail(const std::string &message,
 void
 RigExecRigEvaluator::_CompileAttempt::StampCompileRegion(const char *name)
 {
+    RigExecPollStageReading();
     if (!profileCompile) {
         return;
     }
@@ -364,6 +374,9 @@ void
 RigExecRigEvaluator::_CompileRetireProgram(_CompileAttempt &attempt)
 {
     attempt.retiringBakedProgram = std::move(_bakedProgram);
+    if (attempt.retiringBakedProgram) {
+        attempt.retiringBakedProgram->ReleaseSceneDescriptors();
+    }
     _programState.Transition(_ProgramState::Edge::CompileBegan);
 
     // The committed footprint answers for the committed digest, and this
@@ -372,6 +385,7 @@ RigExecRigEvaluator::_CompileRetireProgram(_CompileAttempt &attempt)
     // The candidates noted against it go with it: this compile reads the
     // stage they describe.
     _rigState.digestGate = _DigestGate();
+    _pendingSplice = _PendingSplice();
     _rigState.certainCandidates.clear();
     _rigState.certainCandidatesOverflowed = false;
 }
@@ -410,10 +424,12 @@ RigExecRigEvaluator::_CompileDispatchDigest(_CompileAttempt &attempt)
                 (1u << i) | _DigestBesideCompile, &digestFootprints[i]);
         }
     };
+    const RigExecStageReadingShare share = RigExecShareStageReading();
     for (const size_t i : {size_t(1), size_t(2), size_t(0)}) {
         if (RigExecParallelEvaluationEnabled()) {
-            digestDispatcher.Run(
-                [computeDigestPart, i]() { computeDigestPart(i); });
+            digestDispatcher.Run([computeDigestPart, share, i]() {
+                RigExecReadStageInTask(share, [&] { computeDigestPart(i); });
+            });
         } else {
             computeDigestPart(i);
         }
@@ -492,21 +508,18 @@ RigExecRigEvaluator::_CompileDiscoverProviders(_CompileAttempt &attempt)
     {
         RIGEXEC_PROFILE_SCOPE_CAT(
             _profiler, "Compile.Providers.PoseInterpolators", "compile");
-        compileScene = std::make_shared<RigExecSceneDescriptors>();
         const uint64_t before = GetStageEditSerial();
         std::string interpolatorError;
         SdfPath interpolatorOperation;
         if (!_CompilePoseInterpolators(
                 newJointPaths, newControlPaths, &newPoseInterpolators, errors,
-                &interpolatorError, &interpolatorOperation, compileScene.get(),
+                &interpolatorError, &interpolatorOperation, &compileScene,
                 &_profiler)) {
             return attempt.Fail(interpolatorError, {interpolatorOperation});
         }
         // No interpolators means no capture. Translation reads use the fresh
         // Default snapshot.
-        if (compileScene->rigRoot.IsEmpty()) {
-            compileScene.reset();
-        } else {
+        if (compileScene) {
             compileSceneSerial = before;
             compileSceneReusable = before == GetStageEditSerial();
         }
@@ -602,6 +615,7 @@ RigExecRigEvaluator::_CompileDiscoverProviders(_CompileAttempt &attempt)
             // descending at a Boundable -- so the gprim silently drops out
             // of every bounding box in the scene.
             for (const UsdPrim &descendant : UsdPrimRange(prim)) {
+                RigExecPollStageReading();
                 if (descendant == prim) {
                     continue;
                 }
@@ -861,7 +875,8 @@ RigExecRigEvaluator::_SettleCompiledRig(std::vector<std::string> *diagnostics)
     bool digestMoved = false;
     bool certain = false;
     bool replayed = false;
-    if (_rigState.StructureDirty()) {
+    if (_rigState.StructureDirty() && !_SpliceCompiledRig()) {
+        _ReleaseSplice();
         replayed = _FailedCompileMemoMatches();
         digestMoved = replayed;
         if (!digestMoved) {
@@ -876,11 +891,19 @@ RigExecRigEvaluator::_SettleCompiledRig(std::vector<std::string> *diagnostics)
                 _DigestGate gate;
                 digestMoved = _SettleStructureDigest(&gate) != _structureDigest;
                 if (!digestMoved) {
+                    // The text is the same, so what it spells is.
+                    gate.paths = std::move(_rigState.digestGate.paths);
+                    gate.pathRoot = std::move(_rigState.digestGate.pathRoot);
                     _rigState.digestGate = std::move(gate);
                 }
             }
         }
     }
+    if (diagnostics && !digestMoved) {
+        diagnostics->insert(diagnostics->end(), _splicedNotes.begin(),
+                            _splicedNotes.end());
+    }
+    _splicedNotes.clear();
     if (digestMoved) {
         const size_t digestBefore = _structureDigest;
         _CertainStructuralCounts *const counts =

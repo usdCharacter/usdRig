@@ -85,6 +85,11 @@ public:
                            const std::vector<RigExecValueOverride> &)
     {
     }
+    /// SetHeldEdits was called with these edits.
+    virtual void HeldEditsChanging(RigExecRigEvaluator &,
+                                   const std::vector<RigExecHeldEdit> &)
+    {
+    }
     /// The evaluator replaced its compiled program with a rebuilt one.
     virtual void ProgramReplaced(RigExecRigEvaluator &)
     {

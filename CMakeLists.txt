@@ -44,7 +44,10 @@ endif()
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 if (MSVC)
-    add_compile_options(/permissive- /Zc:__cplusplus /bigobj /W3
+    # /Zc:inline leaves out inline functions that nothing calls once they are
+    # inlined. Without it CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS exports each of
+    # them, and rigExec.dll passes the 65535 symbols a library can export.
+    add_compile_options(/permissive- /Zc:__cplusplus /Zc:inline /bigobj /W3
         /wd4244 /wd4305 /wd4267)
     add_compile_definitions(NOMINMAX _USE_MATH_DEFINES
         WIN32_LEAN_AND_MEAN)
@@ -135,6 +138,16 @@ add_library(rigExecMathKernels STATIC
     libs/rigExecMath/rbf.cpp
     libs/rigExecMath/geometryKernels.cpp
     libs/rigExecMath/dualQuat.cpp
+    libs/rigExecMath/sculptTopology.cpp
+    libs/rigExecMath/sculptSurface.cpp
+    libs/rigExecMath/sculptMirrorMap.cpp
+    libs/rigExecMath/sculptRegion.cpp
+    libs/rigExecMath/pointStroke.cpp
+    libs/rigExecMath/weightPaint.cpp
+    libs/rigExecMath/weightStroke.cpp
+    libs/rigExecMath/skinTable.cpp
+    libs/rigExecMath/weightOps.cpp
+    libs/rigExecMath/strokeRecord.cpp
 )
 target_link_libraries(rigExecMathKernels PUBLIC rigExecMath)
 set_target_properties(rigExecMathKernels PROPERTIES
@@ -160,6 +173,7 @@ add_library(rigExecScene SHARED
     libs/rigExecScene/opPlugins.cpp
     libs/rigExecScene/geometrySceneTranslation.cpp
     libs/rigExecScene/jointGroupTranslation.cpp
+    libs/rigExecScene/poseDriver.cpp
     libs/rigExecScene/poseOps.cpp
     libs/rigExecScene/poseSceneTranslation.cpp
     libs/rigExecScene/propertySceneTranslation.cpp
@@ -293,6 +307,9 @@ add_library(rigExec SHARED
     $<TARGET_OBJECTS:rigExecVerify>
     libs/rigExec/internal/rigEvaluator.cpp
     libs/rigExec/internal/rigEvaluatorNotices.cpp
+    libs/rigExec/internal/posedShape.cpp
+    libs/rigExec/internal/partialEvaluation.cpp
+    libs/rigExec/internal/poseQuery.cpp
 )
 target_include_directories(rigExec PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
@@ -412,8 +429,12 @@ if (RIGEXEC_WITH_USD)
 add_library(rigExecAuthoring SHARED
     libs/rigExecAuthoring/generateSkinWeights.cpp
     libs/rigExecAuthoring/limbZeroPose.cpp
+    libs/rigExecAuthoring/poseAuthoring.cpp
     libs/rigExecAuthoring/rigBuilder.cpp
-    libs/rigExecAuthoring/schemaAuthoring.cpp)
+    libs/rigExecAuthoring/schemaAuthoring.cpp
+    libs/rigExecAuthoring/shapeAuthoring.cpp
+    libs/rigExecAuthoring/stageEdit.cpp
+    libs/rigExecAuthoring/weightAuthoring.cpp)
 target_include_directories(rigExecAuthoring PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/libs>
     $<INSTALL_INTERFACE:${RIGEXEC_INSTALL_INCLUDEDIR}>)
@@ -929,6 +950,13 @@ rigexec_add_test(NAME testRigExecSceneMetadata COMMAND testRigExecSceneMetadata
 set_tests_properties(testRigExecSceneMetadata PROPERTIES ENVIRONMENT
     "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
 
+add_executable(testRigExecAuthoredRests tests/testRigExecAuthoredRests.cpp)
+target_link_libraries(testRigExecAuthoredRests PRIVATE rigExecScene usd sdf)
+rigexec_add_test(NAME testRigExecAuthoredRests COMMAND testRigExecAuthoredRests
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/biped/Biped_stack.usda")
+set_tests_properties(testRigExecAuthoredRests PROPERTIES ENVIRONMENT
+    "PXR_PLUGINPATH_NAME=${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+
 endif()  # RIGEXEC_WITH_USD
 # The mover schema generator must work without USD Python (CI's OpenUSD
 # has none): the text reader is golden-tested on its own, and checked
@@ -1121,6 +1149,16 @@ rigexec_add_test(NAME testRigExecRigLogicKernels COMMAND testRigExecRigLogicKern
 add_executable(testRigExecHarmonicsKernel tests/testRigExecHarmonicsKernel.cpp)
 target_link_libraries(testRigExecHarmonicsKernel PRIVATE rigExecGraph)
 rigexec_add_test(NAME testRigExecHarmonicsKernel COMMAND testRigExecHarmonicsKernel)
+# The sculpt and weight brushes are USD-free; the op core lends its thread
+# pool and the allocation counter.
+foreach(_brushes testRigExecSculptBrushes testRigExecWeightBrushes
+        testRigExecWeightGroups benchSculptBrushes)
+    add_executable(${_brushes} tests/${_brushes}.cpp)
+    target_link_libraries(${_brushes} PRIVATE rigExecMathKernels rigExecOpCore)
+endforeach()
+rigexec_add_test(NAME testRigExecSculptBrushes COMMAND testRigExecSculptBrushes)
+rigexec_add_test(NAME testRigExecWeightBrushes COMMAND testRigExecWeightBrushes)
+rigexec_add_test(NAME testRigExecWeightGroups COMMAND testRigExecWeightGroups)
 add_executable(testRigExecClothKernel tests/testRigExecClothKernel.cpp)
 target_link_libraries(testRigExecClothKernel PRIVATE rigExecGraph)
 rigexec_add_test(NAME testRigExecClothKernel COMMAND testRigExecClothKernel)
@@ -2803,6 +2841,26 @@ target_link_libraries(benchEditLatency PRIVATE rigExec)
 target_compile_definitions(benchEditLatency PRIVATE
     ${_rigexec_schema_resource_define})
 
+add_executable(benchShapeEdits tests/benchShapeEdits.cpp)
+target_link_libraries(benchShapeEdits PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchShapeEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+
+add_executable(benchEditRoom tests/benchEditRoom.cpp)
+target_link_libraries(benchEditRoom PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchEditRoom PRIVATE
+    ${_rigexec_schema_resource_define})
+
+add_executable(benchReachPose tests/benchReachPose.cpp)
+target_link_libraries(benchReachPose PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(benchReachPose PRIVATE
+    ${_rigexec_schema_resource_define})
+
+add_executable(benchFreeze tests/benchFreeze.cpp)
+target_link_libraries(benchFreeze PRIVATE rigExec)
+target_compile_definitions(benchFreeze PRIVATE
+    ${_rigexec_schema_resource_define})
+
 add_executable(testRigExecDeterminism tests/testRigExecDeterminism.cpp)
 target_link_libraries(testRigExecDeterminism PRIVATE
     rigExec rigExecBake rigExecRuntime rigExecSampler)
@@ -2930,6 +2988,195 @@ target_link_libraries(testRigExecRigBuilder PRIVATE rigExecAuthoring)
 target_compile_definitions(testRigExecRigBuilder PRIVATE
     ${_rigexec_schema_resource_define})
 rigexec_add_test(NAME testRigExecRigBuilder COMMAND testRigExecRigBuilder)
+
+add_executable(testRigExecShapeAuthoring tests/testRigExecShapeAuthoring.cpp)
+target_link_libraries(testRigExecShapeAuthoring PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecShapeAuthoring PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecShapeAuthoring COMMAND testRigExecShapeAuthoring)
+
+add_executable(testRigExecPosedShape tests/testRigExecPosedShape.cpp)
+target_link_libraries(testRigExecPosedShape PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecPosedShape PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPosedShape COMMAND testRigExecPosedShape)
+
+add_executable(testRigExecWeightAuthoring tests/testRigExecWeightAuthoring.cpp)
+target_link_libraries(testRigExecWeightAuthoring PRIVATE
+    rigExec rigExecAuthoring rigExecMathKernels)
+target_compile_definitions(testRigExecWeightAuthoring PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecWeightAuthoring
+    COMMAND testRigExecWeightAuthoring)
+
+add_executable(testRigExecPoseAuthoring tests/testRigExecPoseAuthoring.cpp)
+target_link_libraries(testRigExecPoseAuthoring PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecPoseAuthoring PRIVATE
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples")
+rigexec_add_test(NAME testRigExecPoseAuthoring COMMAND testRigExecPoseAuthoring)
+
+add_executable(testRigExecPartialEvaluation
+    tests/testRigExecPartialEvaluation.cpp)
+target_link_libraries(testRigExecPartialEvaluation PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecPartialEvaluation PRIVATE
+    ${_rigexec_schema_resource_define}
+    RIGEXEC_EXAMPLES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/examples"
+    RIGEXEC_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+rigexec_add_test(NAME testRigExecPartialEvaluation
+    COMMAND testRigExecPartialEvaluation)
+
+add_executable(testRigExecOneEdit tests/testRigExecOneEdit.cpp)
+target_link_libraries(testRigExecOneEdit PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecOneEdit PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecOneEdit COMMAND testRigExecOneEdit)
+
+add_executable(testRigExecManyShapes tests/testRigExecManyShapes.cpp)
+target_link_libraries(testRigExecManyShapes PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecManyShapes PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecManyShapes COMMAND testRigExecManyShapes)
+
+add_executable(testRigExecCompileReuse tests/testRigExecCompileReuse.cpp)
+target_link_libraries(testRigExecCompileReuse PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecCompileReuse PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecCompileReuse COMMAND testRigExecCompileReuse)
+
+add_executable(testRigExecCompileSplice tests/testRigExecCompileSplice.cpp)
+target_link_libraries(testRigExecCompileSplice PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecCompileSplice PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecCompileSplice COMMAND testRigExecCompileSplice)
+rigexec_add_test(NAME testRigExecCompileSpliceRandom
+    COMMAND testRigExecCompileSplice random)
+set_property(TEST testRigExecCompileSplice testRigExecCompileSpliceRandom
+    APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
+
+add_executable(testRigExecRigCopy tests/testRigExecRigCopy.cpp)
+target_link_libraries(testRigExecRigCopy PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecRigCopy PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecRigCopy COMMAND testRigExecRigCopy)
+set_property(TEST testRigExecRigCopy APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_FROZEN_STATIC=1")
+
+add_executable(testRigExecCompileSpliceCombos
+    tests/testRigExecCompileSpliceCombos.cpp)
+target_link_libraries(testRigExecCompileSpliceCombos PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecCompileSpliceCombos PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecCompileSpliceCombos
+    COMMAND testRigExecCompileSpliceCombos)
+set_property(TEST testRigExecCompileSpliceCombos APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1")
+
+add_executable(testRigExecKeyEdits tests/testRigExecKeyEdits.cpp)
+target_link_libraries(testRigExecKeyEdits PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecKeyEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecKeyEdits COMMAND testRigExecKeyEdits)
+set_property(TEST testRigExecKeyEdits APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
+
+add_executable(testRigExecFirstOpinion tests/testRigExecFirstOpinion.cpp)
+target_link_libraries(testRigExecFirstOpinion PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecFirstOpinion PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecFirstOpinion COMMAND testRigExecFirstOpinion)
+set_property(TEST testRigExecFirstOpinion APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
+rigexec_add_test(NAME testRigExecFirstOpinionPose
+    COMMAND testRigExecFirstOpinion pose "${CMAKE_CURRENT_SOURCE_DIR}/examples")
+set_property(TEST testRigExecFirstOpinionPose APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_DIGEST_SPLIT=1;RIGEXEC_VERIFY_DIGEST_GATE=1")
+
+add_executable(testRigExecBadMover tests/testRigExecBadMover.cpp)
+target_link_libraries(testRigExecBadMover PRIVATE rigExec rigExecScene)
+rigexec_add_test(NAME testRigExecBadMover COMMAND testRigExecBadMover)
+target_compile_definitions(testRigExecBadMover PRIVATE
+    ${_rigexec_schema_resource_define})
+
+add_executable(testRigExecWirePaint tests/testRigExecWirePaint.cpp)
+target_link_libraries(testRigExecWirePaint PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+rigexec_add_test(NAME testRigExecWirePaint COMMAND testRigExecWirePaint)
+target_compile_definitions(testRigExecWirePaint PRIVATE
+    ${_rigexec_schema_resource_define})
+
+add_executable(testRigExecStaleQueries tests/testRigExecStaleQueries.cpp)
+target_link_libraries(testRigExecStaleQueries PRIVATE
+    rigExecAuthoring rigExec rigExecScene)
+target_compile_definitions(testRigExecStaleQueries PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecStaleQueries COMMAND testRigExecStaleQueries)
+# Between them: joints and an IK chain, blend shapes, a ribbon's driver
+# curve, a lattice, property movers, volume weights, patches and read phases.
+foreach(_rigexec_example 02_TwoBoneIkLeg 04_BlendShapeFace
+        05_TwistRibbonSpine 06_LatticeBulge 09_PropertyMathMovers
+        11_VolumeWeights 13_ReadPhases 17_PatchCurveShapes)
+    rigexec_add_test(NAME testRigExecStaleQueries_${_rigexec_example}
+        COMMAND testRigExecStaleQueries
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/${_rigexec_example}.usda")
+endforeach()
+
+add_executable(testRigExecPaintedEdits tests/testRigExecPaintedEdits.cpp)
+target_link_libraries(testRigExecPaintedEdits PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecPaintedEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPaintedEdits COMMAND testRigExecPaintedEdits)
+rigexec_add_graph_test(testRigExecPaintedEdits CONE_VERIFY)
+
+add_executable(testRigExecPointsEdits tests/testRigExecPointsEdits.cpp)
+target_link_libraries(testRigExecPointsEdits PRIVATE rigExecScene)
+target_compile_definitions(testRigExecPointsEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPointsEdits COMMAND testRigExecPointsEdits
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples")
+
+add_executable(testRigExecReleaseStage tests/testRigExecReleaseStage.cpp)
+target_link_libraries(testRigExecReleaseStage PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecReleaseStage PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecReleaseStage COMMAND testRigExecReleaseStage)
+
+# Edits an evaluator holds without authoring them.
+add_executable(testRigExecHeldEdits tests/testRigExecHeldEdits.cpp)
+target_link_libraries(testRigExecHeldEdits PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecHeldEdits PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecHeldEdits COMMAND testRigExecHeldEdits)
+rigexec_add_graph_test(testRigExecHeldEdits CONE_VERIFY)
+rigexec_add_test(NAME testRigExecHeldEditsVerified
+    COMMAND testRigExecHeldEdits)
+set_property(TEST testRigExecHeldEditsVerified APPEND PROPERTY ENVIRONMENT
+    "RIGEXEC_VERIFY_COMPILE_SPLICE=1;RIGEXEC_VERIFY_FROZEN_STATIC=1;RIGEXEC_VERIFY_SCOPED_CLEARS=1;RIGEXEC_VERIFY_LEAF_VERSIONS=1;RIGEXEC_VERIFY_PATH_LEAF_GATING=1;RIGEXEC_VERIFY_CHAIN_VERSIONS=1;RIGEXEC_VERIFY_SOURCE_KEYS=1")
+
+# Skins whose data is no good, authored under a living evaluator.
+add_executable(testRigExecSkinData tests/testRigExecSkinData.cpp)
+target_link_libraries(testRigExecSkinData PRIVATE rigExecAuthoring rigExec)
+target_compile_definitions(testRigExecSkinData PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecSkinData COMMAND testRigExecSkinData)
+rigexec_add_graph_test(testRigExecSkinData CONE_VERIFY)
+
+add_executable(testRigExecPaintedEditsCache tests/testRigExecPaintedEditsCache.cpp)
+target_link_libraries(testRigExecPaintedEditsCache PRIVATE
+    rigExecAuthoring rigExecImaging rigExecBake)
+target_compile_definitions(testRigExecPaintedEditsCache PRIVATE
+    ${_rigexec_schema_resource_define})
+rigexec_add_test(NAME testRigExecPaintedEditsCache
+    COMMAND testRigExecPaintedEditsCache)
 
 # The engine authors nothing: asserted by whole-scene equality rather than by
 add_executable(testRigExecNoAuthoring tests/testRigExecNoAuthoring.cpp)
@@ -3098,6 +3345,12 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_schema_authoring.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    # rigexec.shapes over examples/posed_shapes, and the script that sculpts
+    # its two poses, an in-between and a combination.
+    rigexec_add_test(NAME testRigExecShapesPython
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_shapes.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     # rigexec.binding.generate_skin_weights against hand-computed rows, and
     # the volumeSkin fixtures' rows against the generator.
     rigexec_add_test(NAME testRigExecGenerateSkinWeights
@@ -3198,6 +3451,9 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_pose_cycle.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testRigExecSculptPython COMMAND ${Python3_EXECUTABLE}
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_sculpt.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testRigExecPsdNumeric COMMAND ${Python3_EXECUTABLE}
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_psd_numeric.py"
         "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
@@ -3332,6 +3588,10 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
     rigexec_add_test(NAME testPoseReaderViz
         COMMAND ${Python3_EXECUTABLE}
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_pose_reader_viz.py"
+            "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
+    rigexec_add_test(NAME testShapeSculptModel
+        COMMAND ${Python3_EXECUTABLE}
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_shape_sculpt_model.py"
             "${CMAKE_CURRENT_BINARY_DIR}/usd/rigExecSchema/resources")
     rigexec_add_test(NAME testLayerOpinionsModel
         COMMAND ${Python3_EXECUTABLE}
@@ -3469,12 +3729,14 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/python/test_rigexec_profiler_model.py")
 
     foreach(_python_test testRigExecPython testRigExecPythonSchemaAuthoring
+                         testRigExecShapesPython
                          testRigExecGenerateSkinWeights
                          testRigExecSplineIkPython testRigExecSpringIkPython
                          testRigExecPatchMouthPython
                          testRigExecFkControlSpacePython
                          testRigExecBake testRigExecInverse
-                         testRigExecPsdNumeric testRigExecStepMapsPython
+                         testRigExecPsdNumeric testRigExecSculptPython
+                         testRigExecStepMapsPython
                          testRigExecSpaceSwitch
                          testRigExecLiveOperationGraph
                          testRigExecSpaceSwitchVersions
@@ -3491,7 +3753,7 @@ if (RIGEXEC_BUILD_PYTHON AND RIGEXEC_BUILD_TESTS AND Python3_FOUND)
                          testRigExecOpTracePython testRigExecOpTracePython_serial
                          testRigExecUndo testEditorPublications testGizmoMath testGizmoScreen
                          testGizmoFrames testGizmoRotation testGizmoTargets testGizmoModel
-                         testPoseReaderViz
+                         testPoseReaderViz testShapeSculptModel
                          testLayerOpinionsModel testCompositionArcsModel
                          testPathSpelling
                          testMoverChainOrder testIkFkMatch testSpaceMatch
@@ -3764,7 +4026,7 @@ endif()
 # playback, runtime, and imaging tests load the library and are not scene
 # tests.
 foreach(_rigexec_scene_exe IN ITEMS
-    benchEditLatency benchFrameCache benchFrameCacheWarm benchRigSpeed
+    benchEditLatency benchEditRoom benchFrameCache benchFrameCacheWarm benchFreeze benchReachPose benchRigSpeed benchShapeEdits
     testRigExecDeterminism
     probeCodingError
     rigExecPose rigExecBakeTool
@@ -3777,13 +4039,15 @@ foreach(_rigexec_scene_exe IN ITEMS
     testRigExecFrameCacheCones_Verify testRigExecFrameCacheSparsity
     testRigExecFrozenContext testRigExecGeometryOpsBakedParity
     testRigExecGraphBindings
-    testRigExecGroupForwarding testRigExecInputActions testRigExecInputReplayHosting
+    testRigExecGroupForwarding testRigExecHeldEdits testRigExecInputActions testRigExecInputReplayHosting
     testRigExecOpSteps
     testRigExecInteractive testRigExecInteropNotices testRigExecLattice testRigExecLeaves
     testRigExecOneLoopAcceptance testRigExecOpTrace testRigExecOutsideTransforms
-    testRigExecPatchMover testRigExecPhaseBindings testRigExecPoseInterpolator
-    testRigExecPropertyOps testRigExecRestOps testRigExecRuntimeInputs
-    testRigExecScenePoseOps testRigExecScopedClears testRigExecSkinTopology
+    testRigExecPaintedEdits testRigExecPaintedEditsCache
+    testRigExecPartialEvaluation testRigExecPatchMover testRigExecPhaseBindings
+    testRigExecPoseAuthoring testRigExecPoseInterpolator testRigExecPosedShape
+    testRigExecPropertyOps testRigExecReleaseStage testRigExecRestOps testRigExecRuntimeInputs
+    testRigExecScenePoseOps testRigExecScopedClears testRigExecShapeAuthoring testRigExecSkinData testRigExecSkinTopology
     testRigExecSolverBake
     testRigExecSolverStacking testRigExecSurfaceBinding testRigExecSurfaceProjector
     testRigExecSurfaceSnap testRigExecValueEdits testRigExecVolumeWeights
@@ -3806,8 +4070,10 @@ foreach(_rigexec_oracle_exe IN ITEMS
     testRigExecBakedOpParity
     testRigExecGeometryOpsBakedParity testRigExecGoldenPose
     testRigExecGoldenSuiteObserver testRigExecInputActions testRigExecInteractive
-    testRigExecOpTrace testRigExecOracleInputs testRigExecPatchMover testRigExecPhaseBindings
-    testRigExecPropertyOps testRigExecRestOps testRigExecSkinTopology
+    testRigExecHeldEdits testRigExecOpTrace testRigExecOracleInputs
+    testRigExecPaintedEdits
+    testRigExecPatchMover testRigExecPhaseBindings
+    testRigExecPropertyOps testRigExecRestOps testRigExecSkinData testRigExecSkinTopology
     testRigExecSolverStacking testRigExecVolumeWeights testRigExecWrinkle)
     if (TARGET ${_rigexec_oracle_exe})
         target_link_libraries(${_rigexec_oracle_exe} PRIVATE rigExecOracle)

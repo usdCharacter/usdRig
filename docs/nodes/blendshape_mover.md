@@ -125,6 +125,7 @@ python docs/render_media.py --page blendshape_mover
 ## Tips
 
 - Keep targets as invisible Points prims beside the geometry so the stage stays self-contained.
+- Shapes that correct a skinned pose can be sculpted on the posed mesh: see [posed shapes](../concepts/posed-shapes.md).
 - A painted mask lets one mover shape the whole face while protecting the ears, neck seam, or scalp.
 
 ## See also

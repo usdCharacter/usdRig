@@ -55,8 +55,12 @@
 #include "pxr/base/tf/pathUtils.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/tf/token.h"
+#include "pxr/usd/sdf/changeBlock.h"
 #include "pxr/usd/sdf/path.h"
 #include "pxr/usd/sdf/types.h"
+#include "pxr/usd/usd/editContext.h"
+#include "pxr/usd/sdf/primSpec.h"
+#include "pxr/usd/sdf/layer.h"
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usd/primRange.h"
@@ -69,6 +73,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -183,6 +188,12 @@ struct Targets {
     size_t jointCount = 0;
     /// An authored folded float array the digest does not read.
     UsdAttribute foldedWeights;
+    /// The skin mover holding the most joint weights.
+    UsdPrim skin;
+    /// The BlendShape with the most offsets a mover's sample names.
+    UsdPrim shape;
+    /// The static weight object with the most values.
+    UsdAttribute staticValues;
 };
 
 UsdAttribute
@@ -319,6 +330,31 @@ FindTargets(const UsdStageRefPtr &stage, const SdfPath &rig)
             t.foldedWeights = weights;
         }
     }
+    size_t mostWeights = 0, mostOffsets = 0, mostValues = 0;
+    for (const UsdPrim &prim : UsdPrimRange(root)) {
+        VtFloatArray floats;
+        const UsdAttribute joints =
+            prim.GetAttribute(TfToken("rigExec:jointWeights"));
+        if (joints && joints.Get(&floats) && floats.size() > mostWeights) {
+            mostWeights = floats.size();
+            t.skin = prim;
+        }
+        const UsdAttribute offsets = prim.GetAttribute(TfToken("offsets"));
+        VtVec3fArray vectors;
+        if (prim.GetTypeName() == TfToken("BlendShape") && offsets &&
+            offsets.Get(&vectors) && vectors.size() > mostOffsets) {
+            mostOffsets = vectors.size();
+            t.shape = prim;
+        }
+        const UsdAttribute values =
+            prim.GetTypeName() == TfToken("RigExecStaticWeight")
+                ? prim.GetAttribute(TfToken("rigExec:values"))
+                : UsdAttribute();
+        if (values && values.Get(&floats) && floats.size() > mostValues) {
+            mostValues = floats.size();
+            t.staticValues = values;
+        }
+    }
     return t;
 }
 
@@ -430,7 +466,7 @@ MeasureRound(RigExecRigEvaluator &evaluator, const std::function<bool()> &edit,
 void
 PrintHeader()
 {
-    std::printf("%-10s %3s %7s %8s %17s %8s %8s %7s %7s %7s %9s %9s %5s\n",
+    std::printf("%-11s %3s %7s %8s %17s %8s %8s %7s %7s %7s %9s %9s %5s\n",
                 "id", "n", "edit", "wall", "[min..max]", "settle", "compile",
                 "bake", "run", "other", "clusters", "steps", "baked");
 }
@@ -481,7 +517,7 @@ PrintRow(const std::string &id, const std::vector<Round> &rounds)
             : std::string("-");
     const std::string range = TfStringPrintf("[%.2f..%.2f]", lo, hi);
     std::printf(
-        "%-10s %3zu %7.2f %8.2f %17s %8.2f %8.2f %7.2f %7.2f %7.2f %9s %9s "
+        "%-11s %3zu %7.2f %8.2f %17s %8.2f %8.2f %7.2f %7.2f %7.2f %9s %9s "
         "%2zu/%-2zu\n",
         id.c_str(), rounds.size(),
         MedianOf(rounds, [](const Round &r) { return r.editMs; }),
@@ -535,6 +571,83 @@ DefaultValue(const UsdAttribute &attr, T fallback)
     attr.Get(&value, UsdTimeCode::Default());
     return value;
 }
+
+/// A skin's layout arrays, and a paint stroke over them.
+struct SkinTable {
+    UsdAttribute indices, weights, size;
+    VtIntArray indexValues;
+    VtFloatArray weightValues;
+    int slots = 1;
+
+    explicit SkinTable(const UsdPrim &skin)
+        : indices(skin.GetAttribute(TfToken("rigExec:jointIndices"))),
+          weights(skin.GetAttribute(TfToken("rigExec:jointWeights"))),
+          size(skin.GetAttribute(TfToken("rigExec:elementSize")))
+    {
+        indices.Get(&indexValues);
+        weights.Get(&weightValues);
+        size.Get(&slots);
+    }
+
+    /// 400 points in a run that moves with \p round.
+    std::vector<size_t> Stroke(size_t round) const
+    {
+        const size_t points = weightValues.size() / size_t(slots);
+        std::vector<size_t> rows;
+        for (size_t i = 0; i < std::min<size_t>(400, points); ++i) {
+            rows.push_back((round * 1237 + i) % points * size_t(slots));
+        }
+        return rows;
+    }
+
+    /// Moves a tenth of the heaviest slot into the next one.
+    bool Paint(size_t round) const
+    {
+        VtFloatArray next = weightValues;
+        for (const size_t row : Stroke(round)) {
+            const float moved = next[row] * 0.1f;
+            next[row] -= moved;
+            next[row + (slots > 1 ? 1 : 0)] += moved;
+        }
+        return weights.Set(next);
+    }
+
+    /// Gives the last slot of each painted point to an influence another
+    /// point uses, at a small weight.
+    bool Reassign(size_t round) const
+    {
+        VtFloatArray next = weightValues;
+        VtIntArray joints = indexValues;
+        const size_t last = size_t(slots) - 1;
+        for (const size_t row : Stroke(round)) {
+            joints[row + last] =
+                indexValues[(row + 5003 * size_t(slots)) % joints.size()];
+            next[row + last] = 0.05f;
+        }
+        SdfChangeBlock block;
+        return weights.Set(next) && indices.Set(joints);
+    }
+
+    /// Every row one slot longer on even rounds, as authored on odd ones.
+    bool Resize(size_t round) const
+    {
+        SdfChangeBlock block;
+        if (round % 2) {
+            return weights.Set(weightValues) && indices.Set(indexValues) &&
+                   size.Set(slots);
+        }
+        const size_t e = size_t(slots), points = weightValues.size() / e;
+        VtFloatArray next(points * (e + 1), 0.0f);
+        VtIntArray joints(points * (e + 1), 0);
+        for (size_t p = 0; p < points; ++p) {
+            for (size_t s = 0; s < e; ++s) {
+                next[p * (e + 1) + s] = weightValues[p * e + s];
+                joints[p * (e + 1) + s] = indexValues[p * e + s];
+            }
+        }
+        return weights.Set(next) && indices.Set(joints) && size.Set(slots + 1);
+    }
+};
 
 std::vector<Scenario>
 BuildScenarios(const UsdStageRefPtr &stage, const Targets &t, double held)
@@ -723,6 +836,271 @@ BuildScenarios(const UsdStageRefPtr &stage, const Targets &t, double held)
         };
         out.push_back(std::move(s));
     }
+    // What a paint or sculpt stroke commits. The -author row makes the same
+    // edit on a flattened copy no evaluator listens to: its edit column is
+    // the part of the others' that OpenUSD takes.
+    const std::string noSkin = t.skin ? "" : "no skin mover";
+    if (t.skin) {
+        const auto table = std::make_shared<SkinTable>(t.skin);
+        const SdfPath path = t.skin.GetPath();
+        const std::string what = TfStringPrintf(
+            "400 points of %s (%zu x %d)", path.GetText(),
+            table->weightValues.size() / size_t(table->slots), table->slots);
+        const auto add = [&](const char *id, const std::string &did,
+                             std::function<bool(size_t)> edit) {
+            Scenario s;
+            s.id = id;
+            s.what = did + what;
+            s.evenRounds = true;
+            s.setup = [table](RigExecRigEvaluator &) {
+                return table->weights.Set(table->weightValues) &&
+                       table->indices.Set(table->indexValues) &&
+                       table->size.Set(table->slots);
+            };
+            s.edit = [edit](RigExecRigEvaluator &, size_t i) {
+                return edit(i);
+            };
+            out.push_back(std::move(s));
+        };
+        const auto copy = std::make_shared<UsdStageRefPtr>();
+        add("skin-author", "joint weights, nothing listening: ",
+            [stage, path, copy](size_t i) {
+                if (!*copy) {
+                    *copy = UsdStage::Open(stage->Flatten());
+                }
+                return SkinTable((*copy)->GetPrimAtPath(path)).Paint(i);
+            });
+        add("skin-paint", "joint weights, same influences: ",
+            [table](size_t i) { return table->Paint(i); });
+        add("skin-index", "joint weights and indices in the same slots: ",
+            [table](size_t i) { return table->Reassign(i); });
+        add("skin-size", "a slot added and removed (rigExec:elementSize): ",
+            [table](size_t i) { return table->Resize(i); });
+        out.back().evenLabel = "skin-grow";
+        out.back().oddLabel = "skin-shrink";
+    } else {
+        Scenario s;
+        s.id = "skin-paint";
+        s.missing = noSkin;
+        out.push_back(std::move(s));
+    }
+    {
+        // A stroke on the mesh itself: its own points, which the skin moves.
+        Scenario s;
+        s.id = "base-points";
+        UsdAttribute points;
+        if (t.skin) {
+            SdfPathVector moved;
+            t.skin.GetRelationship(TfToken("rigExec:moves")).GetTargets(&moved);
+            for (const SdfPath &path : moved) {
+                if (path.IsPropertyPath() && path.GetName() == "points") {
+                    points = stage->GetAttributeAtPath(path);
+                }
+            }
+        }
+        s.missing = points ? "" : "no mesh points a skin moves";
+        if (points) {
+            VtVec3fArray v0;
+            points.Get(&v0);
+            s.what = TfStringPrintf("400 of the %zu points of %s", v0.size(),
+                                    points.GetPath().GetText());
+            s.setup = [points, v0](RigExecRigEvaluator &) {
+                return points.Set(v0);
+            };
+            s.edit = [points, v0](RigExecRigEvaluator &, size_t i) {
+                VtVec3fArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                }
+                return points.Set(v);
+            };
+        }
+        out.push_back(std::move(s));
+    }
+    {
+        // The first stroke on the mesh itself in a layer that held nothing
+        // of its points, and its undo: the spec comes and goes.
+        Scenario s;
+        s.id = "base-first";
+        UsdAttribute points;
+        if (t.skin) {
+            SdfPathVector moved;
+            t.skin.GetRelationship(TfToken("rigExec:moves")).GetTargets(&moved);
+            for (const SdfPath &path : moved) {
+                if (path.IsPropertyPath() && path.GetName() == "points") {
+                    points = stage->GetAttributeAtPath(path);
+                }
+            }
+        }
+        s.missing = points ? "" : "no mesh points a skin moves";
+        if (points) {
+            VtVec3fArray v0;
+            points.Get(&v0);
+            s.what = "the first opinion in the session layer on " +
+                     points.GetPath().GetString() + ", and it going";
+            s.evenRounds = true;
+            s.evenLabel = "base-first";
+            s.oddLabel = "base-gone";
+            s.edit = [stage, points, v0](RigExecRigEvaluator &, size_t i) {
+                const SdfLayerHandle session = stage->GetSessionLayer();
+                if (i % 2) {
+                    const SdfPrimSpecHandle owner =
+                        session->GetPrimAtPath(points.GetPrimPath());
+                    if (!owner) {
+                        return false;
+                    }
+                    owner->RemoveProperty(
+                        owner->GetPropertyAtPath(points.GetPath()));
+                    return true;
+                }
+                VtVec3fArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                }
+                UsdEditContext context(stage, UsdEditTarget(session));
+                return points.Set(v);
+            };
+        }
+        out.push_back(std::move(s));
+    }
+    {
+        // The first opinion a layer gives on other points a rig reads, and
+        // it going: a shape's offsets, and the curve a wire is driven by.
+        const auto first = [&out, stage](const std::string &id,
+                                         const UsdAttribute &points,
+                                         const std::string &missing) {
+            Scenario s;
+            s.id = id + "-first";
+            s.missing = points ? "" : missing;
+            if (points) {
+                VtVec3fArray v0;
+                points.Get(&v0);
+                s.what = "the first opinion in the session layer on " +
+                         points.GetPath().GetString() + ", and it going";
+                s.evenRounds = true;
+                s.evenLabel = id + "-first";
+                s.oddLabel = id + "-gone";
+                s.edit = [stage, points, v0](RigExecRigEvaluator &, size_t i) {
+                    const SdfLayerHandle session = stage->GetSessionLayer();
+                    if (i % 2) {
+                        const SdfPrimSpecHandle owner =
+                            session->GetPrimAtPath(points.GetPrimPath());
+                        if (!owner) {
+                            return false;
+                        }
+                        owner->RemoveProperty(
+                            owner->GetPropertyAtPath(points.GetPath()));
+                        return true;
+                    }
+                    VtVec3fArray v = v0;
+                    for (size_t k = 0; k < std::min<size_t>(400, v.size());
+                         ++k) {
+                        v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                    }
+                    UsdEditContext context(stage, UsdEditTarget(session));
+                    return points.Set(v);
+                };
+            }
+            out.push_back(std::move(s));
+        };
+        first("shape",
+              t.shape ? t.shape.GetAttribute(TfToken("offsets"))
+                      : UsdAttribute(),
+              "no BlendShape under the rig");
+        UsdAttribute curve;
+        for (const UsdPrim &prim : UsdPrimRange(stage->GetPrimAtPath(t.rig))) {
+            if (curve || prim.GetTypeName() != "RigExecCurveMover") {
+                continue;
+            }
+            SdfPathVector drivers;
+            prim.GetRelationship(TfToken("rigExec:driverCurve"))
+                .GetTargets(&drivers);
+            for (const SdfPath &driver : drivers) {
+                const UsdPrim owner =
+                    stage->GetPrimAtPath(driver.GetPrimPath());
+                if (owner && owner.GetAttribute(TfToken("points"))) {
+                    curve = owner.GetAttribute(TfToken("points"));
+                }
+            }
+        }
+        first("curve", curve, "no wire with a driver curve under the rig");
+    }
+    {
+        Scenario s;
+        s.id = "shape-move";
+        s.missing = t.shape ? "" : "no BlendShape under the rig";
+        if (t.shape) {
+            s.what = "offsets at the same points of " +
+                     t.shape.GetPath().GetString();
+            const UsdAttribute offsets =
+                t.shape.GetAttribute(TfToken("offsets"));
+            VtVec3fArray v0;
+            offsets.Get(&v0);
+            s.edit = [offsets, v0](RigExecRigEvaluator &, size_t i) {
+                VtVec3fArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    v[(i * 1237 + k) % v.size()] += GfVec3f(0, 0.01f, 0);
+                }
+                return offsets.Set(v);
+            };
+        }
+        out.push_back(std::move(s));
+    }
+    {
+        // Setup drops ten steps of points, and each round puts one back.
+        Scenario s;
+        s.id = "shape-grow";
+        s.missing = t.shape ? "" : "no BlendShape under the rig";
+        if (t.shape) {
+            const UsdAttribute offsets =
+                t.shape.GetAttribute(TfToken("offsets"));
+            const UsdAttribute indices =
+                t.shape.GetAttribute(TfToken("pointIndices"));
+            VtVec3fArray v0;
+            VtIntArray i0;
+            offsets.Get(&v0);
+            indices.Get(&i0);
+            const size_t step = std::min<size_t>(400, v0.size() / 20);
+            s.what = std::to_string(step) + " more points each round in " +
+                     t.shape.GetPath().GetString();
+            const auto keep = [offsets, indices, v0, i0, step](size_t round) {
+                const size_t dropped = step * (round < 10 ? 10 - round : 0);
+                const size_t n = v0.size() - dropped;
+                SdfChangeBlock block;
+                return offsets.Set(
+                           VtVec3fArray(v0.cbegin(), v0.cbegin() + n)) &&
+                       indices.Set(VtIntArray(i0.cbegin(), i0.cbegin() + n));
+            };
+            if (i0.size() != v0.size()) {
+                s.missing = "the BlendShape is not sparse";
+            }
+            s.setup = [keep](RigExecRigEvaluator &) { return keep(0); };
+            s.edit = [keep](RigExecRigEvaluator &, size_t i) {
+                return keep(i + 1);
+            };
+        }
+        out.push_back(std::move(s));
+    }
+    {
+        Scenario s;
+        s.id = "mask-paint";
+        const UsdAttribute a = t.staticValues;
+        s.missing = a ? "" : "no RigExecStaticWeight with values";
+        if (a) {
+            s.what = "400 values of " + a.GetPath().GetString();
+            VtFloatArray v0;
+            a.Get(&v0);
+            s.edit = [a, v0](RigExecRigEvaluator &, size_t i) {
+                VtFloatArray v = v0;
+                for (size_t k = 0; k < std::min<size_t>(400, v.size()); ++k) {
+                    float &value = v[(i * 1237 + k) % v.size()];
+                    value = value > 0.5f ? value - 0.1f : value + 0.1f;
+                }
+                return a.Set(v);
+            };
+        }
+        out.push_back(std::move(s));
+    }
     {
         Scenario s;
         s.id = "T4";
@@ -801,7 +1179,7 @@ RunScenario(const Scenario &scenario, const UsdStageRefPtr &stage,
             double held)
 {
     if (!scenario.missing.empty()) {
-        std::printf("%-10s n/a: %s\n", scenario.id.c_str(),
+        std::printf("%-11s n/a: %s\n", scenario.id.c_str(),
                     scenario.missing.c_str());
         return true;
     }
@@ -850,7 +1228,7 @@ RunScenario(const Scenario &scenario, const UsdStageRefPtr &stage,
         (i % 2 == 0 ? even : odd).push_back(r);
     }
     if (!ok) {
-        std::printf("%-10s FAILED: could not author the edit\n",
+        std::printf("%-11s FAILED: could not author the edit\n",
                     scenario.id.c_str());
     } else {
         PrintRow(scenario.id, all);
@@ -863,14 +1241,14 @@ RunScenario(const Scenario &scenario, const UsdStageRefPtr &stage,
             if (scenario.after(evaluator, &r)) {
                 PrintRow(scenario.afterId, {r});
             } else {
-                std::printf("%-10s FAILED: could not author the edit\n",
+                std::printf("%-11s FAILED: could not author the edit\n",
                             scenario.afterId.c_str());
             }
         }
     }
-    std::printf("%-10s   %s\n", "", scenario.what.c_str());
+    std::printf("%-11s   %s\n", "", scenario.what.c_str());
     if (!diagnostic.empty()) {
-        std::printf("%-10s   first diagnostic: %s\n", "", diagnostic.c_str());
+        std::printf("%-11s   first diagnostic: %s\n", "", diagnostic.c_str());
     }
     return true;
 }
@@ -1016,7 +1394,7 @@ main(int argc, char **argv)
     for (const std::string &id : only) {
         if (std::none_of(scenarios.begin(), scenarios.end(),
                          [&](const Scenario &s) { return s.id == id; })) {
-            std::printf("%-10s n/a: no such scenario\n", id.c_str());
+            std::printf("%-11s n/a: no such scenario\n", id.c_str());
         }
     }
     for (const Scenario &scenario : scenarios) {
@@ -1024,14 +1402,14 @@ main(int argc, char **argv)
             continue;
         }
         if (!scenario.missing.empty()) {
-            std::printf("%-10s n/a: %s\n", scenario.id.c_str(),
+            std::printf("%-11s n/a: %s\n", scenario.id.c_str(),
                         scenario.missing.c_str());
             continue;
         }
         const int exit = RunChild(Quoted(argv[0]) + forwarded + " --only " +
                                   scenario.id + " --child");
         if (exit != 0) {
-            std::printf("%-10s FAILED: the child exited with %d\n",
+            std::printf("%-11s FAILED: the child exited with %d\n",
                         scenario.id.c_str(), exit);
             status = 1;
         }

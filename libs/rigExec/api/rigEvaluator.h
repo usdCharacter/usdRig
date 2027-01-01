@@ -29,7 +29,9 @@
 #include "pxr/usd/usd/prim.h"
 #include "pxr/usd/usdGeom/xformCache.h"
 
+#include <atomic>
 #include <cassert>
+#include <functional>
 #include <list>
 #include <map>
 #include <set>
@@ -42,6 +44,7 @@
 
 namespace rigExec {
 
+class RigExecCompileMemo;
 struct RigExecSceneDescriptors;
 struct RigExecScenePoseInterpolatorDescriptor;
 struct RigExecSceneSpaceSwitchDescriptor;
@@ -333,6 +336,30 @@ public:
     /// _CompileUnlessKnownBroken) is forgotten, never replayed, here.
     bool Compile(std::vector<std::string> *errors = nullptr);
 
+    /// Lets go of the stage, for an owner that closes it under a lock and
+    /// destroys the evaluator without: hears its notices no more, and holds
+    /// no stage or layer. All that is left to do is to destroy it, on any
+    /// thread, while others close the stage or write its layers. Nothing may
+    /// compile or evaluate meanwhile, and a refill of its room
+    /// (RigExecRoomRefill), which has a program of the stage of its own, is
+    /// destroyed first.
+    ///
+    /// The prims, attributes and queries it bound are destroyed with it. They
+    /// own no stage, and letting them go counts references and reads nothing.
+    void ReleaseStage();
+
+    /// For an owner that serializes the calls and the stage's edits itself,
+    /// such as with a lock, and makes them from more than one thread.
+    void UseFromAnyThread()
+    {
+        _ownerThread = std::thread::id();
+    }
+
+    /// Takes up the stage's edits as the next Evaluate would, but never
+    /// compiles. False when that Evaluate may have to, which is then as it
+    /// would have been: a caller with a hand waiting has it done elsewhere.
+    bool TakeUpEdits();
+
     /// Evaluates one complete generation at an explicit time.
     RigExecRigPose Evaluate(UsdTimeCode time);
 
@@ -373,6 +400,18 @@ public:
     /// Observable so a test can hold the invalidation contract to account:
     /// an edit that misses everything the bake captured must NOT move this,
     /// and one that hits it must.
+    /// How many times an edit of a mover's shapes changed the standing
+    /// program in place instead of having it rebuilt.
+    size_t GetBakedProgramSpliceCount() const
+    {
+        return _bakedProgramSplices;
+    }
+    /// Why the last such edit took a compile after all, for a tool to
+    /// report; empty when it took none.
+    const std::string &GetSpliceRefusal() const
+    {
+        return _spliceRefusal;
+    }
     size_t GetBakedProgramBuildCount() const
     {
         return _bakedProgramBuilds;
@@ -453,6 +492,15 @@ public:
     /// Setting them does not evaluate; the caller decides when to publish.
     void SetInteractiveOverrides(std::vector<RigExecValueOverride> overrides);
 
+    /// The overrides that hold \p property at \p value whatever revises it:
+    /// one on itself, and one that turns off each math mover of its chain, for
+    /// which it would be the base alone. A shape that combines others is held
+    /// on this way where they are off. Good until the rig is edited. Never
+    /// compiles: where an edit has yet to be, the movers are read off the
+    /// stage.
+    std::vector<RigExecValueOverride> GetHoldOverrides(const SdfPath &property,
+                                                       const VtValue &value);
+
     /// Drops every interactive override. The next Evaluate is the authored
     /// rig again -- which is what a released or aborted drag wants, and the
     /// reason the manipulator never has to undo a preview.
@@ -461,6 +509,40 @@ public:
     bool HasInteractiveOverrides() const
     {
         return !_interactiveOverrides.empty();
+    }
+
+    /// Holds \p edits of painted arrays on the rig without authoring them: a
+    /// stroke in progress, seen at any pose and any time. Each generation is
+    /// the one it would be had they been authored on the stage as it stands,
+    /// offsets by RigExecAddShapeDeltas, a weight's values and a skin's rows
+    /// in place of its own, bit for bit, and so is every snapshot, cached frame and history tick.
+    /// The list replaces the last one, and an empty one gives the stage's
+    /// arrays back. An edit of the stage made meanwhile is read, and the held
+    /// ones stand over it: a caller that authors what it held lifts it before
+    /// the next Evaluate. Of two rows for one point the later stands.
+    ///
+    /// Never compiles, evaluates or sends a notice. Costs the arrays edited;
+    /// the next generation runs what an authored edit of them would run.
+    /// Counts as a value edit of the stage for GetStageEditSerial and
+    /// GetValueEditsSince. A bake refuses a rig that holds any.
+    ///
+    /// An edit that cannot be held is ignored, and each generation reports
+    /// "held edit <target>: <reason>; ignored": a sample of target points,
+    /// anything the rig has no shape, painted weight or skin for, arrays that are animated or
+    /// connected, points that are not on the mesh, a weight that cannot be,
+    /// rows of another size than the skin's.
+    void SetHeldEdits(std::vector<RigExecHeldEdit> edits);
+
+    /// Per edit of GetHeldEdits, why it cannot be held, empty where it is.
+    /// Known once the list is set, before anything evaluates; a list of none
+    /// where the program has yet to take the edits, for want of a compile or
+    /// of the next Evaluate after a structural edit of the stage.
+    std::vector<std::string> GetHeldEditRefusals() const;
+
+    /// The list SetHeldEdits last received.
+    const std::vector<RigExecHeldEdit> &GetHeldEdits() const
+    {
+        return _heldEdits;
     }
 
     /// Values an upstream scene index publishes for authored attributes:
@@ -544,6 +626,37 @@ public:
     bool GetAcceptsGpuDeformPublications() const
     {
         return _acceptsGpuDeformPublications;
+    }
+
+    /// Whether this evaluator's programs keep room for poses made later: a
+    /// new pose is then taken up without a compile, and so is a stroke of a
+    /// wire's weight into the vertex groups beside those it moves. Costs a
+    /// few empty steps.
+    /// A change builds the program again. A bake keeps none.
+    void SetEditRoom(bool room);
+    bool GetEditRoom() const
+    {
+        return _editRoom;
+    }
+
+    /// Whether edits have used so much of the room the standing program was
+    /// built with that it is worth making it again (roomRefill.h). False
+    /// without room or a program, with one that deforms on the GPU, or with
+    /// an edit not taken up yet.
+    bool IsEditRoomLow() const;
+
+    /// Has this evaluator run the program of \p fresh, another one of the
+    /// same rig and stage, in place of its own: the same program with its room
+    /// unused. Nothing of the evaluator but the program changes, and the next
+    /// Evaluate answers as it would have. False, with neither changed, unless
+    /// both stand compiled on the stage as it is, of the same structure and
+    /// options.
+    bool TakeProgramOf(RigExecRigEvaluator *fresh);
+
+    /// How often TakeProgramOf did.
+    size_t GetTakenProgramCount() const
+    {
+        return _takenPrograms;
     }
 
     /// The rig prim this evaluator was constructed with, for tools that
@@ -705,7 +818,8 @@ public:
         return _wholesaleValueClears;
     }
 
-    /// Advances once for every stage notice this evaluator receives.
+    /// Advances once for every stage notice this evaluator receives, and for
+    /// every change of what SetHeldEdits holds.
     ///
     /// For a consumer that caches values read off the same stage across
     /// generations (the imaging bridge's guide styling): comparing the
@@ -762,6 +876,11 @@ public:
     RigExecNoticeDisposition ClassifyNoticeDisposition(
         const UsdNotice::ObjectsChanged &notice,
         std::vector<SdfPath> *patchedPaths = nullptr) const;
+
+    /// Whether the structure digest wrote how many time samples
+    /// \p attribute has, so that one coming or going may be structure.
+    /// True while no digest stands.
+    bool DigestCountsSamplesOf(const SdfPath &attribute) const;
 
     /// The last notice's disposition and patched paths, as classified when
     /// the notice handler ran. None/empty before any notice, or when the
@@ -932,6 +1051,17 @@ private:
     /// The same for the admitted source input values.
     void _ApplyValueInputsToResolved(RigExecResolvedInputs *resolved) const;
 
+    /// Has the standing program hold _heldEdits over the stage as it is; a
+    /// change of any array advances the edit serials as a value edit does,
+    /// unless \p built says that the program is new. A program that cannot
+    /// give an array back goes stale.
+    void _PlaceHeldEdits(bool built = false);
+    /// How many of _stageEditSerial's advances were the stage's own.
+    uint64_t _StageNotices() const
+    {
+        return _stageEditSerial - _heldEditChanges;
+    }
+
     /// Re-decides which of _upstreamRequested are admitted, against the
     /// stage and the program standing now, and installs the answer
     /// (_SetUpstreamAdmitted), at \p time (condition 4) or, with none
@@ -987,6 +1117,9 @@ private:
         /// few lanes rather than the whole pool. It changes where the reads
         /// run and nothing about the bytes.
         _DigestBesideCompile = 1u << 4,
+        /// Nor this: with _DigestMovers, the Movers segment holds only what
+        /// the one mover the call names writes.
+        _DigestOneMover = 1u << 5,
     };
     static constexpr size_t _DigestSegmentCount = 3;
     /// What one digest provably hashed, recorded so that an edit which
@@ -1055,7 +1188,36 @@ private:
         /// type it wrote (empty where it wrote "missing"): the walk writes
         /// each one's type and time-sample count, never its value, so only
         /// a sample, a retype or the attribute appearing moves the digest.
-        std::unordered_map<SdfPath, TfToken, SdfPath::Hash> sampleCountReads;
+        /// And the count: a default given over samples in a weaker layer,
+        /// or taken away again, moves it and names no sample.
+        struct SampleRead {
+            /// Written of an animation channel a bake reads each frame
+            /// whatever it holds (RigExecBakedIsLiveChannel): the digest
+            /// wrote no count of it, so no sample moves it.
+            static constexpr size_t kLive = size_t(-1);
+            TfToken type;
+            size_t samples = 0;
+            /// Where the digest wrote more of the attribute than that:
+            /// whether a value is authored, whether it is blocked, and its
+            /// variability (_SampleState). -1 where it did not.
+            int state = -1;
+            bool operator==(const SampleRead &other) const
+            {
+                return type == other.type && samples == other.samples &&
+                       state == other.state;
+            }
+        };
+        std::unordered_map<SdfPath, SampleRead, SdfPath::Hash> sampleCountReads;
+        /// Every points attribute a mover writes, with what the digest wrote
+        /// of it: the sizes it has, at its default and at each of its
+        /// samples, and never a point (_PointCardinalities). A stroke on
+        /// the mesh itself gives other points of the same number, and moves
+        /// the digest only where another part wrote the attribute's value,
+        /// which is in valueReads then.
+        std::unordered_map<SdfPath, std::set<size_t>, SdfPath::Hash>
+            pointCounts;
+        /// Adds what another part of the digest wrote.
+        void Add(const _CertainFootprint &wrote);
     };
     /// The prims one digest read outside the rig's namespace (the
     /// prim-granular gate): relationship and connection
@@ -1071,6 +1233,43 @@ private:
     /// leaves an edit elsewhere under a shared ancestor -- a material beside
     /// the rig, under the asset root the ancestor chains all pass through --
     /// out of the gate.
+    struct _DigestFootprint;
+    /// What one shape of a blend shape mover, or one pose interpolator, wrote:
+    /// the text holds the hash of these hashes, so a splice writes only those
+    /// it changed.
+    struct _DigestPart {
+        std::string hash;
+        _CertainFootprint certain;
+    };
+    using _DigestParts = std::map<SdfPath, std::shared_ptr<const _DigestPart>>;
+    /// The parts written before, and which of them stand.
+    struct _DigestKept {
+        const _DigestParts *parts = nullptr;
+        std::function<bool(const SdfPath &, const _DigestPart &)> stands;
+        /// Of the pose interpolators: all there are, as a walk of the rig
+        /// meets them.
+        SdfPathVector order = {};
+    };
+    /// Where the digest's text holds the hash of what \c mover's shapes
+    /// wrote, and what they read.
+    struct _BlendBlock {
+        SdfPath mover;
+        size_t at = 0;
+        std::shared_ptr<_DigestFootprint> footprint;
+        /// Of its shapes, once the footprint is in the gate.
+        _DigestParts parts;
+        /// A splice judged the mover whole and its handler said nothing: the
+        /// next judges the shapes that changed.
+        bool judged = false;
+    };
+    /// Where the Movers segment holds what \c mover wrote, from its path on.
+    /// A property mover's footprint is kept apart: a splice writes what one
+    /// wrote anew, or takes it out (rigEvaluatorSpliceChains.cpp).
+    struct _MoverBlock {
+        SdfPath mover;
+        size_t at = 0;
+        std::shared_ptr<_DigestFootprint> footprint;
+    };
     struct _DigestFootprint {
         /// Prims the digest looked at: an edit on, under or above one is
         /// suspect.
@@ -1079,24 +1278,85 @@ private:
         /// or above one is suspect.
         std::unordered_set<SdfPath, SdfPath::Hash> ancestors;
         _CertainFootprint certain;
+        /// Where this is of a blend shape mover's shapes or of the pose
+        /// interpolators, each one's part; \c certain holds them all.
+        _DigestParts parts;
+        /// What the shapes of each blend shape mover contributed, apart from
+        /// all of the above: a splice writes one mover's anew.
+        std::vector<_BlendBlock> blends;
+        /// Every mover's place in the Movers segment, in the order they run.
+        std::vector<_MoverBlock> movers;
+        /// What each connected input contributed, and where the text holds
+        /// the hash of them all.
+        std::map<SdfPath, std::string> connected;
+        size_t connectedAt = 0;
+        /// What the pose interpolators contributed, apart from the above, and
+        /// where the text holds the hash of it.
+        std::shared_ptr<_DigestFootprint> drives;
+        size_t drivesAt = 0;
     };
     /// The committed footprint of the digest in _structureDigest, in the
     /// form the notice gate asks it: \c read as recorded, and \c covered,
     /// every recorded prim of either kind plus every ancestor of one, so
     /// "on or above a recorded prim" is one lookup of the notice's prim.
-    /// \c certain is each segment's certain footprint, as recorded.
+    /// \c certain is each segment's certain footprint, as recorded, then
+    /// that of each blend shape mover's shapes, in the order of \c blends,
+    /// then what the property movers' blocks hashed, all together
+    /// (\c chainCertain has it mover by mover), and last that of the pose
+    /// interpolators.
+    /// \c text is the digest itself, by segment.
     struct _DigestGate {
         bool valid = false;
         std::unordered_set<SdfPath, SdfPath::Hash> read;
         std::unordered_set<SdfPath, SdfPath::Hash> covered;
-        _CertainFootprint certain[_DigestSegmentCount];
+        std::vector<_CertainFootprint> certain;
+        std::vector<_BlendBlock> blends;
+        std::vector<_MoverBlock> movers;
+        std::map<SdfPath, _CertainFootprint> chainCertain;
+        /// Of the pose interpolators.
+        _DigestParts driveParts;
+        /// Makes the last of \c certain out of \c chainCertain again.
+        void JoinChainCertain();
+        /// Adds one more mover's to it, when none has left.
+        void AddChainCertain(const _CertainFootprint &wrote);
+        std::map<SdfPath, std::string> connected;
+        size_t connectedAt = 0;
+        size_t drivesAt = 0;
+        /// Where in \c certain the property movers' and the pose
+        /// interpolators' footprints are.
+        size_t chainsCertain = 0;
+        size_t drivesCertain = 0;
+        std::string text[_DigestSegmentCount];
+        /// Which prims from \c pathRoot down the text spells, one bit to a
+        /// hash: a path not among them is not in the text, and only one that
+        /// is has to be looked for. What a splice writes is added, and what
+        /// it takes out stays.
+        std::vector<uint64_t> paths;
+        std::string pathRoot;
+        void IndexPaths(const std::string &root);
+        void AddPaths(const std::string &written);
+        bool MaySpell(const std::string &path) const;
+        /// Adds the prims \p part read to \c read and \c covered.
+        void Cover(const _DigestFootprint &part);
     };
     /// The text of the selected \p segments, concatenated in segment order.
     /// With \p footprint, also the prims outside the rig the segments read,
-    /// and what they provably hashed.
-    std::string
-    _ComputeStructureDigest(unsigned segments,
-                            _DigestFootprint *footprint = nullptr) const;
+    /// and what they provably hashed. With \p blendMover, only what that
+    /// mover's shapes contribute or, with _DigestOneMover, what that mover
+    /// does; with \p drives, only what the pose interpolators do. Either
+    /// takes from \p kept what stands there.
+    std::string _ComputeStructureDigest(
+        unsigned segments, _DigestFootprint *footprint = nullptr,
+        const SdfPath &blendMover = SdfPath(), bool drives = false,
+        const _DigestKept *kept = nullptr) const;
+    /// What the digest writes for each connected input the prims at and
+    /// under \p prim lead to (_ForEachConnectedInput), by its path, and the
+    /// hash it writes for them all.
+    std::map<SdfPath, std::string>
+    _DigestConnectedInputs(const UsdPrim &prim,
+                           _DigestFootprint *footprint) const;
+    static std::string
+    _HashConnectedInputs(const std::map<SdfPath, std::string> &inputs);
     /// The gate form of the three segments' footprints, which it takes the
     /// certain footprints out of.
     static _DigestGate
@@ -1109,6 +1369,11 @@ private:
     /// values is what makes the answer provable rather than a guess.
     bool
     _NoticeIsDigestValueNeutral(const UsdNotice::ObjectsChanged &notice) const;
+    /// Whether a property \p notice resyncs is connected, or was when the
+    /// digest was written: a channel's spec that goes names no field.
+    bool _NoticeRewiresChannel(const UsdNotice::ObjectsChanged &notice) const;
+    bool
+    _NoticeMovesCountedSamples(const UsdNotice::ObjectsChanged &notice) const;
     /// Notes the paths of a digest-suspect \p notice that could make the
     /// edit certainly structural, for _EditIsCertainlyStructural to judge at
     /// the next settle.
@@ -1147,6 +1412,10 @@ private:
         bool displayOnly = false;
         /// Moved a projector's captured mesh transform.
         bool captureMoved = false;
+        /// Made the data of a skin, of a mover's weight or of a wire's binds
+        /// unusable, or usable again: whether the mover is compiled is
+        /// decided anew, as when the stage is opened.
+        bool operationMoved = false;
         /// Nothing but values on the numeric avar channels.
         bool avarValuesOnly = false;
         /// One of those avars is one a property chain reads.
@@ -1159,7 +1428,7 @@ private:
 
         bool Structural() const
         {
-            return captureMoved || structureSuspect;
+            return captureMoved || operationMoved || structureSuspect;
         }
         bool Patched() const
         {
@@ -1177,13 +1446,54 @@ private:
     };
     _NoticeVerdict
     _ClassifyNotice(const UsdNotice::ObjectsChanged &notice) const;
-    /// The thread that built the evaluator. Debug builds check that the
-    /// public entry points and the notice handler run on it.
+    /// Whether a mover's static input (RigExecMoverHandler::staticAttributes)
+    /// is now one a compile takes, or leaves the mover out for, otherwise.
+    bool _NoticeMovesStaticInput(const UsdNotice::ObjectsChanged &notice) const;
+    /// _NoticeVerdict::operationMoved, for a notice that the program
+    /// \p absorbs as new values or does not.
+    bool _NoticeMovesOperation(const UsdNotice::ObjectsChanged &notice,
+                               bool absorbs) const;
+    /// Which movers read each weight object and each wire's bind coordinates;
+    /// made when first asked for.
+    struct _WeightReaders;
+    const _WeightReaders &_GetWeightReaders() const;
+    /// Tells the author of skins with weights that an edit left below zero by
+    /// rounding, once a program.
+    void _NoteRoundedSkins();
+    /// Whether \p notice names the points a weight lists, which the digest
+    /// writes of the weight's movers.
+    static bool _NamesWeightList(const UsdNotice::ObjectsChanged &notice);
+    /// Has the digest say of those movers what it would now that the program
+    /// took the edit of \p notice in place.
+    void _WriteWeightLists(const UsdNotice::ObjectsChanged &notice);
+    /// The thread that built the evaluator, or none after UseFromAnyThread.
+    /// Debug builds check that the public entry points and the notice handler
+    /// run on it.
     std::thread::id _ownerThread = std::this_thread::get_id();
     void _AssertOwnerThread() const
     {
-        assert(std::this_thread::get_id() == _ownerThread);
+        assert(_ownerThread == std::thread::id() ||
+               std::this_thread::get_id() == _ownerThread);
+        assert(!_released);
     }
+    /// Held through a call that reads the stage, in every build: refused, and
+    /// said why, after ReleaseStage and while another thread is in one. An
+    /// owner that serializes its calls as UseFromAnyThread asks never meets
+    /// it; a call made from within another on the same thread goes through.
+    class _Entry {
+    public:
+        explicit _Entry(RigExecRigEvaluator *evaluator);
+        ~_Entry();
+        _Entry(const _Entry &) = delete;
+        _Entry &operator=(const _Entry &) = delete;
+        /// Null when the call may go on.
+        const char *refused = nullptr;
+
+    private:
+        RigExecRigEvaluator *_evaluator;
+        bool _entered = false;
+    };
+    std::atomic<std::thread::id> _inCall{std::thread::id()};
     void _OnObjectsChanged(const UsdNotice::ObjectsChanged &notice,
                            const UsdStageWeakPtr &sender);
     /// Resolves rigExec:startFramePolicy for every RigExecFkChain under the
@@ -1333,14 +1643,13 @@ private:
 
     /// Discovers, validates and SOLVES the rig's pose interpolators into
     /// \p out. Validation pass of Compile; mutates no evaluator state.
-    bool
-    _CompilePoseInterpolators(const std::vector<SdfPath> &joints,
-                              const std::vector<SdfPath> &controls,
-                              std::vector<_PoseInterpolator> *out,
-                              std::vector<std::string> *notes,
-                              std::string *error, SdfPath *operation,
-                              RigExecSceneDescriptors *capturedScene = nullptr,
-                              RigExecProfiler *profile = nullptr) const;
+    bool _CompilePoseInterpolators(
+        const std::vector<SdfPath> &joints,
+        const std::vector<SdfPath> &controls,
+        std::vector<_PoseInterpolator> *out, std::vector<std::string> *notes,
+        std::string *error, SdfPath *operation,
+        std::shared_ptr<const RigExecSceneDescriptors> *capturedScene,
+        RigExecProfiler *profile = nullptr) const;
 
     /// Compiled mover-graph input bindings.
     ///
@@ -1393,6 +1702,13 @@ private:
     RigExecStaticInputCache _staticInputs;
     /// Uncommitted manipulation values; see SetInteractiveOverrides.
     std::vector<RigExecValueOverride> _interactiveOverrides;
+    /// See SetHeldEdits, and how often what it holds has changed.
+    std::vector<RigExecHeldEdit> _heldEdits;
+    uint64_t _heldEditChanges = 0;
+    /// Whether the last generation completed with the overrides and upstream
+    /// values that stand, and the stage edit serial it ran at.
+    bool _generationStands = false;
+    uint64_t _generationSerial = 0;
     /// SetUpstreamInputs' list as given, the admitted part of it (sorted by
     /// path, one entry per attribute) and the drop lines each generation
     /// reports.
@@ -1433,6 +1749,8 @@ private:
     /// Records \p notice in the value-edit log (GetValueEditsSince), or
     /// floors the log where the notice is not a covered value edit.
     void _LogValueEdit(const UsdNotice::ObjectsChanged &notice);
+    /// Records a value edit of \p paths at the stage edit serial.
+    void _NoteValueEdit(std::vector<SdfPath> paths);
     /// The same caches dropped whole: what a notice at the root, on a
     /// resolved asset or inside a prototype runs, and every notice under
     /// SetWholesaleValueClears.
@@ -1558,6 +1876,9 @@ private:
     /// CAN be connected to a double avar, and the avar-only fast path was
     /// built on the assumption that it could not.
     std::set<SdfPath> _propertyChainInputs;
+    /// The same by the mover that reads them, for an edit that takes some
+    /// movers' away and leaves the rest (rigEvaluatorSpliceChains.cpp).
+    std::map<SdfPath, SdfPathVector> _propertyChainMoverInputs;
 
     /// Property targets in dependency order. A chain that revises an input of
     /// another property mover (or of its bound weight object) runs first, so
@@ -1662,6 +1983,7 @@ private:
 
     bool _publishWeightFields = true;
     bool _acceptsGpuDeformPublications = false;
+    bool _editRoom = false;
     /// Notified at each observer point; see evaluationObserver.h.
     std::vector<std::unique_ptr<RigExecEvaluationObserver>> _observers;
     template <class Fn> void _Notify(const Fn &fn)
@@ -1685,6 +2007,8 @@ private:
     /// generation has settled whether the compiled rig itself moved. A notice that
     /// misses the index leaves the program standing.
     std::unique_ptr<RigExecBakedProgram> _bakedProgram;
+    /// What the last compile read that the next may keep. Never null.
+    std::unique_ptr<RigExecCompileMemo> _compileMemo;
     /// The windowed operations' history lane and its tick memo
     /// (rigEvaluatorWindows.cpp). Owning-thread state behind a const
     /// accessor: a cache whose every entry is a pure function of the stage
@@ -1757,6 +2081,86 @@ private:
     RigExecBakedRoleMode _bakedRoleMode = RigExecBakedRoleMode::Live;
     std::set<SdfPath> _bakedExportKeep;
     size_t _bakedProgramBuilds = 0;
+    size_t _bakedProgramSplices = 0;
+    size_t _takenPrograms = 0;
+    /// Edits of blend shape movers' shapes since the last settle, held back
+    /// for it to splice into the standing program (rigEvaluatorSplice.cpp).
+    /// What the notices would have done to the program is owed until then.
+    struct _PendingSplice {
+        bool any = false;
+        /// Movers whose rigExec:blendInputs changed.
+        std::set<SdfPath> movers;
+        /// Prims that came, went or were replaced.
+        std::set<SdfPath> resynced;
+        /// Blend inputs whose rigExec:samples changed.
+        std::set<SdfPath> renewed;
+        /// Blend inputs whose own weight was set.
+        std::set<SdfPath> weighed;
+        /// Pose interpolators of which, or of whose poses, a property changed.
+        std::set<SdfPath> drives;
+        bool staleOwed = false;
+        bool bumpOwed = false;
+    };
+    _PendingSplice _pendingSplice;
+    /// What a compile would have remarked on what was spliced, for the next
+    /// settle's diagnostics.
+    std::vector<std::string> _splicedNotes;
+    /// The skins _NoteRoundedSkins told of since the last compile.
+    std::set<SdfPath> _roundedSkinsNoted;
+    /// Holds a suspect notice of \p disposition back when all it names is
+    /// shapes of blend shape movers. False: the notice takes the full way,
+    /// and so does whatever was held back.
+    bool _HoldForSplice(const UsdNotice::ObjectsChanged &notice,
+                        RigExecNoticeDisposition disposition);
+    /// Gives the standing program what is owed: the settle compiles.
+    void _ReleaseSplice();
+    /// The pose interpolators the edits held back may have changed, those
+    /// gone and those come, in \p drives. False when one is not for a splice.
+    struct _DriveSplice;
+    bool _GatherDrives(const std::set<SdfPath> &resynced, _DriveSplice *drives);
+    /// Has the program solve \p drives as they are now. \p touched as
+    /// RigExecBakedSpliceDrives'.
+    bool _SpliceDrives(_DriveSplice *drives, bool *touched);
+    /// Splices what was held back into the program, the graph and the
+    /// digest. False when that takes a compile.
+    bool _SpliceCompiledRig();
+    /// Whether \p input reads, through its connections, what a property
+    /// chain writes.
+    bool _ReadsPropertyChain(const SdfPath &input) const;
+    /// The property chains a splice makes, changes or takes away, and what
+    /// the evaluator, the program and the digest hold once it has
+    /// (rigEvaluatorSpliceChains.h).
+    struct _ChainSplice;
+    /// The targets of the chains that write the weight of a shape in
+    /// \p weighed or under \p resynced, or have a mover there.
+    std::set<SdfPath> _ChainsReached(const std::set<SdfPath> &resynced,
+                                     const std::set<SdfPath> &weighed) const;
+    /// Why \p mover, writing \p target, is more than a mover of a
+    /// combination, or null.
+    const char *_RefuseChainMover(const UsdPrim &mover,
+                                  const SdfPath &target) const;
+    /// Why the connected \p input of such a mover reads what only a compile
+    /// binds, with the chains being \p chains, or null.
+    const char *_RefuseChainInput(
+        const UsdAttribute &input,
+        const std::map<SdfPath, std::vector<_PropertyRevision>> &chains) const;
+    /// Works out the splice of the chains \p reached and of the movers
+    /// \p found under the prims \p resynced, writing nothing but \p plan.
+    /// Null, or why it takes a compile.
+    const char *_PlanChainSplice(const std::set<SdfPath> &resynced,
+                                 const std::set<SdfPath> &reached,
+                                 const std::vector<UsdPrim> &found,
+                                 _ChainSplice *plan) const;
+    /// Has the digest and the evaluator's tables hold \p plan.
+    void _CommitChainSplice(_ChainSplice *plan);
+    /// Why the last edit held for a splice took a compile; empty when it
+    /// took none.
+    std::string _spliceRefusal;
+    /// RIGEXEC_VERIFY_COMPILE_SPLICE=1: after the first run of a spliced
+    /// program, fails fatally unless a compile of the stage makes the same
+    /// program, digest, graph and \p pose.
+    void _VerifySplice(UsdTimeCode time, const RigExecRigPose &pose);
+    bool _spliceUnverified = false;
     size_t _bakedProgramBuildAttempts = 0;
     size_t _bakedGenerations = 0;
 
@@ -1853,7 +2257,11 @@ private:
     _CompiledRigState _rigState;
     /// See GetSkippedOperations. Rebuilt by every compile.
     std::map<SdfPath, std::string> _skippedOperations;
+    /// _GetWeightReaders, until the structure moves.
+    mutable std::shared_ptr<const _WeightReaders> _weightReaders;
     TfNotice::Key _noticeKey;
+    /// Whether ReleaseStage was called.
+    bool _released = false;
     /// Scoped phase timings for Compile and Evaluate. Off unless profiling
     /// is enabled; see SetProfilingEnabled.
     RigExecProfiler _profiler;
@@ -1862,7 +2270,14 @@ private:
     // The history tick count; read by tests through RigExecEvaluatorTesting.
     size_t GetHistoryTickCountForTesting() const;
 
+    /// Edits of the stage reach it no more, so another thread may have it
+    /// while they are made.
+    void _HearNoMore();
+    friend class RigExecRigCopier;
+    friend class RigExecRigCopy;
+    friend class RigExecRoomRefill;
     friend class RigExecBakedProgram;
+    friend class RigExecPartialEvaluation;
     friend class RigExecInputReplayHeldProgram;
     friend struct RigExecEvaluatorTesting;
 };

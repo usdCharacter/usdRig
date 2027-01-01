@@ -22,6 +22,7 @@
 #include "rigExec/api/frozenContext.h"
 #include "rigExecRuntimeDrive.h"
 #include "rigExecClothStage.h"
+#include "rigExecStandingLane.h"
 #include "rigExecTestTol.h"
 
 #include "pxr/usd/sdf/assetPath.h"
@@ -7132,6 +7133,9 @@ _CheckUpstreamFrozen(const _UpstreamImaging &imaging,
         context.flags |= kRigExecFrozenSolverGuidesEnabled;
     }
     context.frozen = frozen.get();
+    const auto lane = rigExecTest::StandingLane(*evaluator, frozen, context);
+    CHECK(lane);
+    context.workspace = lane.get();
     RigExecFrozenRunReport report;
     const RigExecRigPose job = RigExecEvaluateFrozen(
         context, inputs, RigExecMakeProductionStepRunner(),
@@ -7159,7 +7163,7 @@ _CheckUpstreamFrozen(const _UpstreamImaging &imaging,
     }
     CHECK(mismatches == 0);
     // The job's cone: no region step outside the clusters live ran (a
-    // snapshot frozen after live's run holds the values, so it runs what
+    // lane that made live's last frame holds the values, so it runs what
     // the job's own history moved, which is nothing beyond live's).
     std::set<int> clusters;
     for (const RigExecOpTraceEntry &entry : evaluator->GetLastOpTrace()) {

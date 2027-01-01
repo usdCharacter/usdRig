@@ -30,6 +30,7 @@
 #include "pxr/usd/usd/stage.h"
 
 #include "rigExecFrozenParity.h"
+#include "rigExecStandingLane.h"
 #include "rigExecRuntimeDrive.h"
 
 #include <algorithm>
@@ -1424,20 +1425,24 @@ TestAFingerDragRunsItsJoints(const std::string &examplesDir)
     const SkinRun still = SkinRunOf(B, native);
     CHECK(still.joints.empty() && still.groups.empty());
 
-    // Frozen: a job from the frozen state with the finger dragged runs the
-    // same joints and groups; the next job, with nothing moved, none.
+    // Frozen: with the finger dragged, a lane that made the frozen frame runs
+    // the same joints and groups, and its next job, with nothing moved, none.
+    // The cost of a new lane: its first job runs every joint and every group.
     if (frozen) {
         RigExecFrameInputs inputs;
         CHECK(RigExecSampleFrameInputs(evaluator, time, overrides, &inputs,
                                        &error));
-        auto workspace = RigExecCreateFrozenWorkspace(frozen);
         RigExecFrozenEvalContext context;
         context.frozen = frozen.get();
-        context.workspace = workspace.get();
         context.compiledRigSignature = evaluator.GetCompiledRigSignature();
         context.slotCount = evaluator.GetBakedProgram()->GetProviderCount();
         context.varyingInputCount = inputs.values.size();
-        for (const bool moved : {true, false}) {
+        const auto fresh = RigExecCreateFrozenWorkspace(frozen);
+        const auto standing =
+            rigExecTest::StandingLane(evaluator, frozen, context);
+        CHECK(fresh && standing);
+        const auto jobOn = [&](RigExecFrozenWorkspace *lane) {
+            context.workspace = lane;
             RigExecFrozenRunReport report;
             const RigExecRigPose pose = RigExecEvaluateFrozen(
                 context, inputs, RigExecMakeProductionStepRunner(),
@@ -1447,14 +1452,25 @@ TestAFingerDragRunsItsJoints(const std::string &examplesDir)
             for (const RigExecOpTraceEntry &entry : report.region)
                 if (entry.step < B.opGraph->ops.size())
                     ran.insert(B.opGraph->ops[entry.step].originalIndex);
-            const SkinRun job =
-                SkinRunOf(B, [&](size_t s) { return ran.count(s) != 0; });
-            if (moved) {
-                CHECK(job.joints == drag.joints && job.groups == drag.groups);
-            } else {
-                CHECK(job.joints.empty() && job.groups.empty());
+            return SkinRunOf(B, [&](size_t s) { return ran.count(s) != 0; });
+        };
+        const SkinRun all = SkinRunOf(B, [](size_t) { return true; });
+        const SkinRun cold = jobOn(fresh.get());
+        CHECK(cold.joints.size() == cold.jointNodes);
+        CHECK(cold.joints == all.joints && cold.groups == all.groups);
+        CHECK(cold.joints.size() > 8 * drag.joints.size());
+        for (RigExecFrozenWorkspace *lane : {fresh.get(), standing.get()}) {
+            if (lane == standing.get()) {
+                const SkinRun warm = jobOn(lane);
+                CHECK(warm.joints == drag.joints && warm.groups == drag.groups);
             }
+            const SkinRun held = jobOn(lane);
+            CHECK(held.joints.empty() && held.groups.empty());
         }
+        std::printf("  a lane's first job: %zu skin joint nodes and %zu group "
+                    "steps; one that made the frozen frame: %zu and %zu\n",
+                    cold.joints.size(), cold.groups.size(), drag.joints.size(),
+                    drag.groups.size());
     }
 
     // Runtime: the same steps of the baked file.

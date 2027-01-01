@@ -50,6 +50,7 @@
 #include "pxr/usd/usd/attribute.h"
 #include "pxr/usd/usd/attributeQuery.h"
 #include "pxr/usd/usd/stage.h"
+#include "pxr/usd/usdGeom/tokens.h"
 
 #include <algorithm>
 #include <chrono>
@@ -912,17 +913,83 @@ GateDefault(const RoleReads &reads, int object, float *value, SdfPath *head)
     return true;
 }
 
+/// The vertex group of \p chain that holds \p point, one of its points.
+size_t
+GroupOf(const RigExecBakedProgramImpl::GeomChain &chain, int point)
+{
+    const std::vector<int> &bounds = chain.groupBounds;
+    return size_t(std::upper_bound(bounds.begin(), bounds.end(), point) -
+                  bounds.begin()) -
+           1;
+}
+
+/// Per vertex group of a chain, the groups the faces of its mesh join it to.
+struct JoinedGroups {
+    std::vector<std::vector<char>> of;
+    bool read = false;
+};
+
+/// Reads them once for \p chain. None where the mesh has no faces that fit.
+void
+ReadJoinedGroups(const RigExecBakedProgramImpl &B,
+                 const RigExecBakedProgramImpl::GeomChain &chain,
+                 JoinedGroups *joined)
+{
+    if (joined->read)
+        return;
+    joined->read = true;
+    const UsdPrim mesh =
+        B.stage ? B.stage->GetPrimAtPath(chain.target.GetPrimPath())
+                : UsdPrim();
+    if (!mesh)
+        return;
+    const auto read = [&mesh](const TfToken &name, VtIntArray *values) {
+        const UsdAttribute attribute = mesh.GetAttribute(name);
+        return attribute && attribute.Get(values);
+    };
+    VtIntArray counts, corners;
+    if (!read(UsdGeomTokens->faceVertexCounts, &counts) ||
+        !read(UsdGeomTokens->faceVertexIndices, &corners))
+        return;
+    std::vector<size_t> group(chain.groupPointCount);
+    for (size_t i = 0; i < group.size(); ++i)
+        group[i] = GroupOf(chain, int(i));
+    const size_t groups = chain.groupBounds.size() - 1;
+    std::vector<std::vector<char>> of(groups, std::vector<char>(groups, 0));
+    size_t at = 0;
+    for (const int count : counts.AsConst()) {
+        if (count < 0 || size_t(count) > corners.size() - at)
+            return;
+        const int *const face = corners.cdata() + at;
+        for (int k = 0; k < count; ++k)
+            if (face[k] < 0 || size_t(face[k]) >= group.size())
+                return;
+        for (int k = 1; k < count; ++k)
+            for (int j = 0; j < k; ++j) {
+                const size_t a = group[size_t(face[j])],
+                             b = group[size_t(face[k])];
+                of[a][b] = of[b][a] = 1;
+            }
+        at += size_t(count);
+    }
+    joined->of = std::move(of);
+}
+
 /// Gates a Range \p revision: a static sparse weight object with an
 /// exactly-zero resolved default the pins can hold, a packet the kernel half
 /// (RigExecRevisionGateHolds) admits, and no current-phase or operation-
 /// domain weighting. Writes the groups the authored indices inside
 /// [0, N0) touch into \p written, pins the default and, in Export, adds its
-/// read to \p pinned.
+/// read to \p pinned. With edit room a wire writes the groups \p joined to
+/// those too: a stroke that goes on past the listed points is then taken
+/// (RigExecBakedWeightsReach), and until one does their steps hand on what
+/// they are given.
 bool
 GateRevision(const RoleReads &reads,
              const RigExecBakedProgramImpl::GeomChain &chain,
              RigExecBakedProgramImpl::GeomRevision *revision,
-             std::vector<char> *written, std::vector<SdfPath> *pinned)
+             JoinedGroups *joined, std::vector<char> *written,
+             std::vector<SdfPath> *pinned)
 {
     const RigExecBakedProgramImpl &B = reads.B;
     if (!B.groupGates || revision->weightObject < 0 ||
@@ -959,13 +1026,18 @@ GateRevision(const RoleReads &reads,
         if (index < 0 || size_t(index) >= chain.groupPointCount) {
             continue;
         }
-        const size_t g =
-            size_t(std::upper_bound(bounds.begin(), bounds.end(), index) -
-                   bounds.begin()) -
-            1;
+        const size_t g = GroupOf(chain, index);
         if (g < written->size()) {
             (*written)[g] = 1;
         }
+    }
+    if (B.editRoom && revision->op == RigExecRevisionOp::Wire) {
+        ReadJoinedGroups(B, chain, joined);
+        const std::vector<char> listed = *written;
+        for (size_t g = 0; g < joined->of.size(); ++g)
+            for (size_t h = 0; listed[g] && h < listed.size(); ++h)
+                if (joined->of[g][h])
+                    (*written)[h] = 1;
     }
     RolePin pin;
     pin.kind = RolePin::Kind::WeightDefaultZero;
@@ -1013,6 +1085,141 @@ OpMatrixHolds(const RoleReads &reads,
     return true;
 }
 
+/// Whether leaf \p k of a blend sample stays pinned: it cannot move.
+bool
+BlendLeafFixed(const RoleReads &reads, const RigExecBakedPathLeaves &leaves,
+               int k)
+{
+    return k >= 0 && size_t(k) < leaves.hops.size() &&
+           reads.Usable(leaves, k) && !reads.Reaches(leaves.hops[size_t(k)]);
+}
+
+/// What the channels of one blend shape keyed so far come to.
+struct BlendKeys {
+    /// Some activation is looked up each frame, so every one is.
+    bool live = false;
+    int flat = 0, targets = 0, sparse = 0;
+    std::vector<int> pins;
+    /// What Build finds invalid.
+    std::string error;
+};
+
+/// Keys channel \p c of blend shape \p revision: its samples as its op reads
+/// them, and the vertex groups they can reach.
+void
+KeyBlendChannel(const RoleReads &reads,
+                const RigExecBakedProgramImpl::GeomChain &chain, size_t points,
+                RigExecBakedProgramImpl::GeomRevision *revision, size_t c,
+                bool perFrame, BlendKeys *keys)
+{
+    using OpSample = RigExecBakedProgramImpl::GeomRevision::OpBlendSample;
+    const RigExecBakedProgramImpl &B = reads.B;
+    const RigExecBakedPathLeaves &leaves = revision->leaves;
+    const size_t groups = chain.groupBounds.size() - 1;
+    const auto fixed = [&](int k) {
+        return !perFrame && BlendLeafFixed(reads, leaves, k);
+    };
+    const auto fail = [&](const char *why) {
+        if (keys->error.empty())
+            keys->error = why;
+    };
+    auto &channel = revision->blendChannels[c];
+    std::vector<OpSample> samples;
+    if (channel.samples.empty())
+        fail("a blend channel has no samples");
+    std::vector<char> touches(groups, 0);
+    for (auto &sample : channel.samples) {
+        OpSample op;
+        op.flat = keys->flat++;
+        if (!keys->live) {
+            op.activation = reads.Float(leaves, sample.activationLeaf,
+                                        RigExecBlendSampleData().activation);
+            if (!std::isfinite(op.activation) || op.activation <= 0.0f)
+                fail("a blend sample's activation is not finite and "
+                     "above zero");
+            keys->pins.push_back(sample.activationLeaf);
+        }
+        if (!sample.blendShape.IsEmpty()) {
+            if (!sample.shapeValid)
+                fail("a blend sample names no BlendShape");
+            if (sample.layoutRefused || !fixed(sample.indicesLeaf) ||
+                !fixed(sample.offsetsLeaf)) {
+                op.sparse = keys->sparse++;
+                std::fill(touches.begin(), touches.end(), 1);
+                samples.push_back(std::move(op));
+                continue;
+            }
+            const auto indices = reads.Ints(leaves, sample.indicesLeaf);
+            const auto value = RigExecSampleRevisionLeaf(
+                leaves.decl.keys[size_t(sample.offsetsLeaf)],
+                leaves.attributes[size_t(sample.offsetsLeaf)], &reads.overlay,
+                UsdTimeCode::Default(), &B.upstream);
+            const auto offsets = value.IsHolding<VtVec3fArray>()
+                                     ? value.UncheckedGet<VtVec3fArray>()
+                                     : VtVec3fArray();
+            auto layout = std::make_shared<RigExecBlendSampleLayout>();
+            if (!RigExecBuildGeometryBlendLayout(offsets, indices, points,
+                                                 layout.get()) ||
+                !layout->valid || layout->pointCount != points)
+                fail("a sparse blend sample does not fit the points");
+            sample.layout = layout;
+            op.layout = std::move(layout);
+            keys->pins.push_back(sample.indicesLeaf);
+            keys->pins.push_back(sample.offsetsLeaf);
+            if (indices.empty())
+                std::fill(touches.begin(), touches.end(), 1);
+            for (int i : indices)
+                if (i >= 0 && size_t(i) < points)
+                    touches[size_t(std::upper_bound(chain.groupBounds.begin(),
+                                                    chain.groupBounds.end(),
+                                                    i) -
+                                   chain.groupBounds.begin() - 1)] = 1;
+            samples.push_back(std::move(op));
+            continue;
+        }
+        std::fill(touches.begin(), touches.end(), 1);
+        if (sample.pointBinding.id >= 0 || !fixed(sample.pointsLeaf)) {
+            op.target = keys->targets++;
+            samples.push_back(std::move(op));
+            continue;
+        }
+        const auto &key = leaves.decl.keys[size_t(sample.pointsLeaf)];
+        const auto value = RigExecSampleRevisionLeaf(
+            key, leaves.attributes[size_t(sample.pointsLeaf)], &reads.overlay,
+            UsdTimeCode::Default(), &B.upstream);
+        op.points = value.IsHolding<VtVec3fArray>()
+                        ? value.UncheckedGet<VtVec3fArray>()
+                        : VtVec3fArray();
+        if (op.points.size() != points)
+            fail("a dense blend sample does not hold one point per "
+                 "point");
+        keys->pins.push_back(sample.pointsLeaf);
+        // Captured: an edit replaces them (bakedRepins.h) or rebuilds.
+        if (key.path.IsPropertyPath()) {
+            channel.paths.rebuild.push_back(key.path);
+            channel.paths.named.push_back(key.path);
+            channel.paths.prims.push_back(key.path.GetPrimPath());
+        }
+        samples.push_back(std::move(op));
+    }
+    if (!keys->live) {
+        std::stable_sort(samples.begin(), samples.end(),
+                         [](const OpSample &a, const OpSample &b) {
+                             return a.activation < b.activation;
+                         });
+        for (size_t s = 1; s < samples.size(); ++s)
+            if (samples[s].activation == samples[s - 1].activation)
+                fail("two blend samples of a channel share an "
+                     "activation");
+    }
+    std::vector<uint32_t> &reached = revision->blendChannelGroups[c];
+    reached.clear();
+    for (size_t g = 0; g < groups; ++g)
+        if (touches[g] || revision->opWhole)
+            reached.push_back(uint32_t(g));
+    revision->opBlendSamples[c] = std::move(samples);
+}
+
 /// Makes the Range blend shape \p revision a BlendShape op over what Build
 /// reads: each sample's activation, dense points or sparse layout, pinned
 /// here when it cannot move and otherwise (or \p perFrame) looked up each
@@ -1025,128 +1232,23 @@ KeyBlendChannels(const RoleReads &reads,
                  RigExecBakedProgramImpl::GeomRevision *revision,
                  std::vector<SdfPath> *pinned, bool perFrame)
 {
-    using OpSample = RigExecBakedProgramImpl::GeomRevision::OpBlendSample;
-    const RigExecBakedProgramImpl &B = reads.B;
     const RigExecBakedPathLeaves &leaves = revision->leaves;
-    const size_t groups = chain.groupBounds.size() - 1;
-    // A sparse shape's layout stays pinned when it cannot move.
-    const auto pinnable = [&](int k) {
-        return k >= 0 && size_t(k) < leaves.hops.size() &&
-               reads.Usable(leaves, k) &&
-               !reads.Reaches(leaves.hops[size_t(k)]);
-    };
-    const auto fixed = [&](int k) { return !perFrame && pinnable(k); };
-    const auto fail = [&](const char *why) {
-        if (revision->opBlendError.empty())
-            revision->opBlendError = why;
-    };
-    std::vector<std::vector<OpSample>> samples(revision->blendChannels.size());
-    std::vector<std::vector<uint32_t>> reached(revision->blendChannels.size());
-    std::vector<int> pins;
-    bool live = false;
-    int flat = 0, targets = 0, sparse = 0;
+    BlendKeys keys;
     for (const auto &channel : revision->blendChannels)
         for (const auto &sample : channel.samples)
-            live = live || !fixed(sample.activationLeaf);
-    for (size_t c = 0; c < revision->blendChannels.size(); ++c) {
-        const auto &channel = revision->blendChannels[c];
-        if (channel.samples.empty())
-            fail("a blend channel has no samples");
-        std::vector<char> touches(groups, 0);
-        for (size_t s = 0; s < channel.samples.size(); ++s) {
-            const auto &sample = channel.samples[s];
-            OpSample op;
-            op.flat = flat++;
-            if (!live) {
-                op.activation =
-                    reads.Float(leaves, sample.activationLeaf,
-                                RigExecBlendSampleData().activation);
-                if (!std::isfinite(op.activation) || op.activation <= 0.0f)
-                    fail("a blend sample's activation is not finite and "
-                         "above zero");
-                pins.push_back(sample.activationLeaf);
-            }
-            if (!sample.blendShape.IsEmpty()) {
-                if (!sample.shapeValid)
-                    fail("a blend sample names no BlendShape");
-                if (sample.layoutRefused || !fixed(sample.indicesLeaf) ||
-                    !fixed(sample.offsetsLeaf)) {
-                    op.sparse = sparse++;
-                    std::fill(touches.begin(), touches.end(), 1);
-                    samples[c].push_back(std::move(op));
-                    continue;
-                }
-                const auto indices = reads.Ints(leaves, sample.indicesLeaf);
-                const auto value = RigExecSampleRevisionLeaf(
-                    leaves.decl.keys[size_t(sample.offsetsLeaf)],
-                    leaves.attributes[size_t(sample.offsetsLeaf)],
-                    &reads.overlay, UsdTimeCode::Default(), &B.upstream);
-                const auto offsets = value.IsHolding<VtVec3fArray>()
-                                         ? value.UncheckedGet<VtVec3fArray>()
-                                         : VtVec3fArray();
-                auto layout = std::make_shared<RigExecBlendSampleLayout>();
-                if (!RigExecBuildGeometryBlendLayout(offsets, indices, points,
-                                                     layout.get()) ||
-                    !layout->valid || layout->pointCount != points)
-                    fail("a sparse blend sample does not fit the points");
-                revision->blendChannels[c].samples[s].layout = layout;
-                op.layout = std::move(layout);
-                pins.push_back(sample.indicesLeaf);
-                pins.push_back(sample.offsetsLeaf);
-                if (indices.empty())
-                    std::fill(touches.begin(), touches.end(), 1);
-                for (int i : indices)
-                    if (i >= 0 && size_t(i) < points)
-                        touches[size_t(
-                            std::upper_bound(chain.groupBounds.begin(),
-                                             chain.groupBounds.end(), i) -
-                            chain.groupBounds.begin() - 1)] = 1;
-                samples[c].push_back(std::move(op));
-                continue;
-            }
-            std::fill(touches.begin(), touches.end(), 1);
-            if (sample.pointBinding.id >= 0 || !fixed(sample.pointsLeaf)) {
-                op.target = targets++;
-                samples[c].push_back(std::move(op));
-                continue;
-            }
-            const auto value = RigExecSampleRevisionLeaf(
-                leaves.decl.keys[size_t(sample.pointsLeaf)],
-                leaves.attributes[size_t(sample.pointsLeaf)], &reads.overlay,
-                UsdTimeCode::Default(), &B.upstream);
-            op.points = value.IsHolding<VtVec3fArray>()
-                            ? value.UncheckedGet<VtVec3fArray>()
-                            : VtVec3fArray();
-            if (op.points.size() != points)
-                fail("a dense blend sample does not hold one point per "
-                     "point");
-            pins.push_back(sample.pointsLeaf);
-            samples[c].push_back(std::move(op));
-        }
-        if (!live) {
-            std::stable_sort(samples[c].begin(), samples[c].end(),
-                             [](const OpSample &a, const OpSample &b) {
-                                 return a.activation < b.activation;
-                             });
-            for (size_t s = 1; s < samples[c].size(); ++s)
-                if (samples[c][s].activation == samples[c][s - 1].activation)
-                    fail("two blend samples of a channel share an "
-                         "activation");
-        }
-        for (size_t g = 0; g < groups; ++g)
-            if (touches[g])
-                reached[c].push_back(uint32_t(g));
-    }
+            keys.live = keys.live || perFrame ||
+                        !BlendLeafFixed(reads, leaves, sample.activationLeaf);
     // The delta space is a compiled rig key: a change rebuilds. Carrying
     // the deltas on the surface frames reads every point's neighbours.
     using Role = RigExecRevisionLeafRole;
     const int space = leaves.decl.Role(Role::DeltaSpace);
+    std::string spaceError;
     const TfToken spaceValue = space >= 0
                                    ? reads.Token(leaves, space)
                                    : RigExecBakedGeometryTokens->targetSpace;
     if (spaceValue != RigExecBakedGeometryTokens->targetSpace &&
         spaceValue != RigExecBakedGeometryTokens->surfaceFrame)
-        fail("rigExec:deltaSpace names neither target nor surfaceFrame");
+        spaceError = "rigExec:deltaSpace names neither target nor surfaceFrame";
     if (space >= 0 && std::none_of(revision->pins.begin(), revision->pins.end(),
                                    [space](const RolePin &pin) {
                                        return pin.kind ==
@@ -1162,17 +1264,14 @@ KeyBlendChannels(const RoleReads &reads,
     revision->opBlendSurfaceFrame =
         spaceValue == RigExecBakedGeometryTokens->surfaceFrame;
     revision->opWhole = revision->opBlendSurfaceFrame;
-    if (revision->opWhole)
-        for (auto &channel : reached) {
-            channel.resize(groups);
-            for (size_t g = 0; g < groups; ++g)
-                channel[g] = uint32_t(g);
-        }
     revision->blendChunked = true;
-    revision->opBlendLiveActivations = live;
-    revision->opBlendSamples = std::move(samples);
-    revision->blendChannelGroups = std::move(reached);
-    for (const int k : pins) {
+    revision->opBlendLiveActivations = keys.live;
+    revision->opBlendSamples.resize(revision->blendChannels.size());
+    revision->blendChannelGroups.resize(revision->blendChannels.size());
+    for (size_t c = 0; c < revision->blendChannels.size(); ++c)
+        KeyBlendChannel(reads, chain, points, revision, c, perFrame, &keys);
+    revision->opBlendError = keys.error.empty() ? spaceError : keys.error;
+    for (const int k : keys.pins) {
         RolePin pin;
         pin.kind = RolePin::Kind::NoLayoutOverride;
         pin.leaf = k;
@@ -1232,6 +1331,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     chain->spareIds.clear();
     std::vector<std::vector<SdfPath>> pinned(chain->revisions.size());
     for (size_t r = 0; r < chain->revisions.size(); ++r) {
+        RigExecPollStageReading();
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
         revision.opMatrix = false;
         revision.opSmooth = false;
@@ -1329,6 +1429,7 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
     chain->resultIds.assign(groups, RigExecGroupSource());
     chain->spareIds.assign(groups, RigExecGroupSource());
     std::vector<int> lastWriter(groups, -1);
+    JoinedGroups joined;
     for (size_t r = 0; r < chain->revisions.size(); ++r) {
         RigExecBakedProgramImpl::GeomRevision &revision = chain->revisions[r];
         revision.groupWritten.assign(groups, 1);
@@ -1405,7 +1506,8 @@ AssignChainRoles(RigExecBakedProgramImpl *program, const RoleReads &reads,
         if (split && !revision.opExternal &&
             !(revision.blendChunked && revision.opWhole) &&
             !(skin && revision.opWhole) &&
-            GateRevision(reads, *chain, &revision, &written, &pinned[r])) {
+            GateRevision(reads, *chain, &revision, &joined, &written,
+                         &pinned[r])) {
             revision.groupWritten = std::move(written);
         }
         // Each group smooths the points around it too, a ring more per
@@ -1542,6 +1644,30 @@ DeclareWrittenGroupReads(const RigExecBakedProgramImpl::GeomRevision &revision,
 
 } // namespace
 
+bool
+RigExecBakedKeyBlendChannel(const RigExecBakedProgramImpl &B,
+                            const RigExecBakedProgramImpl::GeomChain &chain,
+                            RigExecBakedProgramImpl::GeomRevision *revision,
+                            size_t c)
+{
+    const RoleReads reads(B);
+    for (const auto &sample : revision->blendChannels[c].samples)
+        if (!BlendLeafFixed(reads, revision->leaves, sample.activationLeaf))
+            return false;
+    BlendKeys keys;
+    KeyBlendChannel(reads, chain, chain.groupPointCount, revision, c, false,
+                    &keys);
+    if (keys.targets || keys.sparse || !keys.error.empty())
+        return false;
+    for (const int k : keys.pins) {
+        RolePin pin;
+        pin.kind = RolePin::Kind::NoLayoutOverride;
+        pin.leaf = k;
+        revision->pins.push_back(pin);
+    }
+    return true;
+}
+
 void
 RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
 {
@@ -1558,6 +1684,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
     std::vector<int> derivedOps;
     int nextChunk = 0;
     for (size_t c = 0; c < B.chains.size(); ++c) {
+        RigExecPollStageReading();
         RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         // The chain's vertex groups, roles, gates and pins: every Range
         // revision of it carries the group bounds as its chunks.
@@ -1582,6 +1709,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
         const int last = B.chainRevisionEnd[c];
         B.revisionFuseStep.resize(size_t(last), -1);
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
+            RigExecPollStageReading();
             RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
             const int id = first + int(r);
@@ -1622,6 +1750,7 @@ RigExecBakedBuildGeometrySteps(RigExecBakedProgramImpl *program)
                 RigExecBakedOne(RigExecBakedSlotDomain::ChainBase, int(c)));
         }
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
+            RigExecPollStageReading();
             const RigExecBakedProgramImpl::GeomRevision &revision =
                 chain.revisions[r];
             const int id = first + int(r);
@@ -1753,6 +1882,7 @@ RigExecBakedGeometryReport(const RigExecBakedProgramImpl &B)
     std::string out;
     char line[256];
     for (size_t c = 0; c < B.chains.size(); ++c) {
+        RigExecPollStageReading();
         const RigExecBakedProgramImpl::GeomChain &chain = B.chains[c];
         for (size_t r = 0; r < chain.revisions.size(); ++r) {
             const RigExecBakedProgramImpl::GeomRevision &revision =

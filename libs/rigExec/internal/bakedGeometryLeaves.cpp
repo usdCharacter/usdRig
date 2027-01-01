@@ -4,6 +4,7 @@
 #include "rigExecMath/blendRangeKernel.h"
 #include "rigExec/internal/weightField.h"
 #include "rigExec/internal/gpuCloth.h"
+#include "rigExec/internal/bakedHeldEdits.h"
 #include "rigExec/internal/bakedOpValues.h"
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedSlotDomains.h"
@@ -67,6 +68,26 @@
 
 namespace rigExec {
 
+namespace {
+
+/// Binds key \p k of \p leaves, whose rows stand, to the stage.
+void
+BindPathLeaf(const UsdStageRefPtr &stage, RigExecBakedPathLeaves *leaves,
+             size_t k)
+{
+    const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
+    leaves->attributes[k] = stage && key.path.IsPropertyPath()
+                                ? stage->GetAttributeAtPath(key.path)
+                                : UsdAttribute();
+    bool varying = false;
+    RigExecRevisionLeafHops(key, leaves->attributes[k], &leaves->hops[k],
+                            &varying);
+    leaves->varying[k] = varying ? 1 : 0;
+    leaves->values[k] = key.fallback;
+}
+
+} // namespace
+
 void
 RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
                            RigExecBakedPathLeaves *leaves)
@@ -75,18 +96,23 @@ RigExecBakedBindPathLeaves(const UsdStageRefPtr &stage,
     leaves->attributes.assign(n, UsdAttribute());
     leaves->hops.assign(n, std::vector<SdfPath>());
     leaves->varying.assign(n, 0);
-    leaves->values.clear();
-    leaves->values.reserve(n);
-    for (size_t k = 0; k < n; ++k) {
-        const RigExecRevisionLeafKey &key = leaves->decl.keys[k];
-        if (stage && key.path.IsPropertyPath()) {
-            leaves->attributes[k] = stage->GetAttributeAtPath(key.path);
+    leaves->values.assign(n, VtValue());
+    // Each key's reads fill its own rows alone.
+    const RigExecStageReadingShare share = RigExecShareStageReading();
+    const auto bind = [&](size_t begin, size_t end) {
+        const RigExecStageReadingScope reading(share);
+        for (size_t k = begin; k < end; ++k) {
+            RigExecPollStageReading();
+            BindPathLeaf(stage, leaves, k);
         }
-        bool varying = false;
-        RigExecRevisionLeafHops(key, leaves->attributes[k], &leaves->hops[k],
-                                &varying);
-        leaves->varying[k] = varying ? 1 : 0;
-        leaves->values.push_back(key.fallback);
+    };
+    // The provider leaves are thousands; a revision's few stay inline.
+    constexpr size_t kParallelLeaves = 256;
+    if (n >= kParallelLeaves && RigExecParallelEvaluationEnabled() &&
+        !RigExecFrozenSerialActive()) {
+        RigExecReadStageInLoop([&] { WorkParallelForN(n, bind); });
+    } else {
+        bind(0, n);
     }
     leaves->compiledRig.assign(n, 0);
     leaves->overrideReached.assign(n, 0);
@@ -192,6 +218,67 @@ PublishRevisionWeights(const RigExecBakedProgramImpl &B,
 constexpr uint64_t kPathLeafUnread = std::numeric_limits<uint64_t>::max();
 } // namespace
 
+int
+RigExecBakedAddPathLeaf(const UsdStageRefPtr &stage,
+                        RigExecBakedPathLeaves *leaves,
+                        RigExecRevisionLeafKey key)
+{
+    size_t k = leaves->decl.keys.size();
+    if (!leaves->spare.empty()) {
+        k = size_t(leaves->spare.back());
+        leaves->spare.pop_back();
+        leaves->decl.keys[k] = std::move(key);
+    } else {
+        leaves->decl.keys.push_back(std::move(key));
+        const size_t n = k + 1;
+        leaves->attributes.resize(n);
+        leaves->hops.resize(n);
+        leaves->varying.resize(n, 0);
+        leaves->compiledRig.resize(n, 0);
+        leaves->overrideReached.resize(n, 0);
+        leaves->walks.resize(n, -1);
+        leaves->exactVersions.resize(n, -1);
+        leaves->exactRecordIndices.resize(n, -1);
+        leaves->exactValueTypes.resize(n, -1);
+        leaves->values.resize(n);
+        leaves->changed.resize(n, 0);
+        leaves->versions.resize(n, 0);
+        leaves->observed.resize(n);
+        leaves->observedVersions.resize(n, 0);
+        leaves->observedRuns.resize(n, kPathLeafUnread);
+        leaves->mustSample.resize(n, 0);
+        leaves->refs.resize(n, std::numeric_limits<uint32_t>::max());
+    }
+    leaves->hops[k].clear();
+    BindPathLeaf(stage, leaves, k);
+    leaves->mustSample[k] = 1;
+    return int(k);
+}
+
+void
+RigExecBakedDropPathLeaf(RigExecBakedPathLeaves *leaves, int key)
+{
+    const size_t k = size_t(key);
+    leaves->decl.keys[k] = RigExecRevisionLeafKey();
+    leaves->attributes[k] = UsdAttribute();
+    leaves->hops[k].clear();
+    leaves->varying[k] = 0;
+    leaves->compiledRig[k] = 0;
+    leaves->overrideReached[k] = 0;
+    leaves->values[k] = VtValue();
+    if (k < leaves->consumedValues.size())
+        leaves->consumedValues[k] = VtValue();
+    leaves->changed[k] = 0;
+    leaves->mustSample[k] = 0;
+    // A key keyed by the version alone tells what the next tenant reads from
+    // what this one did.
+    ++leaves->versions[k];
+    leaves->observed[k] = VtValue();
+    leaves->observedVersions[k] = 0;
+    leaves->observedRuns[k] = kPathLeafUnread;
+    leaves->spare.push_back(key);
+}
+
 void
 RigExecBakedResetPathLeafVersions(RigExecBakedPathLeaves *leaves)
 {
@@ -235,14 +322,26 @@ RigExecBakedSetPathLeaf(RigExecBakedPathLeaves *leaves, size_t k, VtValue value,
 }
 
 bool
-RigExecBakedHasExternalInputRoute(const RigExecBakedProgramImpl &B,
-                                  const SdfPath &path)
+RigExecBakedHasMoverInputRoute(const RigExecBakedProgramImpl &B,
+                               const SdfPath &path)
 {
     const auto hasRoute = [&](const auto &revision) {
-        if (revision.op != RigExecRevisionOp::External)
-            return false;
         const auto &binding = revision.binding;
         const auto &leaves = revision.leaves;
+        if (revision.op == RigExecRevisionOp::ShaderDials) {
+            for (size_t i = 0; i < binding.shaderDials.size(); ++i) {
+                const size_t slot = size_t(leaves.decl.dialBegin) + i;
+                if (binding.shaderDials[i] == path ||
+                    (leaves.decl.dialBegin >= 0 && slot < leaves.hops.size() &&
+                     std::find(leaves.hops[slot].begin(),
+                               leaves.hops[slot].end(),
+                               path) != leaves.hops[slot].end()))
+                    return true;
+            }
+            return false;
+        }
+        if (revision.op != RigExecRevisionOp::External)
+            return false;
         for (size_t i = 0; i < binding.externalInputs.size(); ++i) {
             const auto &key = binding.externalInputs[i];
             using Flavour = RigExecRevisionLeafFlavour;
@@ -1241,6 +1340,8 @@ RigExecBakedSamplePathLeaves(RigExecBakedProgramImpl *program,
     };
     // Key \p k's value as a sample reads it now.
     const auto read = [&](const RigExecRevisionLeafKey &key, size_t k) {
+        if (const VtValue *held = RigExecBakedHeldArray(B, key, &B.upstream))
+            return *held;
         VtValue value = RigExecSampleRevisionLeaf(key, leaves->attributes[k],
                                                   overlay(), time, &B.upstream);
         if (key.flavour == RigExecRevisionLeafFlavour::Present) {
@@ -1263,6 +1364,7 @@ RigExecBakedSamplePathLeaves(RigExecBakedProgramImpl *program,
     };
     std::vector<SdfPath> hops;
     for (size_t k = 0; k < leaves->decl.keys.size(); ++k) {
+        RigExecPollStageReading();
         leaves->changed[k] = 0;
         if (std::find(skip.begin(), skip.end(), int(k)) != skip.end()) {
             leaves->mustSample[k] = 1;

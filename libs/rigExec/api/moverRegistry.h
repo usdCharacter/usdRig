@@ -130,6 +130,10 @@ struct RigExecMoverValidateContext {
     /// Compile notices: reported to the author, never fatal. Null when the
     /// caller does not collect them.
     std::vector<std::string> *notices = nullptr;
+    /// Of the mover's inputs, those an earlier call passed without a notice
+    /// and nothing of which changed since: a handler may pass over them. Null
+    /// when all are to be checked.
+    const std::function<bool(const SdfPath &)> *settled = nullptr;
 };
 
 /// One registered mover. Constructed with the three columns every mover
@@ -172,6 +176,10 @@ struct RigExecMoverHandler {
     /// Mover attributes the compiled rig layout is assembled from (skin only):
     /// override tracking re-reads exactly these on a notice.
     std::vector<TfToken> layoutAttributes;
+    /// Mover attributes validate() refuses when animated or connected, or
+    /// whose value it judges: an edit that names one asks validate() again,
+    /// so that a mover comes and goes as a compile would have it.
+    std::vector<TfToken> staticAttributes;
     /// False when the mover has no scalar oracle: parity reports that
     /// the chain was skipped instead of claiming a reference comparison.
     bool hasScalarOracle = true;

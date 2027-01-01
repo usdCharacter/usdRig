@@ -11,7 +11,10 @@
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/api/sceneDispatch.h"
 #include "rigExec/internal/oracleDispatch.h"
+#include "rigExec/internal/bakedRepins.h"
 #include "rigExec/internal/bakedSchedule.h"
+#include "rigExec/internal/bakedSplice.h"
+#include "rigExec/internal/bakedSpliceChains.h"
 #include "rigExec/internal/bakedOpGraph.h"
 #include "rigExec/internal/crossDomainInputs.h"
 #include "rigExec/internal/frameExtraction.h"
@@ -176,8 +179,10 @@ struct _DigestTable {
     }
 };
 
-void
-_PrintProgramDigest(const RigExecBakedProgramImpl &B)
+} // namespace
+
+std::string
+RigExecBakedProgramDigest(const RigExecBakedProgramImpl &B)
 {
     std::vector<std::pair<const char *, _DigestTable>> tables;
     const auto table = [&tables](const char *name) -> _DigestTable & {
@@ -186,6 +191,7 @@ _PrintProgramDigest(const RigExecBakedProgramImpl &B)
     };
     table("rebuild").PathSet(B.rebuild);
     table("liveInputs").PathSet(B.liveInputPaths);
+    table("pinnedQueries").PathSet(B.pinnedQueryPaths);
     table("named").PathSet(B.named);
     table("prims").PathSet(B.prims);
     table("xformPrims").PathSet(B.xformPrims);
@@ -543,10 +549,8 @@ _PrintProgramDigest(const RigExecBakedProgramImpl &B)
     }
     out += TfStringPrintf("RIGEXEC_BAKED_PROGRAM_DIGEST %-22s        %016llx\n",
                           "total", static_cast<unsigned long long>(total.hash));
-    std::fwrite(out.data(), 1, out.size(), stderr);
+    return out;
 }
-
-} // namespace
 
 bool
 RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
@@ -559,17 +563,21 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
     // Property chains run INSIDE the program, off the authored stage through
     // the generation's resolved inputs, so their movers are read live like a
     // geometry mover: nothing captured, and an override on one places itself.
+    // Filed last, with the blend channels' paths, so a splice that takes a
+    // chain away knows which of them nothing else holds.
     for (const auto &[target, revisions] : E._propertyChains) {
-        B.prims.insert(target.GetPrimPath());
-        B.resolvedRoutedPrims.insert(target.GetPrimPath());
+        RigExecPollStageReading();
+        RigExecBakedChannelPaths &paths = build.propertyChainPaths[target];
+        paths.prims.push_back(target.GetPrimPath());
+        paths.routed.push_back(target.GetPrimPath());
         // Named: the head tier binds the target's existence and type, which
         // the compiled rig signature does not hash, so a resync or a type edit of it
         // rebuilds. Its value edits still route through the routed prim.
-        B.named.insert(target);
+        paths.named.push_back(target);
         for (const RigExecRigEvaluator::_PropertyRevision &revision :
              revisions) {
-            B.prims.insert(revision.moverPath);
-            B.resolvedRoutedPrims.insert(revision.moverPath);
+            RigExecPollStageReading();
+            RigExecBakedAddPropertyMoverPaths(revision.moverPath, &paths);
             // A path's curve points are read the same way, through the
             // revision's walk, so its curve is routed like the mover.
             const UsdPrim mover = E._stage->GetPrimAtPath(revision.moverPath);
@@ -585,8 +593,8 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
                 op == RigExecPropertyOp::Path &&
                 (RigExecBindPathOperation(mover, &binding),
                  !binding.curve.IsEmpty())) {
-                B.prims.insert(binding.curve);
-                B.resolvedRoutedPrims.insert(binding.curve);
+                paths.prims.push_back(binding.curve);
+                paths.routed.push_back(binding.curve);
             }
         }
     }
@@ -602,6 +610,7 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
             RigExecBakedBakeWeightObject(&ctx, constraint.weightObject);
     for (const auto &[target, revisions] : E._propertyChains)
         for (const auto &revision : revisions) {
+            RigExecPollStageReading();
             const auto prim = B.stage->GetPrimAtPath(revision.moverPath);
             const auto rel = prim.GetRelationship(_tokens->rigExecWeightObject);
             SdfPathVector targets;
@@ -613,6 +622,7 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
         B.weightObjects[object].envelopeOnly = true;
     if (!ctx.ok)
         return false;
+    RigExecPollStageReading();
     _BindPropertyChains(E, &B);
     {
         std::string error;
@@ -622,7 +632,7 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
             return false;
         }
     }
-    RigExecBakedBuildPropertySteps(&B);
+    RigExecRunOffStage([&] { RigExecBakedBuildPropertySteps(&B); });
     // Geometry value identities must exist before a WeightField binds its
     // entering points and phased sources. Operations are emitted later;
     // assigning these authored revision identities performs no scheduling.
@@ -630,6 +640,7 @@ RigExecBakedProgram::_BuildInvalidationIndex(_BuildAttempt &build)
     B.chainRevisionBegin.resize(B.chains.size());
     B.chainRevisionEnd.resize(B.chains.size());
     for (size_t c = 0; c < B.chains.size(); ++c) {
+        RigExecPollStageReading();
         B.chainRevisionBegin[c] = int(B.revisionIndex.size());
         for (size_t r = 0; r < B.chains[c].revisions.size(); ++r)
             B.revisionIndex.emplace_back(int(c), int(r));
@@ -733,7 +744,7 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     // so the trace says which of them the graph's time goes to.
     RigExecProfilePhases graphPhases(&E._profiler, "compile");
     graphPhases.Next("Bake.the_step_graph.pose_steps");
-    RigExecBakedBuildPoseSteps(&B);
+    RigExecRunOffStage([&] { RigExecBakedBuildPoseSteps(&B); });
     if (!B.providerRefreshError.empty()) {
         ctx.Refuse("connected provider refresh could not bind: " +
                        B.providerRefreshError,
@@ -742,12 +753,12 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     }
     // The rest and ladder composes as head ops, one pair per compose group,
     // ordered with the property revisions by what they read.
-    RigExecBakedBuildRestSteps(&B);
+    RigExecRunOffStage([&] { RigExecBakedBuildRestSteps(&B); });
     // Between the two halves, which is where a weight object belongs in
     // program order: its placement comes from the pose walk and its packet is
     // what a revision assembles against.
     graphPhases.Next("Bake.the_step_graph.weight_steps");
-    RigExecBakedBuildWeightSteps(&B);
+    RigExecRunOffStage([&] { RigExecBakedBuildWeightSteps(&B); });
     graphPhases.Next("Bake.the_step_graph.geometry_steps");
     RigExecBakedBuildGeometrySteps(&B);
     // Every reader of a provider value outside the provider program is
@@ -756,31 +767,41 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     // remain take their op node origins before the op program is built.
     {
         std::string invalid;
-        if (!RigExecBakedPruneProviderProgram(&B, &invalid)) {
+        if (!RigExecRunOffStage([&] {
+                return RigExecBakedPruneProviderProgram(&B, &invalid);
+            })) {
             ctx.Refuse("provider pruning failed: " + invalid, E._rigPath);
             return nullptr;
         }
     }
+    RigExecPollStageReading();
     RigExecBakedPlanProviderOps(&B);
     RigExecBakedPlanComposeOps(&B);
+    RigExecPollStageReading();
     {
         std::string invalid;
-        if (!RigExecBakedBuildOpSteps(&B, &invalid)) {
+        if (!RigExecRunOffStage(
+                [&] { return RigExecBakedBuildOpSteps(&B, &invalid); })) {
             ctx.Refuse(invalid, E._rigPath);
             return nullptr;
         }
     }
     graphPhases.Close();
-    RigExecBakedBuildAvarSteps(&B);
-    RigExecBakedDeclareInputDependencies(&B);
+    RigExecPollStageReading();
+    RigExecRunOffStage([&] {
+        RigExecBakedBuildAvarSteps(&B);
+        RigExecBakedDeclareInputDependencies(&B);
+    });
     // The complete prefix changes every region index. Rebuild all shared
     // edges, levels, clusters and cones from the final declarations.
 
     // One leaf per binding, now that every binding exists. The first run
     // samples them all (RigExecBakedSampleLeaves, rule 1).
-    RigExecBakedNumberLeaves(&B);
-    RigExecBakedNoteRestLeaves(&B);
-    RigExecBakedBuildSpaceSteps(&B);
+    RigExecRunOffStage([&] {
+        RigExecBakedNumberLeaves(&B);
+        RigExecBakedNoteRestLeaves(&B);
+        RigExecBakedBuildSpaceSteps(&B);
+    });
     {
         std::string invalid;
         if (!RigExecBakedFinalizeCrossDomainReads(&B, &invalid)) {
@@ -790,6 +811,7 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
     }
     for (auto &step : B.steps) {
+        RigExecPollStageReading();
         const RigExecBakedStepIdentity identity =
             RigExecBakedIdentityOf(B, step);
         if (identity.kind == RigExecBakedOpOriginKind::SpaceExpression &&
@@ -827,6 +849,7 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
     // of the descriptor emission or eventual execution order.
     RigExecPathText labelText;
     for (auto &bakedStep : B.steps) {
+        RigExecPollStageReading();
         using K = RigExecBakedOpOriginKind;
         const RigExecBakedStepIdentity step =
             RigExecBakedIdentityOf(B, bakedStep);
@@ -886,6 +909,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             break;
         case K::PoseInterpolator:
             owner = B.poseInterpolators[size_t(step.object)].path;
+            if (owner.IsEmpty())
+                expression = "room/" + std::to_string(step.object);
             break;
         case K::FrameMatrix: {
             const auto &record = B.frameRecords[size_t(step.object)];
@@ -929,6 +954,8 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
                 target = B.propertyChains[chain].target;
                 revision = int(part);
                 owner = B.propertyChains[chain].revisions[part - 1].mover;
+                if (B.propertyChains[chain].spare)
+                    expression = "room/chain/" + std::to_string(chain);
             } else if (const int f = RigExecBakedWeightFieldOf(B, bakedStep);
                        f >= 0) {
                 const auto &field = B.weightFields[size_t(f)];
@@ -1020,15 +1047,20 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
     // Every read is declared: the chains that run as one GPU program.
     RigExecBakedSelectGpuChains(&B);
+    RigExecPollStageReading();
     // Canonical graph order is the stored and exported order. Clusters and
     // cones are translated once from that result at the production grain.
     {
         std::string invalid;
-        if (!RigExecBakedCompileOpGraph(&B, &invalid)) {
+        // Neither this nor the translation and the cones below read the stage.
+        const bool compiled = RigExecRunOffStage(
+            [&] { return RigExecBakedCompileOpGraph(&B, &invalid); });
+        if (!compiled) {
             ctx.Refuse("native operation graph is invalid: " + invalid,
                        E._rigPath);
             return nullptr;
         }
+        RigExecPollStageReading();
         for (size_t i = 0; i < B.steps.size(); ++i) {
             int level = 0;
             for (int predecessor : B.steps[i].preds)
@@ -1036,13 +1068,21 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
             B.steps[i].level = level;
         }
         RigExecBakedAssignStepCosts(&B);
-        if (!RigExecBakedTranslateOpGraph(&B, &invalid)) {
+        RigExecPollStageReading();
+        const bool translated = RigExecRunOffStage([&] {
+            if (!RigExecBakedTranslateOpGraph(&B, &invalid))
+                return false;
+            RigExecBakedBuildCones(&B);
+            return true;
+        });
+        if (!translated) {
             ctx.Refuse("native operation clusters could not translate: " +
                            invalid,
                        E._rigPath);
             return nullptr;
         }
-        RigExecBakedBuildCones(&B);
+        RigExecBakedIndexPinnedValues(&B);
+        RigExecPollStageReading();
         if (!RigExecBakedSettleWindowedOps(&B, &invalid)) {
             ctx.Refuse("windowed operations could not settle: " + invalid,
                        E._rigPath);
@@ -1050,12 +1090,29 @@ RigExecBakedProgram::_BuildStepGraph(_BuildAttempt &build)
         }
     }
 
+    RigExecPollStageReading();
+    if (B.editRoom)
+        RigExecBakedKeepSpareOps(&B);
+    // Last, so what else asked about a channel's paths holds them already.
+    for (auto &chain : B.propertyChains) {
+        const auto paths = build.propertyChainPaths.find(chain.target);
+        if (chain.spare || paths == build.propertyChainPaths.end())
+            continue;
+        chain.paths = std::move(paths->second);
+        RigExecBakedFileChannelPaths(&B, chain.paths);
+    }
+    for (const auto &chain : B.chains)
+        for (const auto &revision : chain.revisions)
+            for (const auto &channel : revision.blendChannels)
+                RigExecBakedFileChannelPaths(&B, channel.paths);
+
     if (B.scheduleReport) {
         const std::string report = RigExecBakedScheduleReport(B);
         std::fwrite(report.data(), 1, report.size(), stderr);
     }
     if (_ProgramDigestRequested()) {
-        _PrintProgramDigest(B);
+        const std::string digest = RigExecBakedProgramDigest(B);
+        std::fwrite(digest.data(), 1, digest.size(), stderr);
     }
     B.compiledProviderProgram = std::make_shared<const RigExecProviderProgram>(
         std::move(B.providerProgram));

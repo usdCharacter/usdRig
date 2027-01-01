@@ -1505,6 +1505,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
     };
 
     for (const RigExecBakedWalkEntry &entry : walk) {
+        RigExecPollStageReading();
         RigExecBakedProgramImpl::WalkStep st;
         st.solverBatch = entry.solverBatch;
         if (entry.solverBatch) {
@@ -1643,6 +1644,7 @@ RigExecBakedBuildWalk(RigExecBakedBuildContext *ctx,
         return TfToken(port);
     };
     for (auto &solver : B.solvers) {
+        RigExecPollStageReading();
         for (const auto &port : RigExecSolverRelationshipPorts(solver.kind)) {
             auto targets = compileInputs.Targets(
                 solver.path.AppendProperty(portToken(port)));
@@ -3557,6 +3559,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
     B.leafRefs.clear();
     B.sourceBackedPaths.clear();
     B.leafOfOverride.assign(B.overridden.size(), -1);
+    B.queriedOverrides.assign(B.overridden.size(), 0);
     frozenDetail::_ForEachPatchableInput(B, [&B](auto &input) {
         using T = std::decay_t<decltype(input.constant)>;
         using Stored = typename RigExecBakedLeafTraits<T>::Stored;
@@ -3574,6 +3577,8 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
         if (input.overrideIndex >= 0 &&
             size_t(input.overrideIndex) < B.leafOfOverride.size()) {
             B.leafOfOverride[size_t(input.overrideIndex)] = int(id);
+            if (input.query.IsValid() && !input.sourceBacked)
+                B.queriedOverrides[size_t(input.overrideIndex)] = 1;
         }
     });
     // RigExecBakedRecordBind files every hop of a registered binding's walk
@@ -3597,8 +3602,10 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
     // layouts. Each is filed under every path its read can reach, so a value
     // edit there or on its routed prim marks it (ApplyValueEdits).
     B.pathLeafRefs.clear();
+    B.sparePathLeaves.clear();
     const auto number = [&B](RigExecBakedPathLeaves &leaves,
                              RigExecBakedPathLeafRef ref) {
+        leaves.refs.clear();
         leaves.exactVersions.assign(leaves.decl.keys.size(), -1);
         leaves.exactRecordIndices.assign(leaves.decl.keys.size(), -1);
         leaves.exactValueTypes.assign(leaves.decl.keys.size(), -1);
@@ -3628,6 +3635,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
                         }
             }
             ref.key = uint32_t(k);
+            leaves.refs.push_back(uint32_t(B.pathLeafRefs.size()));
             const uint32_t id =
                 uint32_t(B.leafRefs.size() + B.pathLeafRefs.size());
             B.pathLeafRefs.push_back(ref);
@@ -3699,6 +3707,7 @@ RigExecBakedNumberLeaves(RigExecBakedProgramImpl *program)
         });
     };
     for (auto &step : B.steps) {
+        RigExecPollStageReading();
         // Direct bindings are numbered only now. Their current values must
         // reach both source candidates and the effective numerical memo.
         if (const int si = RigExecBakedSolverOf(B, step); si >= 0) {
@@ -4084,6 +4093,7 @@ RigExecBakedSampleLeaves(RigExecBakedProgramImpl *program, UsdTimeCode time,
         // The sweep relists every input it samples that is still marked.
         B.leaves.ForEach([](auto &pool) { pool.markedList.clear(); });
         frozenDetail::_ForEachPatchableInput(B, [&](auto &input) {
+            RigExecPollStageReading();
             using T = std::decay_t<decltype(input.constant)>;
             _SampleLeafInput(B, R, input, pass, time, all, timeMoved, edited);
             if (input.leaf < 0 || input.walk >= 0) {
@@ -4747,6 +4757,7 @@ RigExecBakedRunSolverSources(RigExecBakedProgramImpl *program, UsdTimeCode time)
 {
     RigExecBakedProgramImpl &B = *program;
     for (RigExecBakedProgramImpl::Solver &s : B.solvers) {
+        RigExecPollStageReading();
         if (!s.ribbonPointsVarying || !s.ribbonPointsQuery.IsValid()) {
             continue;
         }
@@ -4897,6 +4908,8 @@ RigExecBakedPublishPose(RigExecBakedProgramImpl *program, RigExecRigPose *pose)
                                            value);
     }
     for (size_t k = 0; k < B.poseWeightPaths.size(); ++k) {
+        if (B.poseWeightPaths[k].IsEmpty())
+            continue;
         const VtValue value(B.poseWeights[k]);
         pose->movedProperties[B.poseWeightPaths[k]] = value;
         B.resolvedInputs->SetProperty(B.poseWeightPaths[k], value);

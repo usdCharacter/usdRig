@@ -7,6 +7,7 @@
 #include "rigExec/internal/bakedProgramImpl.h"
 #include "rigExec/internal/bakedBuildContext.h"
 #include "rigExec/internal/bakedProgramShared.h"
+#include "rigExec/internal/compileMemo.h"
 #include "rigExec/internal/bakedBuildAttempt.h"
 #include "rigExec/internal/projectorCaptureNotice.h"
 #include "rigExec/api/sceneDispatch.h"
@@ -144,7 +145,8 @@ RigExecBakedBuildContext::Fold(const UsdPrim &prim, const TfToken &name)
 void
 RigExecBakedCommitShard::Seal()
 {
-    for (SdfPathVector *paths : {&prims, &named, &rebuild, &folded, &live}) {
+    for (SdfPathVector *paths :
+         {&prims, &named, &rebuild, &folded, &live, &pinned}) {
         std::sort(paths->begin(), paths->end());
         paths->erase(std::unique(paths->begin(), paths->end()), paths->end());
     }
@@ -187,6 +189,7 @@ RigExecBakedMergeCommitShards(RigExecBakedProgramImpl *program,
         insertSorted(&B.rebuild, shard.rebuild);
         insertSorted(&B.folded, shard.folded);
         insertSorted(&B.liveInputPaths, shard.live);
+        insertSorted(&B.pinnedQueryPaths, shard.pinned);
     }
     // In chunk order and, inside a shard, by (path, number): every number
     // shard k hands out is below every number shard k+1 does, and every
@@ -237,8 +240,8 @@ RigExecBakedProgram::Build(RigExecRigEvaluator *evaluator,
 std::unique_ptr<RigExecBakedProgram>
 RigExecBakedProgram::_BuildWithSceneCapture(
     RigExecRigEvaluator *evaluator, std::vector<std::string> *reasons,
-    const std::shared_ptr<const RigExecSceneDescriptors> &scene,
-    const UsdStageWeakPtr &sceneStage, uint64_t sceneSerial)
+    const std::shared_ptr<const RigExecSceneDescriptors> &compiledScene,
+    const UsdStageWeakPtr &compiledSceneStage, uint64_t compiledSceneSerial)
 {
     // Every candidate remains unpublished. Normalize only actual canonical
     // SCC writer owners, then rebuild all frame bindings and version tables
@@ -246,6 +249,17 @@ RigExecBakedProgram::_BuildWithSceneCapture(
     if (!evaluator)
         return nullptr;
     const uint64_t sourceSerial = evaluator->_stageEditSerial;
+    std::shared_ptr<const RigExecSceneDescriptors> scene = compiledScene;
+    UsdStageWeakPtr sceneStage = compiledSceneStage;
+    uint64_t sceneSerial = compiledSceneSerial;
+    if (!scene) {
+        // Null when it cannot be captured: the build then says why.
+        scene = evaluator->_compileMemo->Scene(
+            evaluator->_stage, evaluator->_rigPath, {UsdTimeCode::Default()},
+            nullptr);
+        sceneStage = evaluator->_stage;
+        sceneSerial = sourceSerial;
+    }
     std::set<SdfPath> excludedPoseWriters, excludedSolverBodies;
     RigExecOpExclusionProof exclusionProof;
     std::map<SdfPath, std::string> cycleSkipReasons;
@@ -565,10 +579,12 @@ RigExecBakedProgram::_BuildCheckBakeable(_BuildAttempt &build)
     auto &bakeableReasons = build.bakeableReasons;
     auto &buildReasons = build.buildReasons;
     if (bakeableBeside) {
-        bakeableLane.Run([&E, &bakeable, &bakeableReasons] {
+        bakeableLane.Run([&E, &bakeable, &bakeableReasons,
+                          share = RigExecShareStageReading()] {
             RigExecProfileScope scope(&E._profiler, "Bake.IsBakeable",
                                       "compile");
-            bakeable = IsBakeable(E, &bakeableReasons);
+            RigExecReadStageInTask(
+                share, [&] { bakeable = IsBakeable(E, &bakeableReasons); });
         });
     } else {
         phases.Next("Bake.IsBakeable");
@@ -636,6 +652,7 @@ RigExecBakedProgram::_BuildEntry(_BuildAttempt &build)
     // what the first prologue will (a value admitted later flips a role and
     // the evaluator rebuilds).
     B.roleMode = E.GetBakedRoleMode();
+    B.editRoom = E.GetEditRoom() && B.roleMode == RigExecBakedRoleMode::Live;
     B.exportKeep = E.GetBakedExportKeep();
     B.upstream.clear();
     for (const RigExecValueOverride &o : E._upstreamAdmitted) {
@@ -863,8 +880,11 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     auto &commitChunks = build.commitChunks;
     commitChunks = (size_t(N) + commitChunkSlots - 1) / commitChunkSlots;
     std::vector<RigExecBakedCommitShard> ladderShards(commitChunks);
+    const RigExecStageReadingShare share = RigExecShareStageReading();
     const auto resolveLadderChunks = [&](size_t beginChunk, size_t endChunk) {
+        const RigExecStageReadingScope reading(share);
         for (size_t k = beginChunk; k < endChunk; ++k) {
+            RigExecPollStageReading();
             RigExecBakedCommitShard &shard = ladderShards[k];
             const size_t end = std::min(size_t(N), (k + 1) * commitChunkSlots);
             for (size_t i = k * commitChunkSlots; i < end; ++i) {
@@ -948,7 +968,8 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     };
     if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
         commitChunks > 1) {
-        WorkParallelForN(commitChunks, resolveLadderChunks);
+        RigExecReadStageInLoop(
+            [&] { WorkParallelForN(commitChunks, resolveLadderChunks); });
     } else {
         resolveLadderChunks(0, commitChunks);
     }
@@ -961,6 +982,7 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
                                      "compile");
             bakeableLane.Wait();
         }
+        RigExecPollStageReading();
         if (!bakeable) {
             if (reasons) {
                 reasons->insert(reasons->end(), bakeableReasons.begin(),
@@ -982,6 +1004,7 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     const std::vector<int> ladderFirst =
         RigExecBakedMergeCommitShards(&B, &ladderShards);
     for (int i = 0; i < N; ++i) {
+        RigExecPollStageReading();
         if (B.slotKind[size_t(i)] != RigExecBakedSlotKind::FirstFramePose) {
             // An xform-derived slot has no rest chain and no default-space
             // ladder: it gets the identity rest frame and reads its pose off
@@ -1125,18 +1148,22 @@ RigExecBakedProgram::_BuildLadder(_BuildAttempt &build)
     {
         std::string error;
         if (!RigExecBakedBuildSpaces(&B, capture, &error, scene, sceneStage,
-                                     sceneSerial)) {
+                                     sceneSerial, E._compileMemo.get())) {
             ctx.Refuse("provider expressions could not translate: " + error,
                        E._rigPath);
             return false;
         }
     }
-    RigExecBakedNumberLeaves(&B);
+    RigExecPollStageReading();
+    RigExecRunOffStage([&] { RigExecBakedNumberLeaves(&B); });
     RigExecBakedSampleLeaves(&B, capture, /* all = */ true);
+    RigExecPollStageReading();
     // Every rest before any ladder: a ladder reads its own slot's rest and
     // its parent's, and a slot's parent is below it.
-    RigExecBakedComposeRests(&B);
-    RigExecBakedComposeLadders(&B);
+    RigExecRunOffStage([&] {
+        RigExecBakedComposeRests(&B);
+        RigExecBakedComposeLadders(&B);
+    });
     bindPhases.Close();
     // The comparison buffers the rest and ladder ops compare against,
     // seeded with what Build just composed: a later compose that lands on
@@ -1186,8 +1213,11 @@ RigExecBakedProgram::_BuildInputTable(_BuildAttempt &build)
     bindPhases.Next("Bake.input_table.resolve");
     std::vector<_AvarResolution> resolved(size_t(N) * 11);
     std::vector<RigExecBakedCommitShard> avarShards(commitChunks);
+    const RigExecStageReadingShare share = RigExecShareStageReading();
     const auto resolveChunks = [&](size_t beginChunk, size_t endChunk) {
+        const RigExecStageReadingScope reading(share);
         for (size_t k = beginChunk; k < endChunk; ++k) {
+            RigExecPollStageReading();
             RigExecBakedCommitShard &shard = avarShards[k];
             const size_t end = std::min(size_t(N), (k + 1) * commitChunkSlots);
             for (size_t i = k * commitChunkSlots; i < end; ++i) {
@@ -1224,7 +1254,8 @@ RigExecBakedProgram::_BuildInputTable(_BuildAttempt &build)
     };
     if (RigExecParallelEvaluationEnabled() && !RigExecFrozenSerialActive() &&
         commitChunks > 1) {
-        WorkParallelForN(commitChunks, resolveChunks);
+        RigExecReadStageInLoop(
+            [&] { WorkParallelForN(commitChunks, resolveChunks); });
     } else {
         resolveChunks(0, commitChunks);
     }
@@ -1232,6 +1263,7 @@ RigExecBakedProgram::_BuildInputTable(_BuildAttempt &build)
     const std::vector<int> avarFirst =
         RigExecBakedMergeCommitShards(&B, &avarShards);
     for (int i = 0; i < N; ++i) {
+        RigExecPollStageReading();
         if (B.slotKind[size_t(i)] != RigExecBakedSlotKind::FirstFramePose) {
             continue;
         }
